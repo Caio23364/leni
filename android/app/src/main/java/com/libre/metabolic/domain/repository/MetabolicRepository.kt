@@ -1,0 +1,29 @@
+package com.libre.metabolic.domain.repository
+
+import com.libre.metabolic.domain.model.ChartData
+import com.libre.metabolic.domain.model.ChatMessage
+import com.libre.metabolic.domain.model.DashboardState
+import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.MetabolicProfile
+import com.libre.metabolic.domain.model.TimelineEvent
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+
+interface MetabolicRepository {
+    fun observeLatestReadings(): Flow<List<GlucoseReading>>
+    suspend fun getDashboard(): Result<DashboardState>
+    suspend fun getChartData(): Result<ChartData>
+    suspend fun getInsights(): Result<List<InsightItem>>
+    suspend fun getTimeline(): Result<List<TimelineEvent>>
+    suspend fun syncLibre(): Result<Unit>
+    suspend fun syncHealthConnectToBackend(): Result<Int>
+    suspend fun calibrateGlucose(value: Double): Result<Unit>
+    suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit>
+    suspend fun recordInsulin(units: Double?, type: String): Result<Unit>
+    suspend fun recordContextEvent(insightId: Long, answer: String, description: String?): Result<Unit>
+    suspend fun deleteEvent(category: String, id: Long): Result<Unit>
+    suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String>
+    suspend fun getProfile(): Result<MetabolicProfile>
+    suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit>
+}

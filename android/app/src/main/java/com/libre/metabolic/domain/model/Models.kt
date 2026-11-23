@@ -1,0 +1,138 @@
+package com.libre.metabolic.domain.model
+
+import java.time.Instant
+
+enum class GlucoseTrend(val arrow: String, val label: String) {
+    FALLING_FAST("↓", "Caindo rápido"),
+    FALLING("↘", "Caindo"),
+    STABLE("→", "Estável"),
+    RISING("↗", "Subindo"),
+    RISING_FAST("↑", "Subindo rápido");
+
+    companion object {
+        fun fromRaw(raw: String?): GlucoseTrend {
+            return when (raw?.trim()) {
+                "1", "↓" -> FALLING_FAST
+                "2", "↘" -> FALLING
+                "3", "→" -> STABLE
+                "4", "↗" -> RISING
+                "5", "↑" -> RISING_FAST
+                else -> STABLE
+            }
+        }
+    }
+}
+
+enum class TimeRangeFilter(val label: String, val hours: Long) {
+    THREE_HOURS("3h", 3),
+    SIX_HOURS("6h", 6),
+    TWELVE_HOURS("12h", 12),
+    TWENTY_FOUR_HOURS("24h", 24)
+}
+
+data class GlucoseReading(
+    val id: Long,
+    val timestamp: Instant,
+    val value: Double,
+    val trend: GlucoseTrend,
+    val isError: Boolean = false
+)
+
+data class PredictionPoint(
+    val timestamp: Instant,
+    val predicted: Double,
+    val min: Double,
+    val max: Double
+)
+
+data class MealMarker(
+    val id: Long,
+    val timestamp: Instant,
+    val carbsGrams: Double?,
+    val description: String?
+)
+
+data class InsulinMarker(
+    val id: Long,
+    val timestamp: Instant,
+    val units: Double?,
+    val type: String
+)
+
+data class DashboardMetrics(
+    val tir: Double = 0.0,
+    val hypo: Double = 0.0,
+    val severeHypo: Double = 0.0,
+    val hyper: Double = 0.0,
+    val severeHyper: Double = 0.0,
+    val cv: Double = 0.0,
+    val mean: Double = 0.0,
+    val gmi: Double = 0.0,
+    val totalReadings: Int = 0
+)
+
+data class AdvancedMetrics(
+    val tirStreakFormatted: String = "0m",
+    val daysTir70Streak: Int = 0,
+    val exact100Count: Int = 0,
+    val highs24h: Int = 0,
+    val lows24h: Int = 0,
+    val totalCarbs: Double = 0.0,
+    val totalInsulin: Double = 0.0
+)
+
+data class ActiveInsulin(
+    val activeUnits: Double = 0.0,
+    val durationLeftMinutes: Int = 0
+)
+
+data class LagTimeStatus(
+    val warning: Boolean = false,
+    val rateOfChange: Double = 0.0
+)
+
+data class MetabolicProfile(
+    val targetMin: Double = 70.0,
+    val targetMax: Double = 180.0,
+    val age: Int? = null,
+    val weight: Double? = null
+)
+
+data class DashboardState(
+    val metrics: DashboardMetrics = DashboardMetrics(),
+    val advancedMetrics: AdvancedMetrics = AdvancedMetrics(),
+    val lagTime: LagTimeStatus = LagTimeStatus(),
+    val activeInsulin: ActiveInsulin = ActiveInsulin(),
+    val profile: MetabolicProfile = MetabolicProfile()
+)
+
+data class ChartData(
+    val history: List<GlucoseReading> = emptyList(),
+    val prediction: List<PredictionPoint> = emptyList(),
+    val insulins: List<InsulinMarker> = emptyList(),
+    val meals: List<MealMarker> = emptyList()
+)
+
+data class InsightItem(
+    val id: Long,
+    val type: String,
+    val text: String,
+    val options: List<String>
+)
+
+data class TimelineEvent(
+    val id: Long,
+    val category: String,
+    val timestamp: Instant,
+    val type: String,
+    val description: String,
+    val source: String
+)
+
+data class ChatMessage(
+    val id: String,
+    val role: String, // "user" or "model"
+    val content: String,
+    val timestamp: Instant = Instant.now(),
+    val imageUri: String? = null
+)

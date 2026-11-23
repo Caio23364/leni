@@ -1,0 +1,145 @@
+package com.libre.metabolic.ui.screens.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.domain.model.ChartData
+import com.libre.metabolic.domain.model.DashboardState
+import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.TimeRangeFilter
+import com.libre.metabolic.domain.model.TimelineEvent
+import com.libre.metabolic.domain.repository.MetabolicRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import javax.inject.Inject
+
+data class HomeUiState(
+    val isLoading: Boolean = false,
+    val isSyncing: Boolean = false,
+    val dashboard: DashboardState = DashboardState(),
+    val chartData: ChartData = ChartData(),
+    val selectedRange: TimeRangeFilter = TimeRangeFilter.TWENTY_FOUR_HOURS,
+    val insights: List<InsightItem> = emptyList(),
+    val timeline: List<TimelineEvent> = emptyList(),
+    val errorMessage: String? = null
+)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val repository: MetabolicRepository,
+    preferencesManager: PreferencesManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(HomeUiState())
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
+        .map { expires -> expires > System.currentTimeMillis() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    init {
+        refreshAll()
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val dashJob = launch {
+                repository.getDashboard().onSuccess { dash ->
+                    _uiState.update { it.copy(dashboard = dash) }
+                }
+            }
+            val chartJob = launch {
+                repository.getChartData().onSuccess { chart ->
+                    _uiState.update { it.copy(chartData = chart) }
+                }
+            }
+            val insightsJob = launch {
+                repository.getInsights().onSuccess { list ->
+                    _uiState.update { it.copy(insights = list) }
+                }
+            }
+            val timelineJob = launch {
+                repository.getTimeline().onSuccess { list ->
+                    _uiState.update { it.copy(timeline = list) }
+                }
+            }
+            dashJob.join()
+            chartJob.join()
+            insightsJob.join()
+            timelineJob.join()
+            _uiState.update { it.copy(isLoading = false) }
+        }
+    }
+
+    fun performSync() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncing = true, errorMessage = null) }
+            repository.syncHealthConnectToBackend()
+            repository.syncLibre()
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message) }
+                }
+            refreshAll()
+            _uiState.update { it.copy(isSyncing = false) }
+        }
+    }
+
+    fun selectTimeRange(range: TimeRangeFilter) {
+        _uiState.update { it.copy(selectedRange = range) }
+    }
+
+    fun filteredHistory() = _uiState.value.chartData.history.filter { reading ->
+        val cutoff = Instant.now().minus(_uiState.value.selectedRange.hours, ChronoUnit.HOURS)
+        reading.timestamp.isAfter(cutoff)
+    }
+
+    fun answerInsight(insightId: Long, option: String) {
+        viewModelScope.launch {
+            repository.recordContextEvent(insightId, option, "Respondido via App Android")
+            _uiState.update { state ->
+                state.copy(insights = state.insights.filterNot { it.id == insightId })
+            }
+            repository.getTimeline().onSuccess { list ->
+                _uiState.update { it.copy(timeline = list) }
+            }
+        }
+    }
+
+    fun calibrate(value: Double) {
+        viewModelScope.launch {
+            repository.calibrateGlucose(value).onSuccess { refreshAll() }
+        }
+    }
+
+    fun recordMeal(carbs: Double?, description: String?) {
+        viewModelScope.launch {
+            repository.recordMeal(carbs, description).onSuccess { refreshAll() }
+        }
+    }
+
+    fun recordInsulin(units: Double?, type: String) {
+        viewModelScope.launch {
+            repository.recordInsulin(units, type).onSuccess { refreshAll() }
+        }
+    }
+
+    fun deleteEvent(category: String, id: Long) {
+        viewModelScope.launch {
+            repository.deleteEvent(category, id).onSuccess {
+                _uiState.update { state ->
+                    state.copy(timeline = state.timeline.filterNot { it.id == id && it.category == category })
+                }
+            }
+        }
+    }
+}
