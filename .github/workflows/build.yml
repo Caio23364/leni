@@ -11,6 +11,8 @@ jobs:
   build-android:
     name: Build & Test Android App
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: android
@@ -50,3 +52,14 @@ jobs:
           name: metabolic-intelligence-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Metabolic Intelligence v1.0.${{ github.run_number }}
+          body: "Build automática gerada pelo GitHub Actions (commit `${{ github.sha }}`)."
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
