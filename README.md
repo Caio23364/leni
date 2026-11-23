@@ -1,128 +1,96 @@
-# 💧 Leni — Inteligência Metabólica (`app.leni.health`)
+<div align="center">
+  <img src="MelaIco.jfif" alt="Leni Logo" width="110" style="border-radius: 24px;" />
+  <h1>Leni — Inteligência Metabólica</h1>
+  <p><strong><code>app.leni.health</code> • 100% Local &amp; On-Device</strong></p>
 
-> *"Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária."*
+  <p>
+    <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+    <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+    <img src="https://img.shields.io/badge/Android%20Auto-CarAppService-3DDC84?style=for-the-badge&logo=androidauto&logoColor=white" alt="Android Auto" />
+    <img src="https://img.shields.io/badge/Health%20Connect-Native-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Health Connect" />
+    <img src="https://github.com/Caio23364/libre/actions/workflows/build.yml/badge.svg" alt="Android CI/CD" />
+  </p>
 
-Aplicativo Android nativo (**Kotlin + Jetpack Compose + Material 3**) 100% *on-device* para monitoramento glicêmico, análise de padrões, cálculo nutricional (Tabela TACO + Open Food Facts + ML Kit Barcode), integração com Android Health Connect, LibreLinkUp, Nightscout, OpenFDA, exportação clínica AGP em PDF e suporte ao **Android Auto**.
-
----
-
-## 🌟 Principais Funcionalidades
-
-- **Sincronização Contínua de CGM**: Integração automatizada com Freestyle Libre (via LibreLinkUp) e suporte arquitetural para Health Connect via padrão Adapter (`CGMProvider`).
-- **Motor Analítico Clínico**: Cálculo automatizado de métricas de padrão ambulatorial (AGP):
-  - **TIR** (Tempo no Alvo - *Time in Range*)
-  - **TAR / TBR** (Hiperglicemia e Hipoglicemia)
-  - **CV** (Coeficiente de Variação) e **GMI** (Indicador de Gerenciamento de Glicose)
-- **Motor Heurístico de Padrões**: Detecção inteligente de anomalias metabólicas em tempo real:
-  - Picos glicêmicos sem registro de refeição
-  - Hipoglicemias reativas ou pós-prandiais
-  - Omissão ou atraso de bolus insulínico
-- **Copiloto Metabólico com IA (Gemini)**:
-  - Interpretação conversacional com contexto clínico fisiológico das últimas 24h
-  - Suporte a RAG com tabelas nutricionais (ex: TACO) e diretrizes clínicas
-  - Registro contextual por texto, voz ou foto
-- **Calibração e Registro Flexível**: Permite registrar e calibrar leituras de ponta de dedo ou dados manuais.
-- **Interface Mobile-First Serena**: UI em Dark Mode refinado, com microinterações fluidas e gráficos intuitivos servidos diretamente pela aplicação.
+  <blockquote>
+    <em>"Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária."</em>
+  </blockquote>
+</div>
 
 ---
 
-## 🏗️ Arquitetura e Tecnologias
+## ✨ Visão Geral
 
-- **Backend**: [Node.js](https://nodejs.org/) + [Express](https://expressjs.com/) com [TypeScript](https://www.typescriptlang.org/)
-- **ORM & Banco de Dados**: [Prisma ORM](https://www.prisma.io/) com SQLite (*Local-First*, seguro e offline-ready)
-- **Inteligência Artificial**: Google Gemini API via SDK oficial [`@google/genai`](https://www.npmjs.com/package/@google/genai)
-- **Integração de CGM**: [`libre-link-unofficial-api`](https://www.npmjs.com/package/libre-link-unofficial-api)
-- **Frontend**: HTML5, Modern CSS, Vanilla JS, Material Icons e animações com Animate.css
+O **Leni** é um aplicativo Android nativo de alta performance (**Kotlin + Jetpack Compose + Material 3**) projetado para operar **100% no dispositivo (*on-device*)**, sem depender de servidores intermediários. Ele combina leituras contínuas de glicose (CGM), dados fisiológicos, nutrição brasileira (Tabela TACO + Open Food Facts) e Inteligência Artificial multimodal em uma experiência serena, humana e configurável.
 
 ---
 
-## 🚀 Como Começar
+## 🏗️ Arquitetura On-Device
 
-### Pré-requisitos
-- [Node.js](https://nodejs.org/) (versão 18+ recomendada)
-- Chave de API do Google Gemini ([Google AI Studio](https://aistudio.google.com/))
-- *(Opcional)* Credenciais do LibreLinkUp (caso utilize sensor FreeStyle Libre)
+```mermaid
+flowchart LR
+    subgraph Fontes["📡 Fontes de Dados"]
+        L["LibreLinkUp API"]
+        N["Nightscout REST"]
+        HC["Health Connect\n(Glicose, Sono, Treino, HRV, Peso)"]
+        CAM["ML Kit Barcode + CameraX\n(Open Food Facts)"]
+    end
 
-### 1. Clonar o Repositório
-```bash
-git clone https://github.com/Caio23364/libre.git
-cd libre
-```
+    subgraph Core["🧠 Núcleo Local (Room + FTS4)"]
+        DB[("MetabolicDatabase\n(Room v3 + FTS4 TACO)")]
+        AE["AnalyticsEngine\n(TIR, CV, GMI, IOB, Lag)"]
+        PE["PatternEngine\n(Insights & Correlações)"]
+        AI["Gemini Direct + TACO RAG"]
+    end
 
-### 2. Instalar Dependências
-```bash
-npm install
-```
+    subgraph Saida["📱 Experiência & Segurança"]
+        UI["Jetpack Compose\n(Home, Métricas, Guia, Chat, Configs)"]
+        AA["Android Auto\n(PaneTemplate + Voz CarExtender)"]
+        PDF["Relatório Clínico AGP (PDF)"]
+        WG["Glance Home Widget"]
+    end
 
-### 3. Configurar Variáveis de Ambiente
-Crie um arquivo `.env` na raiz do projeto com as seguintes variáveis:
-
-```env
-PORT=3000
-DATABASE_URL="file:./dev.db"
-
-# API do Google Gemini
-GEMINI_API_KEY="sua_chave_gemini_aqui"
-
-# (Opcional) Credenciais LibreLinkUp
-LIBRE_EMAIL="seu_email@exemplo.com"
-LIBRE_PASSWORD="sua_senha"
-```
-
-### 4. Inicializar o Banco de Dados (Prisma)
-Gere os clientes do Prisma e sincronize as tabelas no SQLite local:
-
-```bash
-npx prisma generate
-npx prisma db push
-```
-
-### 5. Executar o Projeto
-Para rodar em ambiente de desenvolvimento com hot-reload:
-```bash
-npm run dev
-```
-
-Ou para inicialização padrão:
-```bash
-npm start
-```
-
-Acesse a interface no navegador em: **`http://localhost:3000`**
-
----
-
-## 📂 Estrutura do Projeto
-
-```
-libre/
-├── docs/                 # Diretrizes de produto, bases de conhecimento e tabelas nutricionais
-├── prisma/
-│   └── schema.prisma     # Modelos de dados (Glicemia, Refeições, Insulina, Perfis)
-├── scripts/              # Scripts de indexação e processamento documental
-├── src/
-│   ├── services/
-│   │   ├── ai.ts         # Integração com Gemini e System Prompts fisiológicos
-│   │   ├── analytics.ts  # Cálculo de métricas clínicas (TIR, CV, GMI)
-│   │   ├── patterns.ts   # Motor heurístico de anomalias e desvios
-│   │   ├── rag.ts        # Busca semântica e contexto em documentos
-│   │   ├── sync.ts       # Sincronização periódica com CGM
-│   │   └── providers/    # Adaptadores para CGM (Libre, Health Connect)
-│   └── index.ts          # Servidor Express e rotas da API REST
-├── static/               # Interface Web/Mobile-First (HTML/CSS/JS)
-├── AGENTS.md             # Documento de contexto contínuo para agentes IA
-└── README.md             # Este documento
+    L & N & HC --> DB
+    CAM --> AI
+    DB --> AE & PE & AI
+    AE & PE & AI --> UI & AA & PDF & WG
 ```
 
 ---
 
-## 🔒 Privacidade e Segurança
+## 🚀 Principais Funcionalidades
 
-- **Local-First**: Suas métricas de saúde e histórico residem no SQLite local da sua máquina.
-- **Sem envio de credenciais**: Dados de acesso a APIs e tokens ficam isolados no `.env` e nunca são versionados.
+| Módulo | Recursos |
+| :--- | :--- |
+| **📊 Dashboard & Gráfico** | Valor atual, seta de tendência, Insulina Ativa (`IOB`), *Lag Time*, curva suave com *downsampling*, faixas-alvo e marcadores de refeição/insulina (`3h`, `6h`, `12h`, `24h`). |
+| **🚗 Android Auto** | Tela dedicada `PaneTemplate` no painel do carro (`Atualizar Agora` e `+15g Carbo`) + alertas críticos `CarExtender` com resposta por voz no volante. |
+| **📷 Nutrição & TACO FTS4** | Leitor de código de barras offline (**ML Kit + CameraX**) conectado à **Open Food Facts**, tabela **TACO** indexada em **Room FTS4** e análise de fotos de pratos via **Gemini Multimodal**. |
+| **🧮 Guia, Calculadora & Bulas** | Calculadora de bolus para refeições, guia de insulinas/sensores e consulta gratuita de interações glicêmicas via **OpenFDA**. |
+| **📄 Relatório Clínico AGP** | Exportação local em **PDF** no padrão internacional *Ambulatory Glucose Profile* (TIR, TBR, TAR, Média, GMI, CV%) pronta para compartilhar com seu médico. |
+| **⚙️ 100% Configurável** | Abas organizadas (**Sensores**, **Metas & Calc**, **Android Auto**, **IA & Sistema**), com localização completa em **Português (PT-BR)** e **Inglês (EN)**. |
+
+---
+
+## 📦 Download & CI/CD
+
+A cada push na branch `main`, o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) executa os testes unitários (`testDebugUnitTest`), compila os APKs de **Debug** e **Release** (com **R8/ProGuard** e `shrinkResources`) e publica automaticamente na aba **[Releases](https://github.com/Caio23364/libre/releases)**.
+
+---
+
+## 📂 Estrutura do Projeto Android (`/android`)
+
+```text
+android/app/src/main/java/com/libre/metabolic/
+├── car/          # Android Auto (MetabolicCarAppService, CarVoiceReplyReceiver)
+├── data/         # Room + FTS4, DataStore, HealthConnectManager, Libre, Nightscout, OpenFoodFacts, OpenFDA, Gemini, AGP PDF
+├── di/           # Módulos Hilt (NetworkAndDbModule, RepositoryModule)
+├── domain/       # Modelos, AnalyticsEngine, PatternEngine, MetabolicRepository
+├── ui/           # Theme (Leni Graphite & Amber), Navigation, Components, Screens (Home, Metrics, Tools, AiChat, Settings)
+├── widget/       # Glance Home Screen Widget
+└── worker/       # GlucoseSyncWorker (WorkManager + 30d pruning) & AlertNotifier
+```
 
 ---
 
 ## 📄 Licença
 
-Este projeto é desenvolvido para fins de gerenciamento e suporte ao diabetes. Distribuído sob a licença ISC.
+Distribuído sob a licença **ISC**. Uso exclusivamente educacional e de apoio ao monitoramento metabólico — siga sempre a orientação da sua equipe médica.
