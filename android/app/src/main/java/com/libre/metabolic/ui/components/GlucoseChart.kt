@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,6 +31,36 @@ import com.libre.metabolic.ui.theme.GlucosePrediction
 import com.libre.metabolic.ui.theme.InsulinAccent
 import com.libre.metabolic.ui.theme.MealAccent
 import java.time.Instant
+
+/**
+ * Downsamples dense CGM series (e.g. 288+ points/day) to a bounded number of points
+ * while preserving the first, last, local min, and local max in each bucket.
+ */
+fun downsampleReadings(readings: List<GlucoseReading>, maxPoints: Int = 120): List<GlucoseReading> {
+    if (readings.size <= maxPoints || maxPoints < 4) return readings
+    val bucketCount = (maxPoints - 2) / 2
+    val bucketSize = (readings.size - 2).toFloat() / bucketCount.toFloat()
+    val result = ArrayList<GlucoseReading>(maxPoints)
+    result.add(readings.first())
+
+    for (i in 0 until bucketCount) {
+        val start = 1 + (i * bucketSize).toInt()
+        val end = (1 + ((i + 1) * bucketSize).toInt()).coerceAtMost(readings.size - 1)
+        if (start >= end) continue
+        val slice = readings.subList(start, end)
+        val minItem = slice.minBy { it.value }
+        val maxItem = slice.maxBy { it.value }
+        if (minItem.timestamp.isBefore(maxItem.timestamp)) {
+            result.add(minItem)
+            if (maxItem !== minItem) result.add(maxItem)
+        } else {
+            result.add(maxItem)
+            if (minItem !== maxItem) result.add(minItem)
+        }
+    }
+    result.add(readings.last())
+    return result
+}
 
 @Composable
 fun GlucoseChart(
@@ -60,17 +91,19 @@ fun GlucoseChart(
         return
     }
 
+    val sampledReadings = remember(readings) { downsampleReadings(readings, maxPoints = 120) }
+
     val minVal = 40.0
     val maxVal = maxOf(
         260.0,
-        (readings.maxOfOrNull { it.value } ?: 220.0) + 20.0,
+        (sampledReadings.maxOfOrNull { it.value } ?: 220.0) + 20.0,
         (predictions.maxOfOrNull { it.max } ?: 220.0) + 10.0
     )
 
-    val startMs = readings.first().timestamp.toEpochMilli()
+    val startMs = sampledReadings.first().timestamp.toEpochMilli()
     val endMs = maxOf(
-        readings.last().timestamp.toEpochMilli(),
-        predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: readings.last().timestamp.toEpochMilli()
+        sampledReadings.last().timestamp.toEpochMilli(),
+        predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: sampledReadings.last().timestamp.toEpochMilli()
     ).coerceAtLeast(startMs + 60_000L)
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -93,7 +126,6 @@ fun GlucoseChart(
                 return height - (ratio * height)
             }
 
-            // Target Range Band (70 - 180 mg/dL)
             val yTargetMax = yFor(targetMax)
             val yTargetMin = yFor(targetMin)
             drawRect(
@@ -102,7 +134,6 @@ fun GlucoseChart(
                 size = Size(width, yTargetMin - yTargetMax)
             )
 
-            // Dashed threshold lines
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
             drawLine(
                 color = GlucoseHyper.copy(alpha = 0.5f),
@@ -119,19 +150,15 @@ fun GlucoseChart(
                 pathEffect = dashEffect
             )
 
-            // Prediction Cloud
             if (predictions.isNotEmpty()) {
-                val lastReading = readings.last()
+                val lastReading = sampledReadings.last()
                 val cloudPath = Path().apply {
                     moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
                     predictions.forEach { p -> lineTo(xFor(p.timestamp), yFor(p.max)) }
                     predictions.reversed().forEach { p -> lineTo(xFor(p.timestamp), yFor(p.min)) }
                     close()
                 }
-                drawPath(
-                    path = cloudPath,
-                    color = GlucosePrediction.copy(alpha = 0.18f)
-                )
+                drawPath(path = cloudPath, color = GlucosePrediction.copy(alpha = 0.18f))
 
                 val predLine = Path().apply {
                     moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
@@ -144,15 +171,14 @@ fun GlucoseChart(
                 )
             }
 
-            // Smooth Glucose Curve
             val curvePath = Path()
-            readings.forEachIndexed { index, r ->
+            sampledReadings.forEachIndexed { index, r ->
                 val x = xFor(r.timestamp)
                 val y = yFor(r.value)
                 if (index == 0) {
                     curvePath.moveTo(x, y)
                 } else {
-                    val prev = readings[index - 1]
+                    val prev = sampledReadings[index - 1]
                     val prevX = xFor(prev.timestamp)
                     val prevY = yFor(prev.value)
                     val midX = (prevX + x) / 2f
@@ -165,43 +191,22 @@ fun GlucoseChart(
                 style = Stroke(width = 5f, cap = StrokeCap.Round)
             )
 
-            // Meal Markers (Amber triangles/circles at bottom)
             meals.forEach { meal ->
-                val mx = xFor(meal.timestamp)
-                drawCircle(
-                    color = MealAccent,
-                    radius = 9f,
-                    center = Offset(mx, height - 14f)
-                )
+                drawCircle(color = MealAccent, radius = 9f, center = Offset(xFor(meal.timestamp), height - 14f))
             }
 
-            // Insulin Markers (Sky blue dots near top)
             insulins.forEach { ins ->
-                val ix = xFor(ins.timestamp)
-                drawCircle(
-                    color = InsulinAccent,
-                    radius = 9f,
-                    center = Offset(ix, 14f)
-                )
+                drawCircle(color = InsulinAccent, radius = 9f, center = Offset(xFor(ins.timestamp), 14f))
             }
 
-            // Latest reading dot
-            val latest = readings.last()
+            val latest = sampledReadings.last()
             val dotColor = when {
                 latest.value < targetMin -> GlucoseHypo
                 latest.value > targetMax -> GlucoseHyper
                 else -> GlucoseInRange
             }
-            drawCircle(
-                color = Color.White,
-                radius = 12f,
-                center = Offset(xFor(latest.timestamp), yFor(latest.value))
-            )
-            drawCircle(
-                color = dotColor,
-                radius = 8f,
-                center = Offset(xFor(latest.timestamp), yFor(latest.value))
-            )
+            drawCircle(color = Color.White, radius = 12f, center = Offset(xFor(latest.timestamp), yFor(latest.value)))
+            drawCircle(color = dotColor, radius = 8f, center = Offset(xFor(latest.timestamp), yFor(latest.value)))
         }
 
         Row(

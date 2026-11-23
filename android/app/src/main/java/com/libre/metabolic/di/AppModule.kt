@@ -8,6 +8,7 @@ import com.libre.metabolic.data.local.db.InsulinDao
 import com.libre.metabolic.data.local.db.MealDao
 import com.libre.metabolic.data.local.db.MetabolicDatabase
 import com.libre.metabolic.data.local.db.ProfileDao
+import com.libre.metabolic.data.local.db.TacoDao
 import com.libre.metabolic.data.repository.MetabolicRepositoryImpl
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.Binds
@@ -71,6 +72,9 @@ object NetworkAndDbModule {
 
     @Provides
     fun provideProfileDao(db: MetabolicDatabase): ProfileDao = db.profileDao()
+
+    @Provides
+    fun provideTacoDao(db: MetabolicDatabase): TacoDao = db.tacoDao()
 }
 
 @Module

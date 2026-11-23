@@ -113,3 +113,20 @@ Thumbs.db
 
 # Temp files for file uploads
 temp/
+
+# Android Build, Caches, Artifacts & Debug Dumps
+android/.gradle/
+android/build/
+android/app/build/
+android/build-apk/
+android/local.properties
+android/.idea/
+android/*.iml
+android/screen_*.png
+android/ui_*.xml
+android/app/src/main/assets/knowledge_base.txt
+*.apk
+*.aab
+*.ap_
+*.dex
+

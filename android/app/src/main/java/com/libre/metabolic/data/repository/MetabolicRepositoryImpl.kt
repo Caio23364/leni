@@ -29,6 +29,8 @@ import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -64,250 +66,308 @@ class MetabolicRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getDashboard(): Result<DashboardState> = runCatching {
-        val fourteenDaysAgo = Instant.now().minus(14, ChronoUnit.DAYS).toEpochMilli()
-        val readings = glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() }
-        val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
-        val lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2))
+    override suspend fun getDashboard(): Result<DashboardState> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val fourteenDaysAgo = Instant.now().minus(14, ChronoUnit.DAYS).toEpochMilli()
+                val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
+                val startOfDayMs = LocalDate.now().atTime(2, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-        val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
-        val recentInsulins = insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() }
-        val activeInsulin = AnalyticsEngine.calculateActiveInsulin(recentInsulins)
+                val readingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
+                val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
+                val todayMealsDeferred = async { mealDao.getMealsSince(startOfDayMs).map { it.toDomain() } }
+                val todayInsulinsDeferred = async { insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() } }
+                val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) } }
 
-        val startOfDayMs = LocalDate.now().atTime(2, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val todayMeals = mealDao.getMealsSince(startOfDayMs).map { it.toDomain() }
-        val todayInsulins = insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() }
-        val advancedMetrics = AnalyticsEngine.calculateAdvancedMetrics(readings, todayMeals, todayInsulins)
+                val readings = readingsDeferred.await()
+                val recentInsulins = recentInsulinsDeferred.await()
+                val todayMeals = todayMealsDeferred.await()
+                val todayInsulins = todayInsulinsDeferred.await()
+                val profileEntity = profileDeferred.await()
 
-        val profileEntity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
-
-        DashboardState(
-            metrics = metrics,
-            advancedMetrics = advancedMetrics,
-            lagTime = lagTime,
-            activeInsulin = activeInsulin,
-            profile = MetabolicProfile(
-                targetMin = profileEntity.targetMin,
-                targetMax = profileEntity.targetMax,
-                age = profileEntity.age,
-                weight = profileEntity.weight
-            )
-        )
+                DashboardState(
+                    metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value }),
+                    advancedMetrics = AnalyticsEngine.calculateAdvancedMetrics(readings, todayMeals, todayInsulins),
+                    lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2)),
+                    activeInsulin = AnalyticsEngine.calculateActiveInsulin(recentInsulins),
+                    profile = MetabolicProfile(
+                        targetMin = profileEntity.targetMin,
+                        targetMax = profileEntity.targetMax,
+                        age = profileEntity.age,
+                        weight = profileEntity.weight
+                    )
+                )
+            }
+        }
     }
 
-    override suspend fun getChartData(): Result<ChartData> = runCatching {
-        val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-        val readings = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
-        val insulins = insulinDao.getInsulinsSince(since24h).map { it.toDomain() }
-        val meals = mealDao.getMealsSince(since24h).map { it.toDomain() }
+    override suspend fun getChartData(): Result<ChartData> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+                val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val insulinsDeferred = async { insulinDao.getInsulinsSince(since24h).map { it.toDomain() } }
+                val mealsDeferred = async { mealDao.getMealsSince(since24h).map { it.toDomain() } }
 
-        val prediction = if (readings.isNotEmpty()) {
-            val latest = readings.last()
-            val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
-            AnalyticsEngine.generatePredictionCloud(latest.timestamp, latest.value, recentMetrics.cv)
-        } else {
-            emptyList()
+                val readings = readingsDeferred.await()
+                val insulins = insulinsDeferred.await()
+                val meals = mealsDeferred.await()
+
+                val prediction = if (readings.isNotEmpty()) {
+                    val latest = readings.last()
+                    val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
+                    AnalyticsEngine.generatePredictionCloud(latest.timestamp, latest.value, recentMetrics.cv)
+                } else {
+                    emptyList()
+                }
+
+                ChartData(
+                    history = readings,
+                    prediction = prediction,
+                    insulins = insulins,
+                    meals = meals
+                )
+            }
         }
-
-        ChartData(
-            history = readings,
-            prediction = prediction,
-            insulins = insulins,
-            meals = meals
-        )
     }
 
-    override suspend fun getInsights(): Result<List<InsightItem>> = runCatching {
-        val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-        val glucose = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
-        val meals = mealDao.getMealsSince(since24h).map { it.toDomain() }
-        val insulins = insulinDao.getInsulinsSince(since24h).map { it.toDomain() }
-        PatternEngine.getAllInsights(glucose, meals, insulins)
+    override suspend fun getInsights(): Result<List<InsightItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+                val glucoseDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val mealsDeferred = async { mealDao.getMealsSince(since24h).map { it.toDomain() } }
+                val insulinsDeferred = async { insulinDao.getInsulinsSince(since24h).map { it.toDomain() } }
+
+                PatternEngine.getAllInsights(
+                    glucose = glucoseDeferred.await(),
+                    meals = mealsDeferred.await(),
+                    insulins = insulinsDeferred.await()
+                )
+            }
+        }
     }
 
-    override suspend fun getTimeline(): Result<List<TimelineEvent>> = runCatching {
-        val events = mutableListOf<TimelineEvent>()
-        mealDao.getRecentMeals().forEach { m ->
-            events += TimelineEvent(
-                id = m.id,
-                category = "meal",
-                timestamp = Instant.ofEpochMilli(m.timestampEpochMs),
-                type = "Refeição",
-                description = "${m.carbsGrams ?: 0.0}g carbs - ${m.description.orEmpty()}",
-                source = m.source
-            )
+    override suspend fun getTimeline(): Result<List<TimelineEvent>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val mealsDeferred = async { mealDao.getRecentMeals() }
+                val insulinsDeferred = async { insulinDao.getRecentInsulins() }
+                val contextsDeferred = async { contextEventDao.getRecentEvents() }
+
+                val events = mutableListOf<TimelineEvent>()
+                mealsDeferred.await().forEach { m ->
+                    events += TimelineEvent(
+                        id = m.id,
+                        category = "meal",
+                        timestamp = Instant.ofEpochMilli(m.timestampEpochMs),
+                        type = "Refeição",
+                        description = "${m.carbsGrams ?: 0.0}g carbs - ${m.description.orEmpty()}",
+                        source = m.source
+                    )
+                }
+                insulinsDeferred.await().forEach { i ->
+                    events += TimelineEvent(
+                        id = i.id,
+                        category = "insulin",
+                        timestamp = Instant.ofEpochMilli(i.timestampEpochMs),
+                        type = "Insulina ${i.type}",
+                        description = "${i.units ?: 0.0}U",
+                        source = i.source
+                    )
+                }
+                contextsDeferred.await().forEach { c ->
+                    events += TimelineEvent(
+                        id = c.id,
+                        category = "context",
+                        timestamp = Instant.ofEpochMilli(c.timestampEpochMs),
+                        type = c.eventType,
+                        description = c.description.orEmpty(),
+                        source = "Manual"
+                    )
+                }
+                events.sortedByDescending { it.timestamp }.take(20)
+            }
         }
-        insulinDao.getRecentInsulins().forEach { i ->
-            events += TimelineEvent(
-                id = i.id,
-                category = "insulin",
-                timestamp = Instant.ofEpochMilli(i.timestampEpochMs),
-                type = "Insulina ${i.type}",
-                description = "${i.units ?: 0.0}U",
-                source = i.source
-            )
-        }
-        contextEventDao.getRecentEvents().forEach { c ->
-            events += TimelineEvent(
-                id = c.id,
-                category = "context",
-                timestamp = Instant.ofEpochMilli(c.timestampEpochMs),
-                type = c.eventType,
-                description = c.description.orEmpty(),
-                source = "Manual"
-            )
-        }
-        events.sortedByDescending { it.timestamp }.take(20)
     }
 
     override suspend fun syncLibre(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val email = preferencesManager.getLibreEmail()
-            val password = preferencesManager.getLibrePassword()
-            val region = preferencesManager.getLibreRegion()
+            coroutineScope {
+                val email = preferencesManager.getLibreEmail()
+                val password = preferencesManager.getLibrePassword()
+                val region = preferencesManager.getLibreRegion()
 
-            if (email.isNotBlank() && password.isNotBlank()) {
-                val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
-                if (libreReadings.isNotEmpty()) {
-                    glucoseDao.insertAll(libreReadings)
-                    libreReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
-                        preferencesManager.saveLastGlucoseSnapshot(
-                            value = latest.value,
-                            trendArrow = latest.trendArrow,
-                            formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
-                        )
+                val libreJob = async {
+                    if (email.isNotBlank() && password.isNotBlank()) {
+                        val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
+                        if (libreReadings.isNotEmpty()) {
+                            glucoseDao.insertAll(libreReadings)
+                            libreReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                                preferencesManager.saveLastGlucoseSnapshot(
+                                    value = latest.value,
+                                    trendArrow = latest.trendArrow,
+                                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                                )
+                            }
+                        }
                     }
                 }
+                val hcJob = async { syncHealthConnectToBackend() }
+
+                libreJob.await()
+                hcJob.await()
+                Unit
             }
-            syncHealthConnectToBackend()
+        }
+    }
+
+    override suspend fun syncHealthConnectToBackend(): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val hcReadings = healthConnectManager.readRecentGlucose(hoursBack = 24)
+            if (hcReadings.isEmpty()) return@runCatching 0
+
+            val entities = hcReadings.map { dto ->
+                val instant = runCatching { Instant.parse(dto.time) }.getOrElse { Instant.now() }
+                GlucoseEntity(
+                    timestampEpochMs = instant.toEpochMilli(),
+                    value = dto.level,
+                    trendArrow = dto.trendArrow ?: "→"
+                )
+            }
+            glucoseDao.insertAll(entities)
+
+            entities.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                preferencesManager.saveLastGlucoseSnapshot(
+                    value = latest.value,
+                    trendArrow = latest.trendArrow,
+                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                )
+            }
+            entities.size
+        }
+    }
+
+    override suspend fun calibrateGlucose(value: Double): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = Instant.now()
+            glucoseDao.insert(
+                GlucoseEntity(
+                    timestampEpochMs = now.toEpochMilli(),
+                    value = value,
+                    trendArrow = "→"
+                )
+            )
+            preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))
+        }
+    }
+
+    override suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            mealDao.insert(
+                MealEntity(
+                    timestampEpochMs = System.currentTimeMillis(),
+                    carbsGrams = carbs,
+                    description = description
+                )
+            )
             Unit
         }
     }
 
-    override suspend fun syncHealthConnectToBackend(): Result<Int> = runCatching {
-        val hcReadings = healthConnectManager.readRecentGlucose(hoursBack = 24)
-        if (hcReadings.isEmpty()) return@runCatching 0
-
-        val entities = hcReadings.map { dto ->
-            val instant = runCatching { Instant.parse(dto.time) }.getOrElse { Instant.now() }
-            GlucoseEntity(
-                timestampEpochMs = instant.toEpochMilli(),
-                value = dto.level,
-                trendArrow = dto.trendArrow ?: "→"
+    override suspend fun recordInsulin(units: Double?, type: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            insulinDao.insert(
+                InsulinEntity(
+                    timestampEpochMs = System.currentTimeMillis(),
+                    units = units,
+                    type = type
+                )
             )
+            Unit
         }
-        glucoseDao.insertAll(entities)
-
-        entities.maxByOrNull { it.timestampEpochMs }?.let { latest ->
-            preferencesManager.saveLastGlucoseSnapshot(
-                value = latest.value,
-                trendArrow = latest.trendArrow,
-                formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
-            )
-        }
-        entities.size
-    }
-
-    override suspend fun calibrateGlucose(value: Double): Result<Unit> = runCatching {
-        val now = Instant.now()
-        glucoseDao.insert(
-            GlucoseEntity(
-                timestampEpochMs = now.toEpochMilli(),
-                value = value,
-                trendArrow = "→"
-            )
-        )
-        preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))
-    }
-
-    override suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit> = runCatching {
-        mealDao.insert(
-            MealEntity(
-                timestampEpochMs = System.currentTimeMillis(),
-                carbsGrams = carbs,
-                description = description
-            )
-        )
-        Unit
-    }
-
-    override suspend fun recordInsulin(units: Double?, type: String): Result<Unit> = runCatching {
-        insulinDao.insert(
-            InsulinEntity(
-                timestampEpochMs = System.currentTimeMillis(),
-                units = units,
-                type = type
-            )
-        )
-        Unit
     }
 
     override suspend fun recordContextEvent(
         insightId: Long,
         answer: String,
         description: String?
-    ): Result<Unit> = runCatching {
-        contextEventDao.insert(
-            ContextEventEntity(
-                timestampEpochMs = System.currentTimeMillis(),
-                insightId = insightId,
-                eventType = answer,
-                description = description
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            contextEventDao.insert(
+                ContextEventEntity(
+                    timestampEpochMs = System.currentTimeMillis(),
+                    insightId = insightId,
+                    eventType = answer,
+                    description = description
+                )
             )
-        )
-        Unit
+            Unit
+        }
     }
 
-    override suspend fun deleteEvent(category: String, id: Long): Result<Unit> = runCatching {
-        when (category) {
-            "meal" -> mealDao.deleteById(id)
-            "insulin" -> insulinDao.deleteById(id)
-            "context" -> contextEventDao.deleteById(id)
+    override suspend fun deleteEvent(category: String, id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            when (category) {
+                "meal" -> mealDao.deleteById(id)
+                "insulin" -> insulinDao.deleteById(id)
+                "context" -> contextEventDao.deleteById(id)
+            }
         }
     }
 
     override suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String> =
         withContext(Dispatchers.IO) {
-            val apiKey = preferencesManager.getGeminiApiKey()
-            val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-            val readings = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
-            val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
-            val latest = readings.lastOrNull()
+            coroutineScope {
+                val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
+                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+                val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
+                val tacoDeferred = async { tacoKnowledgeBase.search(lastUserQuery) }
 
-            val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
-            val tacoContext = tacoKnowledgeBase.search(lastUserQuery)
+                val apiKey = apiKeyDeferred.await()
+                val readings = readingsDeferred.await()
+                val tacoContext = tacoDeferred.await()
 
-            val systemPrompt = """
-                Você é a "Metabolic Intelligence", uma IA especialista em estabilidade glicêmica conversando com o paciente.
-                Seja MUITO conciso, calmo e educativo (como mensagem de WhatsApp).
-                Estado atual (24h):
-                - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
-                - TIR (alvo 70-180): ${metrics.tir}%
-                - Variabilidade (CV): ${metrics.cv}%
-                $tacoContext
-            """.trimIndent()
+                val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
+                val latest = readings.lastOrNull()
 
-            val conversationText = history.takeLast(6).joinToString("\n") { msg ->
-                val prefix = if (msg.role == "model") "Assistente" else "Usuário"
-                "$prefix: ${msg.content}"
+                val systemPrompt = """
+                    Você é a "Metabolic Intelligence", uma IA especialista em estabilidade glicêmica conversando com o paciente.
+                    Seja MUITO conciso, calmo e educativo (como mensagem de WhatsApp).
+                    Estado atual (24h):
+                    - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
+                    - TIR (alvo 70-180): ${metrics.tir}%
+                    - Variabilidade (CV): ${metrics.cv}%
+                    $tacoContext
+                """.trimIndent()
+
+                val conversationText = history.takeLast(6).joinToString("\n") { msg ->
+                    val prefix = if (msg.role == "model") "Assistente" else "Usuário"
+                    "$prefix: ${msg.content}"
+                }
+
+                geminiDirectService.generateReply(
+                    apiKey = apiKey,
+                    systemPrompt = systemPrompt,
+                    userPrompt = conversationText,
+                    attachment = attachment
+                )
             }
-
-            geminiDirectService.generateReply(
-                apiKey = apiKey,
-                systemPrompt = systemPrompt,
-                userPrompt = conversationText,
-                attachment = attachment
-            )
         }
 
-    override suspend fun getProfile(): Result<MetabolicProfile> = runCatching {
-        val entity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
-        MetabolicProfile(entity.targetMin, entity.targetMax, entity.age, entity.weight)
+    override suspend fun getProfile(): Result<MetabolicProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val entity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
+            MetabolicProfile(entity.targetMin, entity.targetMax, entity.age, entity.weight)
+        }
     }
 
-    override suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit> = runCatching {
-        val current = profileDao.getProfile() ?: MetabolicProfileEntity()
-        profileDao.upsert(current.copy(age = age, weight = weight))
+    override suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val current = profileDao.getProfile() ?: MetabolicProfileEntity()
+            profileDao.upsert(current.copy(age = age, weight = weight))
+        }
     }
 
     private fun GlucoseEntity.toDomain() = GlucoseReading(

@@ -2,4 +2,28 @@
 <resources>
     <string name="app_name">Metabolic Intelligence</string>
     <string name="widget_description">Exibe a última leitura de glicose e tendência em tempo real.</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_metrics">Métricas</string>
+    <string name="nav_tools">Guia</string>
+    <string name="nav_ai">Assistente</string>
+    <string name="nav_settings">Configs</string>
+
+    <string name="last_reading_ago">Há %1$d min • Toque para calibrar</string>
+    <string name="tap_to_calibrate">Toque para calibrar manualmente</string>
+    <string name="active_insulin_badge">💉 Insulina Ativa: %1$sU (%2$d min)</string>
+    <string name="sick_day_banner">🤒 Modo de Atenção: Hidrate-se e monitore cetonas periodicamente.</string>
+    <string name="lag_time_banner">Variação rápida. O valor no sangue pode diferir do sensor.</string>
+
+    <string name="action_sync">Sincronizar</string>
+    <string name="action_syncing">Sincronizando...</string>
+    <string name="action_meal">Refeição</string>
+    <string name="action_insulin">Insulina</string>
+    <string name="action_save">Salvar</string>
+    <string name="action_cancel">Cancelar</string>
+
+    <string name="cd_delete_event">Remover evento</string>
+    <string name="disclaimer_title">Caráter Educacional e Responsabilidade Médica</string>
+    <string name="disclaimer_body">Os cálculos, estimativas de dose e informações exibidas neste aplicativo têm finalidade exclusivamente educacional. Eles não substituem a orientação da sua equipe de saúde. As doses de insulina devem seguir sempre a prescrição médica.</string>
+    <string name="disclaimer_confirm">Entendi e Concordo</string>
 </resources>

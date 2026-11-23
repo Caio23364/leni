@@ -1,8 +1,11 @@
 package com.libre.metabolic.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Fts4
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -19,7 +22,10 @@ data class GlucoseEntity(
     val isError: Boolean = false
 )
 
-@Entity(tableName = "meal_events")
+@Entity(
+    tableName = "meal_events",
+    indices = [Index(value = ["timestampEpochMs"])]
+)
 data class MealEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val timestampEpochMs: Long,
@@ -28,7 +34,10 @@ data class MealEntity(
     val source: String = "Manual"
 )
 
-@Entity(tableName = "insulin_events")
+@Entity(
+    tableName = "insulin_events",
+    indices = [Index(value = ["timestampEpochMs"])]
+)
 data class InsulinEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val timestampEpochMs: Long,
@@ -37,7 +46,10 @@ data class InsulinEntity(
     val source: String = "Manual"
 )
 
-@Entity(tableName = "context_events")
+@Entity(
+    tableName = "context_events",
+    indices = [Index(value = ["timestampEpochMs"])]
+)
 data class ContextEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val timestampEpochMs: Long,
@@ -55,6 +67,20 @@ data class MetabolicProfileEntity(
     val weight: Double? = null
 )
 
+@Entity(tableName = "taco_chunks")
+data class TacoChunkEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "rowid")
+    val rowId: Int = 0,
+    val content: String
+)
+
+@Fts4(contentEntity = TacoChunkEntity::class)
+@Entity(tableName = "taco_chunks_fts")
+data class TacoChunkFtsEntity(
+    val content: String
+)
+
 @Dao
 interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs ASC")
@@ -68,6 +94,9 @@ interface GlucoseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(reading: GlucoseEntity)
+
+    @Query("DELETE FROM glucose_readings WHERE timestampEpochMs < :cutoffEpochMs")
+    suspend fun deleteOlderThan(cutoffEpochMs: Long)
 }
 
 @Dao
@@ -121,15 +150,36 @@ interface ProfileDao {
     suspend fun upsert(profile: MetabolicProfileEntity)
 }
 
+@Dao
+interface TacoDao {
+    @Query("SELECT COUNT(*) FROM taco_chunks")
+    suspend fun countChunks(): Int
+
+    @Insert
+    suspend fun insertChunks(chunks: List<TacoChunkEntity>)
+
+    @Query(
+        """
+        SELECT taco_chunks.content FROM taco_chunks
+        JOIN taco_chunks_fts ON taco_chunks.rowid = taco_chunks_fts.rowid
+        WHERE taco_chunks_fts MATCH :ftsQuery
+        LIMIT 3
+        """
+    )
+    suspend fun searchFts(ftsQuery: String): List<String>
+}
+
 @Database(
     entities = [
         GlucoseEntity::class,
         MealEntity::class,
         InsulinEntity::class,
         ContextEventEntity::class,
-        MetabolicProfileEntity::class
+        MetabolicProfileEntity::class,
+        TacoChunkEntity::class,
+        TacoChunkFtsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MetabolicDatabase : RoomDatabase() {
@@ -138,4 +188,5 @@ abstract class MetabolicDatabase : RoomDatabase() {
     abstract fun insulinDao(): InsulinDao
     abstract fun contextEventDao(): ContextEventDao
     abstract fun profileDao(): ProfileDao
+    abstract fun tacoDao(): TacoDao
 }

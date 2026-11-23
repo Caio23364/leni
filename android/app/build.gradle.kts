@@ -7,6 +7,15 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val generatedTacoAssetsDir = layout.buildDirectory.dir("generated/taco_assets")
+
+val syncTacoKnowledgeBase by tasks.registering(Copy::class) {
+    val sourceFile = rootProject.file("../docs/knowledge_base.txt")
+    onlyIf { sourceFile.exists() }
+    from(sourceFile)
+    into(generatedTacoAssetsDir)
+}
+
 android {
     namespace = "com.libre.metabolic"
     compileSdk = 35
@@ -21,9 +30,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(generatedTacoAssetsDir)
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -44,6 +60,10 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncTacoKnowledgeBase)
 }
 
 dependencies {

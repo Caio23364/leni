@@ -1,6 +1,9 @@
 package com.libre.metabolic.ui.screens.settings
 
 import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -263,6 +266,45 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     } else {
                         OutlinedButton(onClick = { viewModel.toggleSickDay(false) }) {
                             Text("Ativar por 24h")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Battery Optimization Guidance (Background Sync Reliability)
+        item {
+            val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+            val isIgnoringBattery = remember {
+                powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+            }
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Sincronização em Segundo Plano", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (isIgnoringBattery) {
+                            "Otimização de bateria desativada. Alertas e sincronização em segundo plano estão protegidos."
+                        } else {
+                            "Em dispositivos Xiaomi/Samsung, o modo de economia pode pausar alertas de glicose. Recomendamos permitir execução sem restrições."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!isIgnoringBattery) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                                context.startActivity(intent)
+                            }
+                        }) {
+                            Text("Configurar Bateria do App")
                         }
                     }
                 }

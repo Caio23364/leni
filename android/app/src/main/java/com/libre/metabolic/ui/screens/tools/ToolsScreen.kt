@@ -22,35 +22,30 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlin.math.max
-import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun ToolsScreen() {
-    var selectedTab by remember { mutableIntStateOf(0) }
+fun ToolsScreen(viewModel: ToolsViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val tabs = listOf("Calculadora", "Insulinas", "Sensores")
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = selectedTab) {
+        PrimaryTabRow(selectedTabIndex = state.selectedTab) {
             tabs.forEachIndexed { index, title ->
                 Tab(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
+                    selected = state.selectedTab == index,
+                    onClick = { viewModel.selectTab(index) },
                     text = { Text(title) }
                 )
             }
         }
 
-        when (selectedTab) {
-            0 -> MealCalculatorTab()
+        when (state.selectedTab) {
+            0 -> MealCalculatorTab(state = state, viewModel = viewModel)
             1 -> InsulinsInfoTab()
             2 -> SensorsInfoTab()
         }
@@ -58,25 +53,7 @@ fun ToolsScreen() {
 }
 
 @Composable
-private fun MealCalculatorTab() {
-    var carbsText by remember { mutableStateOf("") }
-    var icrText by remember { mutableStateOf("15") }
-    var glucoseText by remember { mutableStateOf("") }
-    var targetText by remember { mutableStateOf("110") }
-    var fsiText by remember { mutableStateOf("50") }
-
-    val carbs = carbsText.toDoubleOrNull() ?: 0.0
-    val icr = (icrText.toDoubleOrNull() ?: 15.0).coerceAtLeast(1.0)
-    val glucose = glucoseText.toDoubleOrNull()
-    val target = targetText.toDoubleOrNull() ?: 110.0
-    val fsi = (fsiText.toDoubleOrNull() ?: 50.0).coerceAtLeast(1.0)
-
-    val mealBolus = carbs / icr
-    val correctionBolus = if (glucose != null && glucose > target) {
-        max(0.0, (glucose - target) / fsi)
-    } else 0.0
-    val totalBolus = ((mealBolus + correctionBolus) * 10.0).roundToInt() / 10.0
-
+private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -93,24 +70,24 @@ private fun MealCalculatorTab() {
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
-                        value = carbsText,
-                        onValueChange = { carbsText = it },
+                        value = state.carbsInput,
+                        onValueChange = viewModel::updateCarbs,
                         label = { Text("Carboidratos da refeição (g)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     OutlinedTextField(
-                        value = icrText,
-                        onValueChange = { icrText = it },
+                        value = state.icrInput,
+                        onValueChange = viewModel::updateIcr,
                         label = { Text("Razão Insulina/Carb (g por 1U)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     OutlinedTextField(
-                        value = glucoseText,
-                        onValueChange = { glucoseText = it },
+                        value = state.glucoseInput,
+                        onValueChange = viewModel::updateGlucose,
                         label = { Text("Glicemia Atual (mg/dL) - Opcional") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -118,16 +95,16 @@ private fun MealCalculatorTab() {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = targetText,
-                            onValueChange = { targetText = it },
+                            value = state.targetInput,
+                            onValueChange = viewModel::updateTarget,
                             label = { Text("Alvo (mg/dL)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
                         OutlinedTextField(
-                            value = fsiText,
-                            onValueChange = { fsiText = it },
+                            value = state.fsiInput,
+                            onValueChange = viewModel::updateFsi,
                             label = { Text("Fator Sensib.") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -148,14 +125,14 @@ private fun MealCalculatorTab() {
                     Text("Dose Estimada (Educacional)", style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "$totalBolus U",
+                        text = "${state.totalBolus} U",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Refeição: ${(mealBolus * 10).roundToInt() / 10.0}U • Correção: ${(correctionBolus * 10).roundToInt() / 10.0}U",
+                        text = "Refeição: ${state.mealBolus}U • Correção: ${state.correctionBolus}U",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(8.dp))
@@ -184,9 +161,7 @@ private fun InsulinsInfoTab() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Text("Guia de Insulinas", style = MaterialTheme.typography.titleLarge)
-        }
+        item { Text("Guia de Insulinas", style = MaterialTheme.typography.titleLarge) }
         items(insulins.size) { idx ->
             val (title, timing, desc) = insulins[idx]
             Card(
@@ -216,9 +191,7 @@ private fun SensorsInfoTab() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Text("Sensores de Glicose (CGM)", style = MaterialTheme.typography.titleLarge)
-        }
+        item { Text("Sensores de Glicose (CGM)", style = MaterialTheme.typography.titleLarge) }
         items(sensors.size) { idx ->
             val (title, sub, desc) = sensors[idx]
             Card(

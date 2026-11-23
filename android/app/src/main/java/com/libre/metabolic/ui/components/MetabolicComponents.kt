@@ -1,0 +1,422 @@
+package com.libre.metabolic.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.libre.metabolic.R
+import com.libre.metabolic.domain.model.ActiveInsulin
+import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.GlucoseTrend
+import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.TimelineEvent
+import com.libre.metabolic.ui.theme.GlucoseHyper
+import com.libre.metabolic.ui.theme.GlucoseHypo
+import com.libre.metabolic.ui.theme.GlucoseInRange
+import com.libre.metabolic.ui.theme.InsulinAccent
+import com.libre.metabolic.ui.theme.MetabolicTheme
+import java.time.Duration
+import java.time.Instant
+
+@Composable
+fun BannerAlert(
+    text: String,
+    accentColor: Color,
+    showIcon: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = accentColor.copy(alpha = 0.15f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showIcon) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = accentColor)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = accentColor,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GlucoseHeroCard(
+    latestReading: GlucoseReading?,
+    activeInsulin: ActiveInsulin,
+    targetMin: Double,
+    targetMax: Double,
+    isSyncing: Boolean,
+    onCardClick: () -> Unit,
+    onSyncClick: () -> Unit,
+    onMealClick: () -> Unit,
+    onInsulinClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val value = latestReading?.value
+    val glucoseColor = when {
+        value == null -> MaterialTheme.colorScheme.onSurface
+        value < targetMin -> GlucoseHypo
+        value > targetMax -> GlucoseHyper
+        else -> GlucoseInRange
+    }
+    val minsAgo = latestReading?.let {
+        Duration.between(it.timestamp, Instant.now()).toMinutes().coerceAtLeast(0)
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onCardClick),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value?.toInt()?.toString() ?: "--",
+                    style = MaterialTheme.typography.displayLarge,
+                    color = glucoseColor
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "mg/dL",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = latestReading?.trend?.arrow ?: "→",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            Text(
+                text = if (minsAgo != null) {
+                    stringResource(R.string.last_reading_ago, minsAgo)
+                } else {
+                    stringResource(R.string.tap_to_calibrate)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            AnimatedVisibility(visible = activeInsulin.activeUnits > 0.0) {
+                Surface(
+                    color = InsulinAccent.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.active_insulin_badge,
+                            activeInsulin.activeUnits.toString(),
+                            activeInsulin.durationLeftMinutes
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InsulinAccent
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(onClick = onSyncClick, enabled = !isSyncing) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Sync, contentDescription = stringResource(R.string.action_sync), modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isSyncing) stringResource(R.string.action_syncing) else stringResource(R.string.action_sync))
+                }
+                OutlinedButton(onClick = onMealClick) {
+                    Icon(Icons.Default.Restaurant, contentDescription = stringResource(R.string.action_meal), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.action_meal))
+                }
+                OutlinedButton(onClick = onInsulinClick) {
+                    Icon(Icons.Default.Medication, contentDescription = stringResource(R.string.action_insulin), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.action_insulin))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InsightCardItem(
+    insight: InsightItem,
+    onOptionClick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = insight.text,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                insight.options.forEach { option ->
+                    AssistChip(onClick = { onOptionClick(option) }, label = { Text(option) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TimelineEventCard(
+    event: TimelineEvent,
+    formattedTime: String,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${event.type} às $formattedTime",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (event.description.isNotBlank()) {
+                    Text(
+                        text = event.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = stringResource(R.string.cd_delete_event),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MetricSummaryCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = accentColor, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun SingleValueDialog(
+    title: String,
+    label: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(label) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true
+            )
+        },
+        confirmButton = { Button(onClick = { onConfirm(text) }) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+@Composable
+fun MealDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Double?, String?) -> Unit
+) {
+    var carbs by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Registrar Refeição") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = carbs,
+                    onValueChange = { carbs = it },
+                    label = { Text("Carboidratos (g)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    label = { Text("Descrição (ex: Arroz e frango)") }
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(carbs.toDoubleOrNull(), desc.ifBlank { null }) }) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+@Composable
+fun InsulinDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Double?, String) -> Unit
+) {
+    var units by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("Rápida") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Registrar Insulina") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = units,
+                    onValueChange = { units = it },
+                    label = { Text("Unidades (U)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = type == "Rápida", onClick = { type = "Rápida" }, label = { Text("Rápida") })
+                    FilterChip(selected = type == "Basal", onClick = { type = "Basal" }, label = { Text("Basal") })
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(units.toDoubleOrNull(), type) }) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun GlucoseHeroCardPreview() {
+    MetabolicTheme(darkTheme = true) {
+        GlucoseHeroCard(
+            latestReading = GlucoseReading(1L, Instant.now(), 114.0, GlucoseTrend.STABLE),
+            activeInsulin = ActiveInsulin(1.5, 90),
+            targetMin = 70.0,
+            targetMax = 180.0,
+            isSyncing = false,
+            onCardClick = {},
+            onSyncClick = {},
+            onMealClick = {},
+            onInsulinClick = {}
+        )
+    }
+}

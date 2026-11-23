@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Metabolic Intelligence</string>
+    <string name="widget_description">Displays the latest glucose reading and trend in real time.</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_metrics">Metrics</string>
+    <string name="nav_tools">Guide</string>
+    <string name="nav_ai">Assistant</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="last_reading_ago">%1$d min ago • Tap to calibrate</string>
+    <string name="tap_to_calibrate">Tap to calibrate manually</string>
+    <string name="active_insulin_badge">💉 Active Insulin: %1$sU (%2$d min)</string>
+    <string name="sick_day_banner">🤒 Sick Day Mode: Stay hydrated and monitor ketones periodically.</string>
+    <string name="lag_time_banner">Rapid change. Blood glucose may differ from sensor reading.</string>
+
+    <string name="action_sync">Sync</string>
+    <string name="action_syncing">Syncing...</string>
+    <string name="action_meal">Meal</string>
+    <string name="action_insulin">Insulin</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="cd_delete_event">Delete event</string>
+    <string name="disclaimer_title">Educational Purpose &amp; Medical Responsibility</string>
+    <string name="disclaimer_body">Calculations, dose estimates, and information displayed in this app are for educational purposes only and do not replace professional medical advice. Always follow your physician\'s prescription.</string>
+    <string name="disclaimer_confirm">I Understand and Agree</string>
+</resources>
