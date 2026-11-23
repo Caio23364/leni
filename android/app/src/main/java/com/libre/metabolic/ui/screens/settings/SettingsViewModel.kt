@@ -33,11 +33,11 @@ class SettingsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
-    val serverUrl: StateFlow<String> = preferencesManager.serverUrlFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreferencesManager.DEFAULT_SERVER_URL)
+    val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val healthConnectEnabled: StateFlow<Boolean> = preferencesManager.healthConnectEnabledFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     init {
         checkHealthConnectStatus()
@@ -70,10 +70,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun saveServerUrl(url: String) {
+    fun saveGeminiApiKey(key: String) {
         viewModelScope.launch {
-            preferencesManager.setServerUrl(url.trim())
-            _uiState.update { it.copy(statusMessage = "URL do servidor salva!") }
+            preferencesManager.setGeminiApiKey(key)
+            _uiState.update { it.copy(statusMessage = "Chave Gemini salva localmente!") }
         }
     }
 
@@ -87,7 +87,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.syncHealthConnectToBackend()
                 .onSuccess { count ->
-                    _uiState.update { it.copy(statusMessage = "$count leituras enviadas do Health Connect.") }
+                    _uiState.update { it.copy(statusMessage = "$count leituras importadas do Health Connect.") }
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(statusMessage = "Erro Health Connect: ${err.message}") }
@@ -111,9 +111,5 @@ class SettingsViewModel @Inject constructor(
             preferencesManager.activateSickDay24h()
             _uiState.update { it.copy(statusMessage = "Modo Atenção (24h) ativado.") }
         }
-    }
-
-    fun clearMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
     }
 }

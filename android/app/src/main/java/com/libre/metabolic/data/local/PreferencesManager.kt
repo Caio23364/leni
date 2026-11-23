@@ -23,22 +23,20 @@ class PreferencesManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
-        private val SERVER_URL_KEY = stringPreferencesKey("server_url")
+        private val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         private val HEALTH_CONNECT_ENABLED_KEY = booleanPreferencesKey("health_connect_enabled")
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
-
-        const val DEFAULT_SERVER_URL = "http://10.0.2.2:8000/"
     }
 
-    val serverUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[SERVER_URL_KEY] ?: DEFAULT_SERVER_URL
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[GEMINI_API_KEY] ?: ""
     }
 
     val healthConnectEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[HEALTH_CONNECT_ENABLED_KEY] ?: false
+        prefs[HEALTH_CONNECT_ENABLED_KEY] ?: true
     }
 
     val sickDayExpiresFlow: Flow<Long> = context.dataStore.data.map { prefs ->
@@ -53,11 +51,10 @@ class PreferencesManager @Inject constructor(
         )
     }
 
-    suspend fun getServerUrl(): String = serverUrlFlow.first()
+    suspend fun getGeminiApiKey(): String = geminiApiKeyFlow.first()
 
-    suspend fun setServerUrl(url: String) {
-        val normalized = if (url.endsWith("/")) url else "$url/"
-        context.dataStore.edit { it[SERVER_URL_KEY] = normalized }
+    suspend fun setGeminiApiKey(key: String) {
+        context.dataStore.edit { it[GEMINI_API_KEY] = key.trim() }
     }
 
     suspend fun setHealthConnectEnabled(enabled: Boolean) {
@@ -67,10 +64,6 @@ class PreferencesManager @Inject constructor(
     suspend fun activateSickDay24h() {
         val expires = System.currentTimeMillis() + 24 * 60 * 60 * 1000L
         context.dataStore.edit { it[SICK_DAY_EXPIRES_KEY] = expires }
-    }
-
-    suspend fun clearSickDay() {
-        context.dataStore.edit { it[SICK_DAY_EXPIRES_KEY] = 0L }
     }
 
     suspend fun saveLastGlucoseSnapshot(value: Double, trendArrow: String, formattedTime: String) {

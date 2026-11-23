@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
@@ -39,10 +40,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val savedUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
+    val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
     val hcEnabled by viewModel.healthConnectEnabled.collectAsStateWithLifecycle()
 
-    var urlText by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
     var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
     var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
 
@@ -66,7 +67,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text("Configurações", style = MaterialTheme.typography.headlineMedium)
+            Text("Configurações (On-Device)", style = MaterialTheme.typography.headlineMedium)
         }
 
         state.statusMessage?.let { msg ->
@@ -81,23 +82,24 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             }
         }
 
-        // Backend Server URL
+        // Gemini API Key
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Servidor Backend (Node.js)", style = MaterialTheme.typography.titleMedium)
+                    Text("Copiloto IA (Google Gemini)", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
-                        value = urlText,
-                        onValueChange = { urlText = it },
-                        label = { Text("URL Base (ex: http://10.0.2.2:8000/)") },
+                        value = apiKeyText,
+                        onValueChange = { apiKeyText = it },
+                        label = { Text("GEMINI_API_KEY") },
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    Button(onClick = { viewModel.saveServerUrl(urlText) }) {
-                        Text("Salvar URL")
+                    Button(onClick = { viewModel.saveGeminiApiKey(apiKeyText) }) {
+                        Text("Salvar Chave")
                     }
                 }
             }
@@ -143,7 +145,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                             onClick = { viewModel.syncHealthConnectNow() },
                             enabled = state.hasHealthConnectPermissions
                         ) {
-                            Text("Enviar Leituras Agora")
+                            Text("Importar Leituras Agora")
                         }
                     }
                 }

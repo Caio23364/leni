@@ -2,54 +2,55 @@ package com.libre.metabolic.data.repository
 
 import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.TacoKnowledgeBase
+import com.libre.metabolic.data.local.db.ContextEventDao
+import com.libre.metabolic.data.local.db.ContextEventEntity
 import com.libre.metabolic.data.local.db.GlucoseDao
 import com.libre.metabolic.data.local.db.GlucoseEntity
-import com.libre.metabolic.data.remote.MetabolicApiService
-import com.libre.metabolic.data.remote.dto.CalibrateRequestDto
-import com.libre.metabolic.data.remote.dto.ChatHistoryItemDto
-import com.libre.metabolic.data.remote.dto.ContextEventRequestDto
-import com.libre.metabolic.data.remote.dto.HealthConnectSyncRequestDto
-import com.libre.metabolic.data.remote.dto.InsulinRequestDto
-import com.libre.metabolic.data.remote.dto.MealRequestDto
-import com.libre.metabolic.data.remote.dto.ProfileUpdateRequestDto
-import com.libre.metabolic.domain.model.ActiveInsulin
-import com.libre.metabolic.domain.model.AdvancedMetrics
+import com.libre.metabolic.data.local.db.InsulinDao
+import com.libre.metabolic.data.local.db.InsulinEntity
+import com.libre.metabolic.data.local.db.MealDao
+import com.libre.metabolic.data.local.db.MealEntity
+import com.libre.metabolic.data.local.db.MetabolicProfileEntity
+import com.libre.metabolic.data.local.db.ProfileDao
+import com.libre.metabolic.data.remote.GeminiDirectService
+import com.libre.metabolic.domain.engine.AnalyticsEngine
+import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
-import com.libre.metabolic.domain.model.DashboardMetrics
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.InsulinMarker
-import com.libre.metabolic.domain.model.LagTimeStatus
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
-import com.libre.metabolic.domain.model.PredictionPoint
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.domain.repository.MetabolicRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class MetabolicRepositoryImpl @Inject constructor(
-    private val api: MetabolicApiService,
     private val glucoseDao: GlucoseDao,
+    private val mealDao: MealDao,
+    private val insulinDao: InsulinDao,
+    private val contextEventDao: ContextEventDao,
+    private val profileDao: ProfileDao,
     private val healthConnectManager: HealthConnectManager,
     private val preferencesManager: PreferencesManager,
-    private val json: Json
+    private val geminiDirectService: GeminiDirectService,
+    private val tacoKnowledgeBase: TacoKnowledgeBase
 ) : MetabolicRepository {
 
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -57,166 +58,166 @@ class MetabolicRepositoryImpl @Inject constructor(
 
     override fun observeLatestReadings(): Flow<List<GlucoseReading>> {
         return glucoseDao.observeAll().map { entities ->
-            entities.map { entity ->
-                GlucoseReading(
-                    id = entity.remoteId,
-                    timestamp = Instant.ofEpochMilli(entity.timestampEpochMs),
-                    value = entity.value,
-                    trend = GlucoseTrend.fromRaw(entity.trendArrow),
-                    isError = entity.isError
-                )
-            }
+            entities.map { it.toDomain() }
         }
     }
 
     override suspend fun getDashboard(): Result<DashboardState> = runCatching {
-        val dto = api.getDashboard()
+        val fourteenDaysAgo = Instant.now().minus(14, ChronoUnit.DAYS).toEpochMilli()
+        val readings = glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() }
+        val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
+        val lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2))
+
+        val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
+        val recentInsulins = insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() }
+        val activeInsulin = AnalyticsEngine.calculateActiveInsulin(recentInsulins)
+
+        val startOfDayMs = LocalDate.now().atTime(2, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val todayMeals = mealDao.getMealsSince(startOfDayMs).map { it.toDomain() }
+        val todayInsulins = insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() }
+        val advancedMetrics = AnalyticsEngine.calculateAdvancedMetrics(readings, todayMeals, todayInsulins)
+
+        val profileEntity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
+
         DashboardState(
-            metrics = dto.metrics?.let {
-                DashboardMetrics(
-                    tir = it.tir,
-                    hypo = it.hypo,
-                    severeHypo = it.severeHypo,
-                    hyper = it.hyper,
-                    severeHyper = it.severeHyper,
-                    cv = it.cv,
-                    mean = it.mean,
-                    gmi = it.gmi,
-                    totalReadings = it.totalReadings
-                )
-            } ?: DashboardMetrics(),
-            advancedMetrics = dto.advancedMetrics?.let {
-                AdvancedMetrics(
-                    tirStreakFormatted = it.tirStreakFormatted,
-                    daysTir70Streak = it.daysTir70Streak,
-                    exact100Count = it.exact100Count,
-                    highs24h = it.highs24h,
-                    lows24h = it.lows24h,
-                    totalCarbs = it.totalCarbs,
-                    totalInsulin = it.totalInsulin
-                )
-            } ?: AdvancedMetrics(),
-            lagTime = dto.lagTime?.let {
-                LagTimeStatus(warning = it.warning, rateOfChange = it.roc)
-            } ?: LagTimeStatus(),
-            activeInsulin = dto.activeInsulin?.let {
-                ActiveInsulin(activeUnits = it.activeUnits, durationLeftMinutes = it.durationLeft)
-            } ?: ActiveInsulin(),
-            profile = dto.profile?.let {
-                MetabolicProfile(
-                    targetMin = it.targetMin,
-                    targetMax = it.targetMax,
-                    age = it.age,
-                    weight = it.weight
-                )
-            } ?: MetabolicProfile()
+            metrics = metrics,
+            advancedMetrics = advancedMetrics,
+            lagTime = lagTime,
+            activeInsulin = activeInsulin,
+            profile = MetabolicProfile(
+                targetMin = profileEntity.targetMin,
+                targetMax = profileEntity.targetMax,
+                age = profileEntity.age,
+                weight = profileEntity.weight
+            )
         )
     }
 
     override suspend fun getChartData(): Result<ChartData> = runCatching {
-        val dto = api.getChartData()
-        val readings = dto.history.map { r ->
-            val instant = runCatching { Instant.parse(r.timestamp) }.getOrElse { Instant.now() }
-            GlucoseReading(
-                id = r.id,
-                timestamp = instant,
-                value = r.value,
-                trend = GlucoseTrend.fromRaw(r.trendArrow),
-                isError = r.isError
-            )
-        }
+        val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+        val readings = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
+        val insulins = insulinDao.getInsulinsSince(since24h).map { it.toDomain() }
+        val meals = mealDao.getMealsSince(since24h).map { it.toDomain() }
 
-        if (readings.isNotEmpty()) {
-            val entities = readings.map { r ->
-                GlucoseEntity(
-                    timestampEpochMs = r.timestamp.toEpochMilli(),
-                    remoteId = r.id,
-                    value = r.value,
-                    trendArrow = r.trend.arrow,
-                    isError = r.isError
-                )
-            }
-            glucoseDao.insertAll(entities)
+        val prediction = if (readings.isNotEmpty()) {
             val latest = readings.last()
-            preferencesManager.saveLastGlucoseSnapshot(
-                value = latest.value,
-                trendArrow = latest.trend.arrow,
-                formattedTime = timeFormatter.format(latest.timestamp)
-            )
+            val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
+            AnalyticsEngine.generatePredictionCloud(latest.timestamp, latest.value, recentMetrics.cv)
+        } else {
+            emptyList()
         }
 
         ChartData(
             history = readings,
-            prediction = dto.prediction.map { p ->
-                PredictionPoint(
-                    timestamp = runCatching { Instant.parse(p.timestamp) }.getOrElse { Instant.now() },
-                    predicted = p.predicted,
-                    min = p.min,
-                    max = p.max
-                )
-            },
-            insulins = dto.insulins.map { i ->
-                InsulinMarker(
-                    id = i.id,
-                    timestamp = runCatching { Instant.parse(i.timestamp) }.getOrElse { Instant.now() },
-                    units = i.units,
-                    type = i.type
-                )
-            },
-            meals = dto.meals.map { m ->
-                MealMarker(
-                    id = m.id,
-                    timestamp = runCatching { Instant.parse(m.timestamp) }.getOrElse { Instant.now() },
-                    carbsGrams = m.carbsG,
-                    description = m.description
-                )
-            }
+            prediction = prediction,
+            insulins = insulins,
+            meals = meals
         )
     }
 
     override suspend fun getInsights(): Result<List<InsightItem>> = runCatching {
-        api.getInsights().insights.map {
-            InsightItem(id = it.id, type = it.type, text = it.text, options = it.options)
-        }
+        val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+        val glucose = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
+        val meals = mealDao.getMealsSince(since24h).map { it.toDomain() }
+        val insulins = insulinDao.getInsulinsSince(since24h).map { it.toDomain() }
+        PatternEngine.getAllInsights(glucose, meals, insulins)
     }
 
     override suspend fun getTimeline(): Result<List<TimelineEvent>> = runCatching {
-        api.getTimeline().events.map {
-            TimelineEvent(
-                id = it.id,
-                category = it.category,
-                timestamp = runCatching { Instant.parse(it.timestamp) }.getOrElse { Instant.now() },
-                type = it.type,
-                description = it.desc,
-                source = it.source
+        val events = mutableListOf<TimelineEvent>()
+        mealDao.getRecentMeals().forEach { m ->
+            events += TimelineEvent(
+                id = m.id,
+                category = "meal",
+                timestamp = Instant.ofEpochMilli(m.timestampEpochMs),
+                type = "Refeição",
+                description = "${m.carbsGrams ?: 0.0}g carbs - ${m.description.orEmpty()}",
+                source = m.source
             )
         }
+        insulinDao.getRecentInsulins().forEach { i ->
+            events += TimelineEvent(
+                id = i.id,
+                category = "insulin",
+                timestamp = Instant.ofEpochMilli(i.timestampEpochMs),
+                type = "Insulina ${i.type}",
+                description = "${i.units ?: 0.0}U",
+                source = i.source
+            )
+        }
+        contextEventDao.getRecentEvents().forEach { c ->
+            events += TimelineEvent(
+                id = c.id,
+                category = "context",
+                timestamp = Instant.ofEpochMilli(c.timestampEpochMs),
+                type = c.eventType,
+                description = c.description.orEmpty(),
+                source = "Manual"
+            )
+        }
+        events.sortedByDescending { it.timestamp }.take(20)
     }
 
     override suspend fun syncLibre(): Result<Unit> = runCatching {
-        api.syncLibre()
+        syncHealthConnectToBackend()
         Unit
     }
 
     override suspend fun syncHealthConnectToBackend(): Result<Int> = runCatching {
-        val readings = healthConnectManager.readRecentGlucose(hoursBack = 24)
-        if (readings.isEmpty()) return@runCatching 0
-        val res = api.syncHealthConnect(HealthConnectSyncRequestDto(readings))
-        res.inserted
+        val hcReadings = healthConnectManager.readRecentGlucose(hoursBack = 24)
+        if (hcReadings.isEmpty()) return@runCatching 0
+
+        val entities = hcReadings.map { dto ->
+            val instant = runCatching { Instant.parse(dto.time) }.getOrElse { Instant.now() }
+            GlucoseEntity(
+                timestampEpochMs = instant.toEpochMilli(),
+                value = dto.level,
+                trendArrow = dto.trendArrow ?: "→"
+            )
+        }
+        glucoseDao.insertAll(entities)
+
+        entities.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+            preferencesManager.saveLastGlucoseSnapshot(
+                value = latest.value,
+                trendArrow = latest.trendArrow,
+                formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+            )
+        }
+        entities.size
     }
 
     override suspend fun calibrateGlucose(value: Double): Result<Unit> = runCatching {
-        api.calibrate(CalibrateRequestDto(value))
-        Unit
+        val now = Instant.now()
+        glucoseDao.insert(
+            GlucoseEntity(
+                timestampEpochMs = now.toEpochMilli(),
+                value = value,
+                trendArrow = "→"
+            )
+        )
+        preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))
     }
 
     override suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit> = runCatching {
-        api.recordMeal(MealRequestDto(carbs, description))
+        mealDao.insert(
+            MealEntity(
+                timestampEpochMs = System.currentTimeMillis(),
+                carbsGrams = carbs,
+                description = description
+            )
+        )
         Unit
     }
 
     override suspend fun recordInsulin(units: Double?, type: String): Result<Unit> = runCatching {
-        api.recordInsulin(InsulinRequestDto(units, type))
+        insulinDao.insert(
+            InsulinEntity(
+                timestampEpochMs = System.currentTimeMillis(),
+                units = units,
+                type = type
+            )
+        )
         Unit
     }
 
@@ -225,48 +226,88 @@ class MetabolicRepositoryImpl @Inject constructor(
         answer: String,
         description: String?
     ): Result<Unit> = runCatching {
-        api.recordContextEvent(ContextEventRequestDto(insightId, answer, description))
+        contextEventDao.insert(
+            ContextEventEntity(
+                timestampEpochMs = System.currentTimeMillis(),
+                insightId = insightId,
+                eventType = answer,
+                description = description
+            )
+        )
         Unit
     }
 
     override suspend fun deleteEvent(category: String, id: Long): Result<Unit> = runCatching {
-        api.deleteEvent(category, id)
-        Unit
+        when (category) {
+            "meal" -> mealDao.deleteById(id)
+            "insulin" -> insulinDao.deleteById(id)
+            "context" -> contextEventDao.deleteById(id)
+        }
     }
 
     override suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String> =
-        runCatching {
-            val historyDtos = history.map { ChatHistoryItemDto(role = it.role, content = it.content) }
-            val historyBody = json.encodeToString(historyDtos)
-                .toRequestBody("application/json".toMediaType())
+        withContext(Dispatchers.IO) {
+            val apiKey = preferencesManager.getGeminiApiKey()
+            val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+            val readings = glucoseDao.getReadingsSince(since24h).map { it.toDomain() }
+            val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
+            val latest = readings.lastOrNull()
 
-            val filePart = attachment?.let { file ->
-                val mime = when (file.extension.lowercase()) {
-                    "jpg", "jpeg" -> "image/jpeg"
-                    "png" -> "image/png"
-                    "m4a", "mp3", "wav" -> "audio/mpeg"
-                    else -> "application/octet-stream"
-                }
-                val reqFile = file.asRequestBody(mime.toMediaType())
-                MultipartBody.Part.createFormData("file", file.name, reqFile)
+            val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
+            val tacoContext = tacoKnowledgeBase.search(lastUserQuery)
+
+            val systemPrompt = """
+                Você é a "Metabolic Intelligence", uma IA especialista em estabilidade glicêmica conversando com o paciente.
+                Seja MUITO conciso, calmo e educativo (como mensagem de WhatsApp).
+                Estado atual (24h):
+                - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
+                - TIR (alvo 70-180): ${metrics.tir}%
+                - Variabilidade (CV): ${metrics.cv}%
+                $tacoContext
+            """.trimIndent()
+
+            val conversationText = history.takeLast(6).joinToString("\n") { msg ->
+                val prefix = if (msg.role == "model") "Assistente" else "Usuário"
+                "$prefix: ${msg.content}"
             }
 
-            val response = api.sendChat(historyBody, filePart)
-            response.response ?: "Sem resposta do assistente."
+            geminiDirectService.generateReply(
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                userPrompt = conversationText,
+                attachment = attachment
+            )
         }
 
     override suspend fun getProfile(): Result<MetabolicProfile> = runCatching {
-        val dto = api.getProfile()
-        MetabolicProfile(
-            targetMin = dto.targetMin,
-            targetMax = dto.targetMax,
-            age = dto.age,
-            weight = dto.weight
-        )
+        val entity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
+        MetabolicProfile(entity.targetMin, entity.targetMax, entity.age, entity.weight)
     }
 
     override suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit> = runCatching {
-        api.updateProfile(ProfileUpdateRequestDto(age, weight))
-        Unit
+        val current = profileDao.getProfile() ?: MetabolicProfileEntity()
+        profileDao.upsert(current.copy(age = age, weight = weight))
     }
+
+    private fun GlucoseEntity.toDomain() = GlucoseReading(
+        id = timestampEpochMs,
+        timestamp = Instant.ofEpochMilli(timestampEpochMs),
+        value = value,
+        trend = GlucoseTrend.fromRaw(trendArrow),
+        isError = isError
+    )
+
+    private fun MealEntity.toDomain() = MealMarker(
+        id = id,
+        timestamp = Instant.ofEpochMilli(timestampEpochMs),
+        carbsGrams = carbsGrams,
+        description = description
+    )
+
+    private fun InsulinEntity.toDomain() = InsulinMarker(
+        id = id,
+        timestamp = Instant.ofEpochMilli(timestampEpochMs),
+        units = units,
+        type = type
+    )
 }

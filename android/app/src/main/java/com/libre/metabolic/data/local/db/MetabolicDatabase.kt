@@ -13,10 +13,46 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "glucose_readings")
 data class GlucoseEntity(
     @PrimaryKey val timestampEpochMs: Long,
-    val remoteId: Long,
+    val remoteId: Long = 0L,
     val value: Double,
-    val trendArrow: String,
-    val isError: Boolean
+    val trendArrow: String = "→",
+    val isError: Boolean = false
+)
+
+@Entity(tableName = "meal_events")
+data class MealEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestampEpochMs: Long,
+    val carbsGrams: Double?,
+    val description: String?,
+    val source: String = "Manual"
+)
+
+@Entity(tableName = "insulin_events")
+data class InsulinEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestampEpochMs: Long,
+    val units: Double?,
+    val type: String,
+    val source: String = "Manual"
+)
+
+@Entity(tableName = "context_events")
+data class ContextEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestampEpochMs: Long,
+    val insightId: Long?,
+    val eventType: String,
+    val description: String?
+)
+
+@Entity(tableName = "metabolic_profiles")
+data class MetabolicProfileEntity(
+    @PrimaryKey val id: Int = 1,
+    val targetMin: Double = 70.0,
+    val targetMax: Double = 180.0,
+    val age: Int? = null,
+    val weight: Double? = null
 )
 
 @Dao
@@ -24,14 +60,82 @@ interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs ASC")
     fun observeAll(): Flow<List<GlucoseEntity>>
 
+    @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 ORDER BY timestampEpochMs ASC")
+    suspend fun getReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(readings: List<GlucoseEntity>)
 
-    @Query("DELETE FROM glucose_readings WHERE timestampEpochMs < :cutoffEpochMs")
-    suspend fun deleteOlderThan(cutoffEpochMs: Long)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(reading: GlucoseEntity)
 }
 
-@Database(entities = [GlucoseEntity::class], version = 1, exportSchema = false)
+@Dao
+interface MealDao {
+    @Query("SELECT * FROM meal_events WHERE timestampEpochMs >= :sinceEpochMs ORDER BY timestampEpochMs DESC")
+    suspend fun getMealsSince(sinceEpochMs: Long): List<MealEntity>
+
+    @Query("SELECT * FROM meal_events ORDER BY timestampEpochMs DESC LIMIT 10")
+    suspend fun getRecentMeals(): List<MealEntity>
+
+    @Insert
+    suspend fun insert(meal: MealEntity): Long
+
+    @Query("DELETE FROM meal_events WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface InsulinDao {
+    @Query("SELECT * FROM insulin_events WHERE timestampEpochMs >= :sinceEpochMs ORDER BY timestampEpochMs DESC")
+    suspend fun getInsulinsSince(sinceEpochMs: Long): List<InsulinEntity>
+
+    @Query("SELECT * FROM insulin_events ORDER BY timestampEpochMs DESC LIMIT 10")
+    suspend fun getRecentInsulins(): List<InsulinEntity>
+
+    @Insert
+    suspend fun insert(insulin: InsulinEntity): Long
+
+    @Query("DELETE FROM insulin_events WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ContextEventDao {
+    @Query("SELECT * FROM context_events ORDER BY timestampEpochMs DESC LIMIT 10")
+    suspend fun getRecentEvents(): List<ContextEventEntity>
+
+    @Insert
+    suspend fun insert(event: ContextEventEntity): Long
+
+    @Query("DELETE FROM context_events WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM metabolic_profiles WHERE id = 1")
+    suspend fun getProfile(): MetabolicProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: MetabolicProfileEntity)
+}
+
+@Database(
+    entities = [
+        GlucoseEntity::class,
+        MealEntity::class,
+        InsulinEntity::class,
+        ContextEventEntity::class,
+        MetabolicProfileEntity::class
+    ],
+    version = 2,
+    exportSchema = false
+)
 abstract class MetabolicDatabase : RoomDatabase() {
     abstract fun glucoseDao(): GlucoseDao
+    abstract fun mealDao(): MealDao
+    abstract fun insulinDao(): InsulinDao
+    abstract fun contextEventDao(): ContextEventDao
+    abstract fun profileDao(): ProfileDao
 }
