@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -36,8 +37,21 @@ class SettingsViewModel @Inject constructor(
     val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    val libreEmail: StateFlow<String> = preferencesManager.libreEmailFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val librePassword: StateFlow<String> = preferencesManager.librePasswordFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val libreRegion: StateFlow<String> = preferencesManager.libreRegionFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "la")
+
     val healthConnectEnabled: StateFlow<Boolean> = preferencesManager.healthConnectEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
+        .map { it > System.currentTimeMillis() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
         checkHealthConnectStatus()
@@ -77,6 +91,20 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun saveAndSyncLibre(email: String, password: String, region: String) {
+        viewModelScope.launch {
+            preferencesManager.setLibreCredentials(email, password, region)
+            _uiState.update { it.copy(statusMessage = "Sincronizando com LibreLinkUp...") }
+            repository.syncLibre()
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "LibreLinkUp sincronizado com sucesso!") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro LibreLinkUp: ${err.message}") }
+                }
+        }
+    }
+
     fun setHealthConnectEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesManager.setHealthConnectEnabled(enabled)
@@ -106,10 +134,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun activateSickDay() {
+    fun toggleSickDay(currentlyActive: Boolean) {
         viewModelScope.launch {
-            preferencesManager.activateSickDay24h()
-            _uiState.update { it.copy(statusMessage = "Modo Atenção (24h) ativado.") }
+            if (currentlyActive) {
+                preferencesManager.clearSickDay()
+                _uiState.update { it.copy(statusMessage = "Modo Atenção desativado.") }
+            } else {
+                preferencesManager.activateSickDay24h()
+                _uiState.update { it.copy(statusMessage = "Modo Atenção (24h) ativado.") }
+            }
         }
     }
 }

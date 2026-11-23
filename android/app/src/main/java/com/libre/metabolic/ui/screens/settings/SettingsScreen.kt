@@ -1,5 +1,6 @@
 package com.libre.metabolic.ui.screens.settings
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,9 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
@@ -41,12 +44,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
+    val savedEmail by viewModel.libreEmail.collectAsStateWithLifecycle()
+    val savedPassword by viewModel.librePassword.collectAsStateWithLifecycle()
+    val savedRegion by viewModel.libreRegion.collectAsStateWithLifecycle()
     val hcEnabled by viewModel.healthConnectEnabled.collectAsStateWithLifecycle()
+    val isSickDayActive by viewModel.isSickDayActive.collectAsStateWithLifecycle()
 
     var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
+    var libreEmailText by remember(savedEmail) { mutableStateOf(savedEmail) }
+    var librePasswordText by remember(savedPassword) { mutableStateOf(savedPassword) }
+    var libreRegionText by remember(savedRegion) { mutableStateOf(savedRegion) }
     var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
     var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
 
+    val context = LocalContext.current
     val hcPermissions = remember {
         setOf(HealthPermission.getReadPermission(BloodGlucoseRecord::class))
     }
@@ -78,6 +89,44 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        // LibreLinkUp Direct Config
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LibreLinkUp (CGM Nuvem)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = libreEmailText,
+                        onValueChange = { libreEmailText = it },
+                        label = { Text("Email LibreLinkUp") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = librePasswordText,
+                        onValueChange = { librePasswordText = it },
+                        label = { Text("Senha") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = libreRegionText,
+                        onValueChange = { libreRegionText = it },
+                        label = { Text("Região (ex: la, us, eu)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(onClick = { viewModel.saveAndSyncLibre(libreEmailText, librePasswordText, libreRegionText) }) {
+                        Text("Salvar & Sincronizar Libre")
+                    }
                 }
             }
         }
@@ -115,7 +164,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     Text("Android Health Connect (CGM)", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = when {
-                            !state.isHealthConnectAvailable -> "Health Connect não disponível neste dispositivo."
+                            !state.isHealthConnectAvailable -> "Health Connect não instalado ou indisponível."
                             state.hasHealthConnectPermissions -> "Permissão de leitura de glicose concedida."
                             else -> "Permissão necessária para ler registros de glicose automaticamente."
                         },
@@ -137,7 +186,14 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.isHealthConnectAvailable && !state.hasHealthConnectPermissions) {
-                            Button(onClick = { permissionLauncher.launch(hcPermissions) }) {
+                            Button(onClick = {
+                                runCatching { permissionLauncher.launch(hcPermissions) }
+                                    .onFailure {
+                                        runCatching {
+                                            context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+                                        }
+                                    }
+                            }) {
                                 Text("Conceder Permissão")
                             }
                         }
@@ -145,7 +201,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                             onClick = { viewModel.syncHealthConnectNow() },
                             enabled = state.hasHealthConnectPermissions
                         ) {
-                            Text("Importar Leituras Agora")
+                            Text("Importar Agora")
                         }
                     }
                 }
@@ -200,8 +256,14 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = { viewModel.activateSickDay() }) {
-                        Text("Ativar por 24h")
+                    if (isSickDayActive) {
+                        Button(onClick = { viewModel.toggleSickDay(true) }) {
+                            Text("Desativar Modo Atenção")
+                        }
+                    } else {
+                        OutlinedButton(onClick = { viewModel.toggleSickDay(false) }) {
+                            Text("Ativar por 24h")
+                        }
                     }
                 }
             }

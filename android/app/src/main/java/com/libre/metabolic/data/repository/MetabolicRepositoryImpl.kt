@@ -14,6 +14,7 @@ import com.libre.metabolic.data.local.db.MealEntity
 import com.libre.metabolic.data.local.db.MetabolicProfileEntity
 import com.libre.metabolic.data.local.db.ProfileDao
 import com.libre.metabolic.data.remote.GeminiDirectService
+import com.libre.metabolic.data.remote.LibreDirectClient
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.ChartData
@@ -50,6 +51,7 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val healthConnectManager: HealthConnectManager,
     private val preferencesManager: PreferencesManager,
     private val geminiDirectService: GeminiDirectService,
+    private val libreDirectClient: LibreDirectClient,
     private val tacoKnowledgeBase: TacoKnowledgeBase
 ) : MetabolicRepository {
 
@@ -158,9 +160,28 @@ class MetabolicRepositoryImpl @Inject constructor(
         events.sortedByDescending { it.timestamp }.take(20)
     }
 
-    override suspend fun syncLibre(): Result<Unit> = runCatching {
-        syncHealthConnectToBackend()
-        Unit
+    override suspend fun syncLibre(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val email = preferencesManager.getLibreEmail()
+            val password = preferencesManager.getLibrePassword()
+            val region = preferencesManager.getLibreRegion()
+
+            if (email.isNotBlank() && password.isNotBlank()) {
+                val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
+                if (libreReadings.isNotEmpty()) {
+                    glucoseDao.insertAll(libreReadings)
+                    libreReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                        preferencesManager.saveLastGlucoseSnapshot(
+                            value = latest.value,
+                            trendArrow = latest.trendArrow,
+                            formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                        )
+                    }
+                }
+            }
+            syncHealthConnectToBackend()
+            Unit
+        }
     }
 
     override suspend fun syncHealthConnectToBackend(): Result<Int> = runCatching {

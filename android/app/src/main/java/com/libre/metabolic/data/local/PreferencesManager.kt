@@ -24,6 +24,9 @@ class PreferencesManager @Inject constructor(
 ) {
     companion object {
         private val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        private val LIBRE_EMAIL_KEY = stringPreferencesKey("libre_email")
+        private val LIBRE_PASSWORD_KEY = stringPreferencesKey("libre_password")
+        private val LIBRE_REGION_KEY = stringPreferencesKey("libre_region")
         private val HEALTH_CONNECT_ENABLED_KEY = booleanPreferencesKey("health_connect_enabled")
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
@@ -31,9 +34,10 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
     }
 
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[GEMINI_API_KEY] ?: ""
-    }
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
+    val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
+    val librePasswordFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_PASSWORD_KEY] ?: "" }
+    val libreRegionFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_REGION_KEY] ?: "la" }
 
     val healthConnectEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[HEALTH_CONNECT_ENABLED_KEY] ?: true
@@ -52,9 +56,20 @@ class PreferencesManager @Inject constructor(
     }
 
     suspend fun getGeminiApiKey(): String = geminiApiKeyFlow.first()
+    suspend fun getLibreEmail(): String = libreEmailFlow.first()
+    suspend fun getLibrePassword(): String = librePasswordFlow.first()
+    suspend fun getLibreRegion(): String = libreRegionFlow.first()
 
     suspend fun setGeminiApiKey(key: String) {
         context.dataStore.edit { it[GEMINI_API_KEY] = key.trim() }
+    }
+
+    suspend fun setLibreCredentials(email: String, password: String, region: String) {
+        context.dataStore.edit {
+            it[LIBRE_EMAIL_KEY] = email.trim()
+            it[LIBRE_PASSWORD_KEY] = password
+            it[LIBRE_REGION_KEY] = region.trim().lowercase().ifBlank { "la" }
+        }
     }
 
     suspend fun setHealthConnectEnabled(enabled: Boolean) {
@@ -64,6 +79,10 @@ class PreferencesManager @Inject constructor(
     suspend fun activateSickDay24h() {
         val expires = System.currentTimeMillis() + 24 * 60 * 60 * 1000L
         context.dataStore.edit { it[SICK_DAY_EXPIRES_KEY] = expires }
+    }
+
+    suspend fun clearSickDay() {
+        context.dataStore.edit { it[SICK_DAY_EXPIRES_KEY] = 0L }
     }
 
     suspend fun saveLastGlucoseSnapshot(value: Double, trendArrow: String, formattedTime: String) {
