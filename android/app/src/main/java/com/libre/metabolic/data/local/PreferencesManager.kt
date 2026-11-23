@@ -32,7 +32,10 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
+        private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
     }
+
+    val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
 
     val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
@@ -83,6 +86,10 @@ class PreferencesManager @Inject constructor(
 
     suspend fun clearSickDay() {
         context.dataStore.edit { it[SICK_DAY_EXPIRES_KEY] = 0L }
+    }
+
+    suspend fun acceptDisclaimer() {
+        context.dataStore.edit { it[DISCLAIMER_ACCEPTED_KEY] = true }
     }
 
     suspend fun saveLastGlucoseSnapshot(value: Double, trendArrow: String, formattedTime: String) {
