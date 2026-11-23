@@ -3,6 +3,8 @@ package com.libre.metabolic.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.health.HealthConnectManager
+import com.libre.metabolic.data.local.AlertAndCalcConfig
+import com.libre.metabolic.data.local.CarConfig
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,8 +19,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class SettingsUiState(
+    val selectedTab: Int = 0,
     val isHealthConnectAvailable: Boolean = false,
     val hasHealthConnectPermissions: Boolean = false,
+    val targetMinInput: String = "70",
+    val targetMaxInput: String = "180",
     val ageInput: String = "",
     val weightInput: String = "",
     val statusMessage: String? = null
@@ -37,6 +42,12 @@ class SettingsViewModel @Inject constructor(
     val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    val geminiModel: StateFlow<String> = preferencesManager.geminiModelFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-2.5-flash")
+
+    val libreEnabled: StateFlow<Boolean> = preferencesManager.libreEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     val libreEmail: StateFlow<String> = preferencesManager.libreEmailFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
@@ -45,6 +56,9 @@ class SettingsViewModel @Inject constructor(
 
     val libreRegion: StateFlow<String> = preferencesManager.libreRegionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "la")
+
+    val nightscoutEnabled: StateFlow<Boolean> = preferencesManager.nightscoutEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val nightscoutUrl: StateFlow<String> = preferencesManager.nightscoutUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -55,6 +69,12 @@ class SettingsViewModel @Inject constructor(
     val healthConnectEnabled: StateFlow<Boolean> = preferencesManager.healthConnectEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val carConfig: StateFlow<CarConfig> = preferencesManager.carConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CarConfig())
+
+    val alertAndCalcConfig: StateFlow<AlertAndCalcConfig> = preferencesManager.alertAndCalcConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertAndCalcConfig())
+
     val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
         .map { it > System.currentTimeMillis() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -62,6 +82,10 @@ class SettingsViewModel @Inject constructor(
     init {
         checkHealthConnectStatus()
         loadProfile()
+    }
+
+    fun selectTab(index: Int) {
+        _uiState.update { it.copy(selectedTab = index, statusMessage = null) }
     }
 
     fun checkHealthConnectStatus() {
@@ -82,6 +106,8 @@ class SettingsViewModel @Inject constructor(
             repository.getProfile().onSuccess { profile ->
                 _uiState.update {
                     it.copy(
+                        targetMinInput = profile.targetMin.toInt().toString(),
+                        targetMaxInput = profile.targetMax.toInt().toString(),
                         ageInput = profile.age?.toString() ?: "",
                         weightInput = profile.weight?.toString() ?: ""
                     )
@@ -90,11 +116,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun saveGeminiApiKey(key: String) {
+    fun saveGeminiConfig(key: String, model: String) {
         viewModelScope.launch {
-            preferencesManager.setGeminiApiKey(key)
-            _uiState.update { it.copy(statusMessage = "Chave Gemini salva localmente!") }
+            preferencesManager.setGeminiConfig(key, model)
+            _uiState.update { it.copy(statusMessage = "Configurações de IA salvas!") }
         }
+    }
+
+    fun setLibreEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesManager.setLibreEnabled(enabled) }
     }
 
     fun saveAndSyncLibre(email: String, password: String, region: String) {
@@ -109,6 +139,10 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update { it.copy(statusMessage = "Erro LibreLinkUp: ${err.message}") }
                 }
         }
+    }
+
+    fun setNightscoutEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesManager.setNightscoutEnabled(enabled) }
     }
 
     fun saveAndSyncNightscout(url: String, secret: String) {
@@ -126,9 +160,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setHealthConnectEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesManager.setHealthConnectEnabled(enabled)
-        }
+        viewModelScope.launch { preferencesManager.setHealthConnectEnabled(enabled) }
     }
 
     fun syncHealthConnectNow() {
@@ -143,14 +175,44 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun saveProfile(ageStr: String, weightStr: String) {
+    fun saveTargetsAndCalcDefaults(
+        targetMinStr: String,
+        targetMaxStr: String,
+        hyperAlertStr: String,
+        alertsEnabled: Boolean,
+        icrStr: String,
+        fsiStr: String,
+        calcTargetStr: String,
+        ageStr: String,
+        weightStr: String
+    ) {
         viewModelScope.launch {
+            val tMin = targetMinStr.toDoubleOrNull() ?: 70.0
+            val tMax = targetMaxStr.toDoubleOrNull() ?: 180.0
+            val hyper = hyperAlertStr.toDoubleOrNull() ?: 250.0
+            val icr = icrStr.toDoubleOrNull() ?: 15.0
+            val fsi = fsiStr.toDoubleOrNull() ?: 50.0
+            val cTarget = calcTargetStr.toDoubleOrNull() ?: 110.0
             val age = ageStr.toIntOrNull()
             val weight = weightStr.toDoubleOrNull()
-            repository.updateProfile(age, weight)
-                .onSuccess {
-                    _uiState.update { it.copy(statusMessage = "Perfil metabólico atualizado!") }
-                }
+
+            preferencesManager.setAlertAndCalcConfig(
+                alertsEnabled = alertsEnabled,
+                hyperThreshold = hyper,
+                defaultIcr = icr,
+                defaultFsi = fsi,
+                defaultTargetGlucose = cTarget
+            )
+            repository.updateProfile(age, weight, tMin, tMax)
+            _uiState.update { it.copy(statusMessage = "Metas, Calculadora e Perfil atualizados!") }
+        }
+    }
+
+    fun saveCarConfig(notificationsEnabled: Boolean, quickCarbStr: String, showIob: Boolean) {
+        viewModelScope.launch {
+            val grams = quickCarbStr.toDoubleOrNull() ?: 15.0
+            preferencesManager.setCarConfig(notificationsEnabled, grams, showIob)
+            _uiState.update { it.copy(statusMessage = "Configurações do Android Auto salvas!") }
         }
     }
 

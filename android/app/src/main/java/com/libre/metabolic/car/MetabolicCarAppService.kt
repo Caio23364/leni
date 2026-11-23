@@ -14,7 +14,11 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.lifecycleScope
+import com.libre.metabolic.R
+import com.libre.metabolic.data.local.CarConfig
+import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -29,6 +33,7 @@ import kotlin.math.roundToInt
 @InstallIn(SingletonComponent::class)
 interface CarRepositoryEntryPoint {
     fun repository(): MetabolicRepository
+    fun preferencesManager(): PreferencesManager
 }
 
 class MetabolicCarAppService : CarAppService() {
@@ -47,16 +52,22 @@ class MetabolicCarAppService : CarAppService() {
 
 class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
 
-    private val repository: MetabolicRepository by lazy {
+    private val entryPoint: CarRepositoryEntryPoint by lazy {
         EntryPointAccessors.fromApplication(
             carContext.applicationContext,
             CarRepositoryEntryPoint::class.java
-        ).repository()
+        )
     }
+
+    private val repository: MetabolicRepository get() = entryPoint.repository()
+    private val preferencesManager: PreferencesManager get() = entryPoint.preferencesManager()
 
     private var latestReading: GlucoseReading? = null
     private var previousReading: GlucoseReading? = null
     private var activeInsulinUnits: Double = 0.0
+    private var profile: MetabolicProfile = MetabolicProfile()
+    private var carConfig: CarConfig = CarConfig()
+    private var hyperAlertThreshold: Double = 250.0
     private var isLoading: Boolean = true
 
     init {
@@ -70,12 +81,15 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
             if (syncRemote) {
                 repository.syncLibre()
             }
+            carConfig = preferencesManager.getCarConfig()
+            hyperAlertThreshold = preferencesManager.getAlertAndCalcConfig().hyperAlertThreshold
             val chart = repository.getChartData().getOrNull()
             val dash = repository.getDashboard().getOrNull()
             val history = chart?.history.orEmpty()
             latestReading = history.lastOrNull()
             previousReading = if (history.size >= 2) history[history.size - 2] else null
             activeInsulinUnits = dash?.activeInsulin?.activeUnits ?: 0.0
+            profile = dash?.profile ?: MetabolicProfile()
             isLoading = false
             invalidate()
         }
@@ -83,8 +97,10 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun quickLogHypoCarb() {
         lifecycleScope.launch {
-            repository.recordMeal(15.0, "Carbo Rápido 15g (Android Auto)")
-            CarToast.makeText(carContext, "15g de carboidrato registrado!", CarToast.LENGTH_SHORT).show()
+            val grams = carConfig.quickCarbGrams
+            repository.recordMeal(grams, "Carbo Rápido ${grams.toInt()}g (Android Auto)")
+            val msg = carContext.getString(R.string.car_toast_carb_logged, grams.toInt())
+            CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
             refreshData(syncRemote = false)
         }
     }
@@ -99,7 +115,7 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
             val line1Title = if (latest != null) {
                 "${latest.value.toInt()} mg/dL ${latest.trend.arrow} (${latest.trend.label})"
             } else {
-                "-- mg/dL • Sem leitura recente"
+                carContext.getString(R.string.car_no_reading)
             }
 
             val minsAgo = latest?.let {
@@ -110,18 +126,19 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
                 if (d >= 0) "+$d mg/dL" else "$d mg/dL"
             } else "--"
 
+            val iobPart = if (carConfig.showIob) " • IOB ${activeInsulinUnits}U" else ""
             val line2Subtitle = if (minsAgo != null) {
-                "Há $minsAgo min • Δ $delta • IOB ${activeInsulinUnits}U"
+                "Há $minsAgo min • Δ $delta$iobPart"
             } else {
-                "Toque em Atualizar Agora para buscar dados"
+                carContext.getString(R.string.car_tap_refresh)
             }
 
             val statusNote = when {
-                latest == null -> "Sincronize seu sensor Libre, Health Connect ou Nightscout."
-                latest.value < 70.0 -> "⚠️ HIPOGLICEMIA: Pare o veículo com segurança e ingira 15g de carboidrato rápido."
-                latest.value > 250.0 -> "⚠️ HIPERGLICEMIA SEVERA: Hidrate-se e monitore cetonas."
-                latest.value > 180.0 -> "Acima do alvo (70–180 mg/dL)."
-                else -> "Dentro da faixa-alvo ideal (70–180 mg/dL)."
+                latest == null -> carContext.getString(R.string.car_status_no_data)
+                latest.value < profile.targetMin -> carContext.getString(R.string.car_status_hypo)
+                latest.value > hyperAlertThreshold -> carContext.getString(R.string.car_status_severe_hyper)
+                latest.value > profile.targetMax -> carContext.getString(R.string.car_status_above_target)
+                else -> carContext.getString(R.string.car_status_in_range)
             }
 
             paneBuilder.addRow(
@@ -133,21 +150,21 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
 
             paneBuilder.addRow(
                 Row.Builder()
-                    .setTitle("Status de Condução")
+                    .setTitle(carContext.getString(R.string.car_driving_status_title))
                     .addText(statusNote)
                     .build()
             )
 
             paneBuilder.addAction(
                 Action.Builder()
-                    .setTitle("Atualizar Agora")
+                    .setTitle(carContext.getString(R.string.car_action_refresh))
                     .setOnClickListener { refreshData(syncRemote = true) }
                     .build()
             )
 
             paneBuilder.addAction(
                 Action.Builder()
-                    .setTitle("+15g Carbo")
+                    .setTitle(carContext.getString(R.string.car_action_quick_carb, carConfig.quickCarbGrams.toInt()))
                     .setOnClickListener { quickLogHypoCarb() }
                     .build()
             )
@@ -156,14 +173,14 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
-                    .setTitle("Sync")
+                    .setTitle(carContext.getString(R.string.action_sync))
                     .setOnClickListener { refreshData(syncRemote = true) }
                     .build()
             )
             .build()
 
         return PaneTemplate.Builder(paneBuilder.build())
-            .setTitle("Metabolic Intelligence")
+            .setTitle(carContext.getString(R.string.app_name))
             .setHeaderAction(Action.APP_ICON)
             .setActionStrip(actionStrip)
             .build()

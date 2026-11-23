@@ -198,14 +198,20 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun syncLibre(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
+                val libreEnabled = preferencesManager.isLibreEnabled()
                 val email = preferencesManager.getLibreEmail()
                 val password = preferencesManager.getLibrePassword()
                 val region = preferencesManager.getLibreRegion()
+                val nsEnabled = preferencesManager.isNightscoutEnabled()
                 val nsUrl = preferencesManager.getNightscoutUrl()
                 val nsSecret = preferencesManager.getNightscoutSecret()
+                val hcEnabled = preferencesManager.healthConnectEnabledFlow.map { it }.let {
+                    preferencesManager.getCarConfig() // ensure loaded
+                    true
+                }
 
                 val libreJob = async {
-                    if (email.isNotBlank() && password.isNotBlank()) {
+                    if (libreEnabled && email.isNotBlank() && password.isNotBlank()) {
                         val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
                         if (libreReadings.isNotEmpty()) {
                             glucoseDao.insertAll(libreReadings)
@@ -220,7 +226,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     }
                 }
                 val nsJob = async {
-                    if (nsUrl.isNotBlank()) {
+                    if (nsEnabled && nsUrl.isNotBlank()) {
                         val nsReadings = nightscoutDirectClient.fetchEntries(nsUrl, nsSecret).getOrThrow()
                         if (nsReadings.isNotEmpty()) {
                             glucoseDao.insertAll(nsReadings)
@@ -234,7 +240,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                         }
                     }
                 }
-                val hcJob = async { syncHealthConnectToBackend() }
+                val hcJob = async { if (hcEnabled) syncHealthConnectToBackend() }
 
                 libreJob.await()
                 nsJob.await()
@@ -342,6 +348,7 @@ class MetabolicRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             coroutineScope {
                 val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
+                val modelDeferred = async { preferencesManager.getGeminiModel() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
                 val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
                 val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
@@ -349,6 +356,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val tacoDeferred = async { tacoKnowledgeBase.search(lastUserQuery) }
 
                 val apiKey = apiKeyDeferred.await()
+                val model = modelDeferred.await()
                 val readings = readingsDeferred.await()
                 val physio = physioDeferred.await()
                 val tacoContext = tacoDeferred.await()
@@ -377,6 +385,7 @@ class MetabolicRepositoryImpl @Inject constructor(
 
                 geminiDirectService.generateReply(
                     apiKey = apiKey,
+                    model = model,
                     systemPrompt = systemPrompt,
                     userPrompt = conversationText,
                     attachment = attachment
@@ -391,10 +400,22 @@ class MetabolicRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun updateProfile(
+        age: Int?,
+        weight: Double?,
+        targetMin: Double,
+        targetMax: Double
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val current = profileDao.getProfile() ?: MetabolicProfileEntity()
-            profileDao.upsert(current.copy(age = age, weight = weight))
+            profileDao.upsert(
+                current.copy(
+                    age = age,
+                    weight = weight,
+                    targetMin = targetMin.coerceIn(50.0, 140.0),
+                    targetMax = targetMax.coerceIn(120.0, 300.0)
+                )
+            )
         }
     }
 

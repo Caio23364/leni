@@ -20,10 +20,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -46,27 +50,72 @@ import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.libre.metabolic.R
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
+    val tabs = listOf(
+        stringResource(R.string.settings_tab_sensors),
+        stringResource(R.string.settings_tab_targets),
+        stringResource(R.string.settings_tab_car),
+        stringResource(R.string.settings_tab_ai)
+    )
+
+    LaunchedEffect(Unit) {
+        viewModel.checkHealthConnectStatus()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = state.selectedTab) {
+            tabs.forEachIndexed { index, title ->
+                Tab(
+                    selected = state.selectedTab == index,
+                    onClick = { viewModel.selectTab(index) },
+                    text = { Text(title, maxLines = 1) }
+                )
+            }
+        }
+
+        state.statusMessage?.let { msg ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        when (state.selectedTab) {
+            0 -> SensorsSettingsTab(state = state, viewModel = viewModel)
+            1 -> TargetsAndCalcSettingsTab(state = state, viewModel = viewModel)
+            2 -> CarSettingsTab(viewModel = viewModel)
+            3 -> AiAndSystemSettingsTab(viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val libreEnabled by viewModel.libreEnabled.collectAsStateWithLifecycle()
     val savedEmail by viewModel.libreEmail.collectAsStateWithLifecycle()
     val savedPassword by viewModel.librePassword.collectAsStateWithLifecycle()
     val savedRegion by viewModel.libreRegion.collectAsStateWithLifecycle()
+
+    val nsEnabled by viewModel.nightscoutEnabled.collectAsStateWithLifecycle()
     val savedNsUrl by viewModel.nightscoutUrl.collectAsStateWithLifecycle()
     val savedNsSecret by viewModel.nightscoutSecret.collectAsStateWithLifecycle()
     val hcEnabled by viewModel.healthConnectEnabled.collectAsStateWithLifecycle()
-    val isSickDayActive by viewModel.isSickDayActive.collectAsStateWithLifecycle()
 
-    var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
     var libreEmailText by remember(savedEmail) { mutableStateOf(savedEmail) }
     var librePasswordText by remember(savedPassword) { mutableStateOf(savedPassword) }
     var libreRegionText by remember(savedRegion) { mutableStateOf(savedRegion) }
     var nsUrlText by remember(savedNsUrl) { mutableStateOf(savedNsUrl) }
     var nsSecretText by remember(savedNsSecret) { mutableStateOf(savedNsSecret) }
-    var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
-    var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
 
     val context = LocalContext.current
     val hcPermissions = remember {
@@ -85,43 +134,30 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         viewModel.checkHealthConnectStatus()
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.checkHealthConnectStatus()
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Text("Configurações (On-Device)", style = MaterialTheme.typography.headlineMedium)
-        }
-
-        state.statusMessage?.let { msg ->
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-
-        // LibreLinkUp Direct Config
+        // LibreLinkUp
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("LibreLinkUp (CGM Nuvem)", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_libre_title), style = MaterialTheme.typography.titleMedium)
+                        Switch(checked = libreEnabled, onCheckedChange = viewModel::setLibreEnabled)
+                    }
                     OutlinedTextField(
                         value = libreEmailText,
                         onValueChange = { libreEmailText = it },
-                        label = { Text("Email LibreLinkUp") },
+                        label = { Text(stringResource(R.string.settings_libre_email)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -129,7 +165,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     OutlinedTextField(
                         value = librePasswordText,
                         onValueChange = { librePasswordText = it },
-                        label = { Text("Senha") },
+                        label = { Text(stringResource(R.string.settings_libre_password)) },
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -137,100 +173,74 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     OutlinedTextField(
                         value = libreRegionText,
                         onValueChange = { libreRegionText = it },
-                        label = { Text("Região (ex: la, us, eu)") },
+                        label = { Text(stringResource(R.string.settings_libre_region)) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     Button(onClick = { viewModel.saveAndSyncLibre(libreEmailText, librePasswordText, libreRegionText) }) {
-                        Text("Salvar & Sincronizar Libre")
+                        Text(stringResource(R.string.settings_libre_save_sync))
                     }
                 }
             }
         }
 
-        // Nightscout REST API Config
+        // Nightscout
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Nightscout REST API (Dexcom/xDrip+/Libre)", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_ns_title), style = MaterialTheme.typography.titleMedium)
+                        Switch(checked = nsEnabled, onCheckedChange = viewModel::setNightscoutEnabled)
+                    }
                     OutlinedTextField(
                         value = nsUrlText,
                         onValueChange = { nsUrlText = it },
-                        label = { Text("URL Nightscout (ex: https://meu.herokuapp.com)") },
+                        label = { Text(stringResource(R.string.settings_ns_url)) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = nsSecretText,
                         onValueChange = { nsSecretText = it },
-                        label = { Text("API Secret (Opcional)") },
+                        label = { Text(stringResource(R.string.settings_ns_secret)) },
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     Button(onClick = { viewModel.saveAndSyncNightscout(nsUrlText, nsSecretText) }) {
-                        Text("Salvar & Sincronizar Nightscout")
+                        Text(stringResource(R.string.settings_ns_save_sync))
                     }
                 }
             }
         }
 
-        // Gemini API Key
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Copiloto IA (Google Gemini)", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = apiKeyText,
-                        onValueChange = { apiKeyText = it },
-                        label = { Text("GEMINI_API_KEY") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Button(onClick = { viewModel.saveGeminiApiKey(apiKeyText) }) {
-                        Text("Salvar Chave")
-                    }
-                }
-            }
-        }
-
-        // Health Connect Integration
+        // Health Connect
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Android Health Connect (CGM)", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = when {
-                            !state.isHealthConnectAvailable -> "Health Connect não instalado ou indisponível."
-                            state.hasHealthConnectPermissions -> "Permissão de leitura de glicose concedida."
-                            else -> "Permissão necessária para ler registros de glicose automaticamente."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Sincronização automática", style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = hcEnabled,
-                            onCheckedChange = { viewModel.setHealthConnectEnabled(it) }
-                        )
+                        Text(stringResource(R.string.settings_hc_title), style = MaterialTheme.typography.titleMedium)
+                        Switch(checked = hcEnabled, onCheckedChange = viewModel::setHealthConnectEnabled)
                     }
-
+                    Text(
+                        text = stringResource(R.string.settings_hc_enable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.isHealthConnectAvailable && !state.hasHealthConnectPermissions) {
                             Button(onClick = {
@@ -241,33 +251,140 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                         }
                                     }
                             }) {
-                                Text("Conceder Permissão")
+                                Text(stringResource(R.string.settings_hc_grant))
                             }
                         }
-                        OutlinedButton(
-                            onClick = { viewModel.syncHealthConnectNow() },
-                            enabled = state.hasHealthConnectPermissions
-                        ) {
-                            Text("Importar Agora")
+                        OutlinedButton(onClick = viewModel::syncHealthConnectNow) {
+                            Text(stringResource(R.string.settings_hc_import_now))
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Metabolic Profile
+@Composable
+private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val alertConfig by viewModel.alertAndCalcConfig.collectAsStateWithLifecycle()
+    val isSickDayActive by viewModel.isSickDayActive.collectAsStateWithLifecycle()
+
+    var targetMinText by remember(state.targetMinInput) { mutableStateOf(state.targetMinInput) }
+    var targetMaxText by remember(state.targetMaxInput) { mutableStateOf(state.targetMaxInput) }
+    var hyperAlertText by remember(alertConfig.hyperAlertThreshold) {
+        mutableStateOf(alertConfig.hyperAlertThreshold.toInt().toString())
+    }
+    var alertsEnabled by remember(alertConfig.alertsEnabled) { mutableStateOf(alertConfig.alertsEnabled) }
+    var icrText by remember(alertConfig.defaultIcr) { mutableStateOf(alertConfig.defaultIcr.toInt().toString()) }
+    var fsiText by remember(alertConfig.defaultFsi) { mutableStateOf(alertConfig.defaultFsi.toInt().toString()) }
+    var calcTargetText by remember(alertConfig.defaultTargetGlucose) {
+        mutableStateOf(alertConfig.defaultTargetGlucose.toInt().toString())
+    }
+    var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
+    var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Glycemic Targets & Alerts
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Perfil Metabólico", style = MaterialTheme.typography.titleMedium)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.settings_targets_title), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = targetMinText,
+                            onValueChange = { targetMinText = it },
+                            label = { Text(stringResource(R.string.settings_target_min)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = targetMaxText,
+                            onValueChange = { targetMaxText = it },
+                            label = { Text(stringResource(R.string.settings_target_max)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    OutlinedTextField(
+                        value = hyperAlertText,
+                        onValueChange = { hyperAlertText = it },
+                        label = { Text(stringResource(R.string.settings_hyper_alert)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_alerts_enable), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = alertsEnabled, onCheckedChange = { alertsEnabled = it })
+                    }
+                }
+            }
+        }
+
+        // Calculator Defaults
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.settings_calc_defaults_title), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = icrText,
+                            onValueChange = { icrText = it },
+                            label = { Text(stringResource(R.string.settings_calc_icr)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = fsiText,
+                            onValueChange = { fsiText = it },
+                            label = { Text(stringResource(R.string.settings_calc_fsi)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    OutlinedTextField(
+                        value = calcTargetText,
+                        onValueChange = { calcTargetText = it },
+                        label = { Text(stringResource(R.string.settings_calc_target)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            }
+        }
+
+        // Profile & Save
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.settings_profile_title), style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = ageText,
                             onValueChange = { ageText = it },
-                            label = { Text("Idade") },
+                            label = { Text(stringResource(R.string.settings_profile_age)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
@@ -275,65 +392,203 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                         OutlinedTextField(
                             value = weightText,
                             onValueChange = { weightText = it },
-                            label = { Text("Peso (kg)") },
+                            label = { Text(stringResource(R.string.settings_profile_weight)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
                     }
-                    Button(onClick = { viewModel.saveProfile(ageText, weightText) }) {
-                        Text("Atualizar Perfil")
+                    Button(
+                        onClick = {
+                            viewModel.saveTargetsAndCalcDefaults(
+                                targetMinStr = targetMinText,
+                                targetMaxStr = targetMaxText,
+                                hyperAlertStr = hyperAlertText,
+                                alertsEnabled = alertsEnabled,
+                                icrStr = icrText,
+                                fsiStr = fsiText,
+                                calcTargetStr = calcTargetText,
+                                ageStr = ageText,
+                                weightStr = weightText
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_save_targets))
                     }
                 }
             }
         }
 
-        // Sick Day Mode
+        // Sick Day
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Modo Atenção (Sick Day)", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.settings_sick_day_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Ativa o banner de hidratação e monitoramento de cetonas por 24 horas.",
+                        stringResource(R.string.settings_sick_day_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     if (isSickDayActive) {
                         Button(onClick = { viewModel.toggleSickDay(true) }) {
-                            Text("Desativar Modo Atenção")
+                            Text(stringResource(R.string.settings_sick_day_disable))
                         }
                     } else {
                         OutlinedButton(onClick = { viewModel.toggleSickDay(false) }) {
-                            Text("Ativar por 24h")
+                            Text(stringResource(R.string.settings_sick_day_enable))
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Battery Optimization Guidance (Background Sync Reliability)
+@Composable
+private fun CarSettingsTab(viewModel: SettingsViewModel) {
+    val carConfig by viewModel.carConfig.collectAsStateWithLifecycle()
+
+    var voiceAlerts by remember(carConfig.notificationsEnabled) { mutableStateOf(carConfig.notificationsEnabled) }
+    var showIob by remember(carConfig.showIob) { mutableStateOf(carConfig.showIob) }
+    var quickCarbText by remember(carConfig.quickCarbGrams) {
+        mutableStateOf(carConfig.quickCarbGrams.toInt().toString())
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         item {
-            val powerManager = remember { context.getSystemService(PowerManager::class.java) }
-            val isIgnoringBattery = remember {
-                powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.settings_car_title), style = MaterialTheme.typography.titleMedium)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_car_voice_alerts), modifier = Modifier.weight(1f))
+                        Switch(checked = voiceAlerts, onCheckedChange = { voiceAlerts = it })
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_car_show_iob), modifier = Modifier.weight(1f))
+                        Switch(checked = showIob, onCheckedChange = { showIob = it })
+                    }
+
+                    OutlinedTextField(
+                        value = quickCarbText,
+                        onValueChange = { quickCarbText = it },
+                        label = { Text(stringResource(R.string.settings_car_quick_carb)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    Button(
+                        onClick = { viewModel.saveCarConfig(voiceAlerts, quickCarbText, showIob) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_car_save))
+                    }
+                }
             }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.settings_car_guide_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.settings_car_guide_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
+    val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
+    val savedModel by viewModel.geminiModel.collectAsStateWithLifecycle()
+
+    var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
+    var modelText by remember(savedModel) { mutableStateOf(savedModel) }
+
+    val context = LocalContext.current
+    val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    val isIgnoringBattery = remember {
+        powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.settings_ai_title), style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = apiKeyText,
+                        onValueChange = { apiKeyText = it },
+                        label = { Text(stringResource(R.string.settings_ai_key)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = modelText,
+                        onValueChange = { modelText = it },
+                        label = { Text(stringResource(R.string.settings_ai_model)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(onClick = { viewModel.saveGeminiConfig(apiKeyText, modelText) }) {
+                        Text(stringResource(R.string.settings_ai_save))
+                    }
+                }
+            }
+        }
+
+        item {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Sincronização em Segundo Plano", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.settings_battery_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (isIgnoringBattery) {
-                            "Otimização de bateria desativada. Alertas e sincronização em segundo plano estão protegidos."
+                            stringResource(R.string.settings_battery_ok)
                         } else {
-                            "Em dispositivos Xiaomi/Samsung, o modo de economia pode pausar alertas de glicose. Recomendamos permitir execução sem restrições."
+                            stringResource(R.string.settings_battery_warn)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -348,7 +603,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                 context.startActivity(intent)
                             }
                         }) {
-                            Text("Configurar Bateria do App")
+                            Text(stringResource(R.string.settings_battery_btn))
                         }
                     }
                 }

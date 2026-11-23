@@ -2,6 +2,7 @@ package com.libre.metabolic.ui.screens.tools
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.remote.FoodProductInfo
 import com.libre.metabolic.data.remote.MedicationLabelInfo
 import com.libre.metabolic.data.remote.OpenFdaClient
@@ -41,11 +42,25 @@ data class ToolsUiState(
 class ToolsViewModel @Inject constructor(
     private val openFoodFactsClient: OpenFoodFactsClient,
     private val openFdaClient: OpenFdaClient,
-    private val repository: MetabolicRepository
+    private val repository: MetabolicRepository,
+    private val preferencesManager: PreferencesManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ToolsUiState())
     val uiState: StateFlow<ToolsUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val defaults = preferencesManager.getAlertAndCalcConfig()
+            updateAndRecalculate {
+                copy(
+                    icrInput = defaults.defaultIcr.roundToInt().toString(),
+                    fsiInput = defaults.defaultFsi.roundToInt().toString(),
+                    targetInput = defaults.defaultTargetGlucose.roundToInt().toString()
+                )
+            }
+        }
+    }
 
     fun selectTab(index: Int) {
         _uiState.update { it.copy(selectedTab = index) }

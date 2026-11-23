@@ -59,6 +59,7 @@ class GeminiDirectService @Inject constructor(
 ) {
     fun generateReply(
         apiKey: String,
+        model: String = "gemini-2.5-flash",
         systemPrompt: String,
         userPrompt: String,
         attachment: File? = null
@@ -80,7 +81,8 @@ class GeminiDirectService @Inject constructor(
             contents = listOf(GeminiContent(role = "user", parts = parts))
         )
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val cleanModel = model.trim().ifBlank { "gemini-2.5-flash" }.removePrefix("models/")
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
         val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
         val request = Request.Builder().url(url).post(body).build()
 

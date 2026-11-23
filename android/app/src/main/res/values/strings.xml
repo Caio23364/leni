@@ -26,4 +26,82 @@
     <string name="disclaimer_title">Caráter Educacional e Responsabilidade Médica</string>
     <string name="disclaimer_body">Os cálculos, estimativas de dose e informações exibidas neste aplicativo têm finalidade exclusivamente educacional. Eles não substituem a orientação da sua equipe de saúde. As doses de insulina devem seguir sempre a prescrição médica.</string>
     <string name="disclaimer_confirm">Entendi e Concordo</string>
+
+    <!-- Settings Categories & Labels -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_tab_sensors">Sensores</string>
+    <string name="settings_tab_targets">Metas &amp; Calc</string>
+    <string name="settings_tab_car">Android Auto</string>
+    <string name="settings_tab_ai">IA &amp; Sistema</string>
+
+    <string name="settings_libre_title">LibreLinkUp (CGM Nuvem)</string>
+    <string name="settings_libre_enable">Ativar sincronização LibreLinkUp</string>
+    <string name="settings_libre_email">Email LibreLinkUp</string>
+    <string name="settings_libre_password">Senha</string>
+    <string name="settings_libre_region">Região (la, us, eu, au)</string>
+    <string name="settings_libre_save_sync">Salvar &amp; Sincronizar Libre</string>
+
+    <string name="settings_ns_title">Nightscout REST API (Dexcom / xDrip+ / Libre)</string>
+    <string name="settings_ns_enable">Ativar sincronização Nightscout</string>
+    <string name="settings_ns_url">URL Nightscout (ex: https://meu.herokuapp.com)</string>
+    <string name="settings_ns_secret">API Secret (Opcional)</string>
+    <string name="settings_ns_save_sync">Salvar &amp; Sincronizar Nightscout</string>
+
+    <string name="settings_hc_title">Android Health Connect</string>
+    <string name="settings_hc_enable">Sincronizar Glicose, Sono, Treino e HRV</string>
+    <string name="settings_hc_grant">Conceder Permissões</string>
+    <string name="settings_hc_import_now">Importar Agora</string>
+
+    <string name="settings_targets_title">Metas Glicêmicas &amp; Alertas (mg/dL)</string>
+    <string name="settings_target_min">Alvo Mínimo (Hipo)</string>
+    <string name="settings_target_max">Alvo Máximo (Hiper)</string>
+    <string name="settings_hyper_alert">Alerta Hiper Severa</string>
+    <string name="settings_alerts_enable">Ativar notificações de alerta glicêmico</string>
+
+    <string name="settings_calc_defaults_title">Padrões da Calculadora de Insulina</string>
+    <string name="settings_calc_icr">Razão Insulina/Carb (g por 1U)</string>
+    <string name="settings_calc_fsi">Fator de Sensibilidade (mg/dL por 1U)</string>
+    <string name="settings_calc_target">Glicemia Alvo na Calculadora (mg/dL)</string>
+
+    <string name="settings_profile_title">Perfil Metabólico &amp; Modo Atenção</string>
+    <string name="settings_profile_age">Idade (anos)</string>
+    <string name="settings_profile_weight">Peso (kg)</string>
+    <string name="settings_save_targets">Salvar Metas &amp; Perfil</string>
+    <string name="settings_sick_day_title">Modo Atenção (Sick Day)</string>
+    <string name="settings_sick_day_desc">Exibe lembrete contínuo de hidratação e cetonas por 24 horas.</string>
+    <string name="settings_sick_day_enable">Ativar por 24h</string>
+    <string name="settings_sick_day_disable">Desativar Modo Atenção</string>
+
+    <string name="settings_car_title">Android Auto &amp; Condução Segura</string>
+    <string name="settings_car_voice_alerts">Alertas por voz no carro (CarExtender)</string>
+    <string name="settings_car_show_iob">Exibir Insulina Ativa (IOB) no painel do carro</string>
+    <string name="settings_car_quick_carb">Dose rápida de carboidrato no painel (g)</string>
+    <string name="settings_car_save">Salvar Configurações do Carro</string>
+    <string name="settings_car_guide_title">Como ativar no painel do veículo</string>
+    <string name="settings_car_guide_body">1. Para alertas de voz e resposta rápida no volante, basta manter a opção acima ativada.\n2. Para abrir a tela dedicada no painel via USB/Wireless, ative \"Fontes desconhecidas\" nas configurações de desenvolvedor do Android Auto.</string>
+
+    <string name="settings_ai_title">Copiloto IA (Google Gemini)</string>
+    <string name="settings_ai_key">Chave GEMINI_API_KEY</string>
+    <string name="settings_ai_model">Modelo (ex: gemini-2.5-flash)</string>
+    <string name="settings_ai_save">Salvar Configurações de IA</string>
+    <string name="settings_battery_title">Sincronização em Segundo Plano</string>
+    <string name="settings_battery_ok">Otimização de bateria desativada. Alertas protegidos.</string>
+    <string name="settings_battery_warn">Recomendamos desativar restrições de bateria para não atrasar alertas.</string>
+    <string name="settings_battery_btn">Configurar Bateria do App</string>
+
+    <!-- Android Auto Car Screen & Alerts -->
+    <string name="car_no_reading">-- mg/dL • Sem leitura recente</string>
+    <string name="car_tap_refresh">Toque em Atualizar Agora para sincronizar</string>
+    <string name="car_driving_status_title">Status de Condução</string>
+    <string name="car_status_no_data">Sincronize seu sensor Libre, Health Connect ou Nightscout.</string>
+    <string name="car_status_hypo">⚠️ HIPOGLICEMIA: Pare o veículo com segurança e ingira carboidrato rápido.</string>
+    <string name="car_status_severe_hyper">⚠️ HIPERGLICEMIA SEVERA: Hidrate-se e monitore cetonas.</string>
+    <string name="car_status_above_target">Acima da faixa-alvo.</string>
+    <string name="car_status_in_range">Dentro da faixa-alvo ideal.</string>
+    <string name="car_action_refresh">Atualizar Agora</string>
+    <string name="car_action_quick_carb">+%1$dg Carbo</string>
+    <string name="car_toast_carb_logged">%1$dg de carboidrato registrado!</string>
+    <string name="alert_mark_read">Marcar como lida</string>
+    <string name="alert_voice_reply">Responder por Voz (Registrar Carbo)</string>
+    <string name="alert_voice_hint">Ex: Comi 15g de carboidrato</string>
 </resources>

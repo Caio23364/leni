@@ -25,5 +25,10 @@ interface MetabolicRepository {
     suspend fun deleteEvent(category: String, id: Long): Result<Unit>
     suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String>
     suspend fun getProfile(): Result<MetabolicProfile>
-    suspend fun updateProfile(age: Int?, weight: Double?): Result<Unit>
+    suspend fun updateProfile(
+        age: Int?,
+        weight: Double?,
+        targetMin: Double = 70.0,
+        targetMax: Double = 180.0
+    ): Result<Unit>
 }
