@@ -12,11 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,7 @@ import com.libre.metabolic.ui.theme.GlucoseHypo
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(viewModel: HomeViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -52,6 +58,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
     var showCalibrateDialog by remember { mutableStateOf(false) }
     var showMealDialog by remember { mutableStateOf(false) }
     var showInsulinDialog by remember { mutableStateOf(false) }
+    var pendingDeleteEvent by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
     val latestReading = state.chartData.history.lastOrNull()
     val timeFormatter = remember {
@@ -62,11 +69,16 @@ fun HomeScreen(viewModel: HomeViewModel) {
         viewModel.filteredHistory()
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    PullToRefreshBox(
+        isRefreshing = state.isSyncing,
+        onRefresh = viewModel::performSync,
+        modifier = Modifier.fillMaxSize()
     ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         if (isSickDay) {
             item(key = "sick_day_banner") {
                 BannerAlert(text = stringResource(R.string.sick_day_banner), accentColor = GlucoseHyper)
@@ -168,10 +180,28 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 TimelineEventCard(
                     event = event,
                     formattedTime = timeFormatter.format(event.timestamp),
-                    onDelete = { viewModel.deleteEvent(event.category, event.id) }
+                    onDelete = { pendingDeleteEvent = event.category to event.id }
                 )
             }
         }
+    }
+    }
+
+    pendingDeleteEvent?.let { (category, id) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEvent = null },
+            title = { Text("Remover evento?") },
+            text = { Text("Esta ação removerá permanentemente o registro da sua linha do tempo.") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteEvent(category, id)
+                    pendingDeleteEvent = null
+                }) { Text("Remover") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEvent = null }) { Text("Cancelar") }
+            }
+        )
     }
 
     if (showCalibrateDialog) {

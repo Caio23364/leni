@@ -19,7 +19,8 @@ data class GlucoseEntity(
     val remoteId: Long = 0L,
     val value: Double,
     val trendArrow: String = "→",
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val isCalibration: Boolean = false
 )
 
 @Entity(
@@ -86,7 +87,7 @@ interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs ASC")
     fun observeAll(): Flow<List<GlucoseEntity>>
 
-    @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 ORDER BY timestampEpochMs ASC")
+    @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 AND isCalibration = 0 ORDER BY timestampEpochMs ASC")
     suspend fun getReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -179,7 +180,7 @@ interface TacoDao {
         TacoChunkEntity::class,
         TacoChunkFtsEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MetabolicDatabase : RoomDatabase() {

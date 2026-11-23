@@ -24,7 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -68,7 +68,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = state.selectedTab) {
+        SecondaryScrollableTabRow(selectedTabIndex = state.selectedTab, edgePadding = 16.dp) {
             tabs.forEachIndexed { index, title ->
                 Tab(
                     selected = state.selectedTab == index,

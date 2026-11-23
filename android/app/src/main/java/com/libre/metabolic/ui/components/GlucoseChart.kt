@@ -1,16 +1,22 @@
 package com.libre.metabolic.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,7 +25,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
@@ -92,6 +104,8 @@ fun GlucoseChart(
     }
 
     val sampledReadings = remember(readings) { downsampleReadings(readings, maxPoints = 120) }
+    var selectedReading by remember(sampledReadings) { mutableStateOf<GlucoseReading?>(null) }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
 
     val minVal = 40.0
     val maxVal = maxOf(
@@ -107,11 +121,31 @@ fun GlucoseChart(
     ).coerceAtLeast(startMs + 60_000L)
 
     Column(modifier = modifier.fillMaxWidth()) {
+        selectedReading?.let { sel ->
+            Text(
+                text = "Ponto selecionado: ${sel.value.toInt()} mg/dL ${sel.trend.arrow} às ${timeFormatter.format(sel.timestamp)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
                 .padding(vertical = 8.dp)
+                .semantics {
+                    contentDescription = "Gráfico de curva glicêmica com ${sampledReadings.size} leituras, faixa-alvo de ${targetMin.toInt()} a ${targetMax.toInt()} mg/dL"
+                }
+                .pointerInput(sampledReadings, startMs, endMs) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val targetMs = startMs + (ratio * (endMs - startMs)).toLong()
+                        selectedReading = sampledReadings.minByOrNull {
+                            kotlin.math.abs(it.timestamp.toEpochMilli() - targetMs)
+                        }
+                    }
+                }
         ) {
             val width = size.width
             val height = size.height
@@ -214,7 +248,11 @@ fun GlucoseChart(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("Alvo: ${targetMin.toInt()}–${targetMax.toInt()} mg/dL", style = MaterialTheme.typography.labelMedium, color = mutedColor)
-            Text("● Refeição   ● Insulina", style = MaterialTheme.typography.labelMedium, color = mutedColor)
+            Row {
+                Text("● Refeição", style = MaterialTheme.typography.labelMedium, color = MealAccent)
+                Spacer(Modifier.width(8.dp))
+                Text("● Insulina", style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
+            }
         }
     }
 }

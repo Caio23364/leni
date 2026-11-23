@@ -26,7 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -49,7 +49,7 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
     val tabs = listOf("Calculadora", "Insulinas", "Sensores", "Bulas")
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = state.selectedTab) {
+        SecondaryScrollableTabRow(selectedTabIndex = state.selectedTab, edgePadding = 16.dp) {
             tabs.forEachIndexed { index, title ->
                 Tab(
                     selected = state.selectedTab == index,
@@ -196,9 +196,17 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Refeição: ${state.mealBolus}U • Correção: ${state.correctionBolus}U",
+                        text = "Refeição: ${state.mealBolus}U • Correção: ${state.correctionBolus}U (IOB descontado: ${state.activeInsulinDeducted}U)",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (state.isHighDoseWarning) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "⚠️ Dose estimada elevada (≥15U). Confira os valores e siga sua prescrição médica.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "⚠️ Estimativa exclusivamente educacional. Siga sempre a prescrição médica.",

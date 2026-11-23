@@ -283,7 +283,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                 GlucoseEntity(
                     timestampEpochMs = now.toEpochMilli(),
                     value = value,
-                    trendArrow = "→"
+                    trendArrow = "→",
+                    isCalibration = true
                 )
             )
             preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))

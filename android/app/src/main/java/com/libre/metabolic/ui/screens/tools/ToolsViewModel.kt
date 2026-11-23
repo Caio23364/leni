@@ -27,7 +27,9 @@ data class ToolsUiState(
     val fsiInput: String = "50",
     val mealBolus: Double = 0.0,
     val correctionBolus: Double = 0.0,
+    val activeInsulinDeducted: Double = 0.0,
     val totalBolus: Double = 0.0,
+    val isHighDoseWarning: Boolean = false,
     val isScanningLookup: Boolean = false,
     val scannedProduct: FoodProductInfo? = null,
     val scannerError: String? = null,
@@ -52,11 +54,13 @@ class ToolsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val defaults = preferencesManager.getAlertAndCalcConfig()
+            val iob = repository.getDashboard().getOrNull()?.activeInsulin?.activeUnits ?: 0.0
             updateAndRecalculate {
                 copy(
                     icrInput = defaults.defaultIcr.roundToInt().toString(),
                     fsiInput = defaults.defaultFsi.roundToInt().toString(),
-                    targetInput = defaults.defaultTargetGlucose.roundToInt().toString()
+                    targetInput = defaults.defaultTargetGlucose.roundToInt().toString(),
+                    activeInsulinDeducted = iob
                 )
             }
         }
@@ -129,12 +133,14 @@ class ToolsViewModel @Inject constructor(
                 icr = updated.icrInput.toDoubleOrNull() ?: 15.0,
                 glucose = updated.glucoseInput.toDoubleOrNull(),
                 target = updated.targetInput.toDoubleOrNull() ?: 110.0,
-                fsi = updated.fsiInput.toDoubleOrNull() ?: 50.0
+                fsi = updated.fsiInput.toDoubleOrNull() ?: 50.0,
+                activeInsulin = updated.activeInsulinDeducted
             )
             updated.copy(
                 mealBolus = mealBolus,
                 correctionBolus = correctionBolus,
-                totalBolus = totalBolus
+                totalBolus = totalBolus,
+                isHighDoseWarning = totalBolus >= 15.0
             )
         }
     }
@@ -145,14 +151,16 @@ class ToolsViewModel @Inject constructor(
             icr: Double,
             glucose: Double?,
             target: Double,
-            fsi: Double
+            fsi: Double,
+            activeInsulin: Double = 0.0
         ): Triple<Double, Double, Double> {
             val safeIcr = icr.coerceAtLeast(1.0)
             val safeFsi = fsi.coerceAtLeast(1.0)
             val meal = carbs / safeIcr
-            val corr = if (glucose != null && glucose > target) {
+            val rawCorr = if (glucose != null && glucose > target) {
                 max(0.0, (glucose - target) / safeFsi)
             } else 0.0
+            val corr = max(0.0, rawCorr - activeInsulin)
             return Triple(round1(meal), round1(corr), round1(meal + corr))
         }
 
