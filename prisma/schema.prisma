@@ -1,0 +1,60 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:../metabolic_v2.db"
+}
+
+model GlucoseReading {
+  id          Int      @id @default(autoincrement())
+  timestamp   DateTime @default(now())
+  value       Float
+  is_scan     Boolean  @default(false)
+  is_error    Boolean  @default(false)
+  trend_arrow String?
+
+  @@map("glucose_readings")
+}
+
+model MealEvent {
+  id          Int      @id @default(autoincrement())
+  timestamp   DateTime @default(now())
+  carbs_g     Float?
+  source      String   @default("Manual")
+  description String?
+
+  @@map("meal_events")
+}
+
+model InsulinEvent {
+  id        Int      @id @default(autoincrement())
+  timestamp DateTime @default(now())
+  units     Float?
+  type      String
+  source    String   @default("Manual")
+
+  @@map("insulin_events")
+}
+
+model MetabolicProfile {
+  id         Int   @id @default(autoincrement())
+  target_min Float @default(70.0)
+  target_max Float @default(180.0)
+  target_cv  Float @default(36.0)
+  age        Int?
+  weight     Float?
+
+  @@map("metabolic_profiles")
+}
+
+model ContextEvent {
+  id          Int      @id @default(autoincrement())
+  timestamp   DateTime @default(now())
+  insight_id  Int?
+  event_type  String
+  description String?
+
+  @@map("context_events")
+}

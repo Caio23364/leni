@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <!-- PWA & Native App Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#f8fafc" id="theme-color-meta">
+    
+    <meta name="description" content="Metabolic Intelligence - Seu copiloto assistente com IA para monitoramento de glicose, controle e prevenção inteligente.">
+    <meta property="og:title" content="Metabolic Intelligence">
+    <meta property="og:description" content="Sincronização com Libre e Insights baseados em IA.">
+    <meta property="og:type" content="website">
+
+    <title>Metabolic Intelligence</title>
+    <!-- Fonte moderna do Google, redonda e amigável -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- Sick Day Banner (Oculto por padrão, ativado via lógica) -->
+        <div id="sick-day-banner" class="sick-day-banner hidden">
+            <span>🤒 Modo de Atenção: Hidrate-se e monitore cetonas periodicamente.</span>
+        </div>
+
+        <!-- Abas -->
+        <nav class="tabs animate__animated animate__fadeInDown">
+            <button class="tab-btn active" onclick="switchTab('home', event)"><i class="fas fa-home"></i> Home</button>
+            <button class="tab-btn" onclick="switchTab('metrics', event)"><i class="fas fa-chart-pie"></i> Métricas</button>
+            <button class="tab-btn" onclick="switchTab('ai', event)"><i class="fas fa-robot"></i> Assistente</button>
+            <button class="tab-btn" onclick="switchTab('settings', event)"><i class="fas fa-cog"></i> Configs</button>
+        </nav>
+
+        <!-- Aba HOME -->
+        <div id="tab-home" class="tab-content active">
+            <!-- Lag Time Warning -->
+            <div id="lag-time-warning" class="warning-banner hidden animate__animated animate__shakeX">
+                <i class="fas fa-exclamation-triangle"></i> Variação rápida. O valor no sangue pode diferir do sensor no momento.
+            </div>
+
+            <!-- Sync Indicator -->
+            <div id="sync-status" class="sync-banner hidden animate__animated animate__pulse animate__infinite">
+                <span class="spinner"></span> Buscando dados recentes da nuvem Libre...
+            </div>
+
+            <header class="header-card animate__animated animate__zoomIn" style="cursor: pointer;" onclick="promptCalibration()" title="Clique para calibrar manualmente">
+                <div class="current-glucose">
+                    <span class="value" id="current-value">--</span>
+                    <span class="unit">mg/dL</span>
+                    <span class="trend" id="current-trend">→</span>
+                </div>
+                <p class="status-text"><i class="fas fa-tint" style="color: var(--danger); margin-right: 4px;"></i> Glicose Atual</p>
+                <div id="active-insulin-badge" style="display: none;">
+                    <i class="fas fa-syringe"></i> Insulina Ativa: <span id="iob-value">0</span>U (<span id="iob-time">0</span> min restantes)
+                </div>
+                <button class="action-btn" style="margin-top: 16px; font-size:0.8rem;" onclick="event.stopPropagation(); performSync()">
+                    <i class="fas fa-sync-alt"></i> Puxar do Sensor
+                </button>
+            </header>
+
+            <section class="insights-section" id="insights-container">
+                <!-- Insights injetados dinamicamente -->
+            </section>
+
+            <section class="chart-section animate__animated animate__fadeInUp">
+                <div class="chart-wrapper">
+                    <canvas id="glucoseChart"></canvas>
+                </div>
+            </section>
+
+            <!-- Timeline -->
+            <section class="timeline-section animate__animated animate__fadeInUp">
+                <h3><i class="fas fa-history"></i> Últimos Eventos</h3>
+                <div id="timeline-container">
+                    <!-- Eventos populados por JS -->
+                </div>
+            </section>
+        </div>
+
+        <!-- Aba MÉTRICAS -->
+        <div id="tab-metrics" class="tab-content hidden">
+            <section class="health-cards animate__animated animate__fadeInUp">
+                <div class="card" id="card-tir">
+                    <h4>TIR</h4>
+                    <div class="card-value-small"><span id="tir-value">--</span>%</div>
+                    <div class="card-subtext">Últimos 14d</div>
+                </div>
+                <div class="card" id="card-cv">
+                    <h4>Var (CV)</h4>
+                    <div class="card-value-small"><span id="cv-value">--</span>%</div>
+                    <div class="status-label" id="cv-status">--</div>
+                </div>
+                <div class="card" id="card-highs-lows">
+                    <h4>Altos/Baixos</h4>
+                    <div class="card-value-small"><span id="highs-value" style="color: var(--warning)">0</span> / <span id="lows-value" style="color: var(--danger)">0</span></div>
+                    <div class="card-subtext">Últimas 24h</div>
+                </div>
+                <div class="card" id="card-raia-tir">
+                    <h4>Raia TIR</h4>
+                    <div class="card-value-small" id="raia-tir-value">0m</div>
+                    <div class="card-subtext">Até agora</div>
+                </div>
+                <div class="card" id="card-70-raia">
+                    <h4>>70% De raia</h4>
+                    <div class="card-value-small"><span id="days-70-value">0</span>d</div>
+                    <div class="card-subtext">Dias seguidos</div>
+                </div>
+                <div class="card" id="card-carbs-bolus">
+                    <h4 style="font-size: 0.65rem;">Tot Carb/Bolo</h4>
+                    <div class="card-value-small"><span id="total-carbs-value" style="color: var(--warning)">0</span><span style="font-size:0.8rem">g</span> / <span id="total-insulin-value" style="color: #38bdf8">0</span><span style="font-size:0.8rem">u</span></div>
+                    <div class="card-subtext">Hoje</div>
+                </div>
+            </section>
+
+            <section class="narrative-section animate__animated animate__fadeInUp">
+                <h3><i class="fas fa-magic"></i> O que aconteceu?</h3>
+                <div class="narrative-card">
+                    <p id="narrative-text">Analisando seus dados...</p>
+                </div>
+            </section>
+
+            <!-- Histórico Contínuo -->
+            <section class="history-section animate__animated animate__fadeInUp" style="margin-top: 24px;">
+                <h3><i class="fas fa-stream"></i> Histórico</h3>
+                <div id="history-container" class="history-list">
+                    <!-- Populado dinamicamente -->
+                </div>
+            </section>
+            </section>
+        </div>
+
+        <!-- Aba ASSISTENTE IA -->
+        <div id="tab-ai" class="tab-content hidden">
+            <div class="chat-container animate__animated animate__zoomIn">
+                <div class="chat-history" id="chat-history">
+                    <div style="text-align:center; margin-bottom: 12px;">
+                        <span style="font-size: 0.75rem; color: var(--text-muted); background: var(--bg-main); padding: 6px 12px; border-radius: 12px;">
+                            <i class="fas fa-info-circle"></i> Memória Temporária: A conversa será reiniciada ao sair ou recarregar.
+                        </span>
+                    </div>
+                    <div class="chat-message bot animate__animated animate__fadeInLeft">
+                        <div class="msg-bubble">Olá! Sou a sua inteligência metabólica. Analiso sua glicose e eventos para tirar suas dúvidas. O que manda?</div>
+                    </div>
+                </div>
+                <!-- Visualizador de Áudio (Oculto por padrão) -->
+                <canvas id="audio-visualizer" style="display:none; width:100%; height:40px; margin-bottom: 8px; border-radius: 12px; background: rgba(0,0,0,0.05);"></canvas>
+                <div class="chat-input-area">
+                    <label for="chat-file" style="cursor: pointer; padding: 14px 6px; font-size: 1.2rem; color: var(--primary);" title="Anexar arquivo">
+                        <i class="fas fa-paperclip"></i>
+                    </label>
+                    <input type="file" id="chat-file" style="display: none;" accept=".csv,.txt,.pdf,.jpg,.jpeg,.png">
+                    <label for="chat-camera" style="cursor: pointer; padding: 14px 6px; font-size: 1.2rem; color: var(--primary);" title="Tirar foto">
+                        <i class="fas fa-camera"></i>
+                    </label>
+                    <input type="file" id="chat-camera" style="display: none;" accept="image/*" capture="environment">
+                    <button id="cancel-mic-btn" onclick="cancelRecording()" style="display:none; background:transparent; color:var(--danger); border:none; padding: 0 6px; font-size:1.3rem; cursor:pointer; flex-shrink: 0;" title="Cancelar Gravação"><i class="fas fa-times"></i></button>
+                    <button id="mic-btn" onclick="toggleRecording()" style="background:transparent; color:var(--primary); border:none; padding: 0 6px; font-size:1.3rem; cursor:pointer; flex-shrink: 0;" title="Gravar Áudio"><i class="fas fa-microphone"></i></button>
+                    <input type="text" id="chat-input" placeholder="Pergunte ou anexe dados..." onkeypress="handleChatKeyPress(event)">
+                    <button onclick="sendChatMessage()"><i class="fas fa-paper-plane"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Aba CONFIGS -->
+        <div id="tab-settings" class="tab-content hidden">
+            <section class="settings-section animate__animated animate__fadeInUp">
+                <h3><i class="fas fa-sliders-h"></i> Configurações do Sistema</h3>
+                
+                <div class="settings-card">
+                    <h4>👤 Perfil do Paciente</h4>
+                    <div class="input-group">
+                        <label>Idade</label>
+                        <input type="number" id="set-profile-age" placeholder="Ex: 35">
+                    </div>
+                    <div class="input-group">
+                        <label>Peso (kg)</label>
+                        <input type="number" step="0.1" id="set-profile-weight" placeholder="Ex: 70.5">
+                    </div>
+                    <button class="action-btn" onclick="saveProfile()" style="margin-top: 12px; width: 100%;"><i class="fas fa-user-check"></i> Salvar Perfil</button>
+                </div>
+
+                <div class="settings-card" style="margin-top: 16px;">
+                    <h4>🔗 LibreLinkUp (Sincronização)</h4>
+                    <div class="input-group">
+                        <label>E-mail LibreLinkUp</label>
+                        <input type="email" id="set-libre-email" placeholder="seuemail@exemplo.com">
+                    </div>
+                    <div class="input-group">
+                        <label>Senha LibreLinkUp</label>
+                        <input type="password" id="set-libre-pass" placeholder="••••••••">
+                    </div>
+                    <div class="input-group">
+                        <label>Região</label>
+                        <select id="set-libre-region">
+                            <option value="BR">Brasil (BR)</option>
+                            <option value="US">Estados Unidos (US)</option>
+                            <option value="EU">Europa (EU)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="settings-card" style="margin-top: 16px;">
+                    <h4>🧠 Inteligência Artificial</h4>
+                    <div class="input-group">
+                        <label>Chave de API (Gemini)</label>
+                        <input type="password" id="set-gemini-key" placeholder="AIzaSy...">
+                        <small style="color:var(--text-muted); font-size:0.75rem;">Para utilizar o Gemini Live é obrigatória a chave de acesso.</small>
+                    </div>
+                    <div class="input-group" style="margin-top: 12px;">
+                        <label>Modelo de IA</label>
+                        <input type="text" id="set-gemini-model" placeholder="gemini-3.6-flash">
+                    </div>
+                </div>
+
+                <div class="settings-card" style="margin-top: 16px;">
+                    <h4>🔔 Preferências e Aparência</h4>
+                    
+                    <div class="toggle-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                        <label>Tema Escuro</label>
+                        <button id="theme-toggle-btn" class="action-btn secondary" onclick="toggleTheme()" style="width: auto; padding: 6px 16px; border-radius: 12px; font-size: 0.85rem;"><i class="fas fa-moon"></i> Ligar</button>
+                    </div>
+
+                    <div class="toggle-group" style="display: flex; justify-content: space-between; align-items: center;">
+                        <label>Notificações (Browser)</label>
+                        <label class="switch">
+                            <input type="checkbox" id="set-notifications">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <button class="save-btn" onclick="saveSettings()" style="margin-top:24px; width:100%;"><i class="fas fa-save"></i> Salvar Alterações</button>
+            </section>
+        </div>
+
+        <!-- FAB Manual Entry -->
+        <div class="fab-container">
+            <div class="fab-menu hidden" id="fab-menu">
+                <div class="fab-item-wrapper"><span class="fab-label">Glicose</span><button class="fab-item" onclick="manualAdd('glucose')"><i class="fas fa-tint" style="color:var(--danger)"></i></button></div>
+                <div class="fab-item-wrapper"><span class="fab-label">Refeição</span><button class="fab-item" onclick="manualAdd('meal')"><i class="fas fa-utensils" style="color:var(--warning)"></i></button></div>
+                <div class="fab-item-wrapper"><span class="fab-label">Insulina</span><button class="fab-item" onclick="manualAdd('insulin')"><i class="fas fa-syringe" style="color:var(--primary)"></i></button></div>
+                <div class="fab-item-wrapper"><span class="fab-label">Contexto</span><button class="fab-item" onclick="manualAdd('context')"><i class="fas fa-tag" style="color:var(--success)"></i></button></div>
+            </div>
+            <button class="fab-main" id="fab-main" onclick="toggleFab()">
+                <i class="fas fa-plus" id="fab-icon"></i>
+            </button>
+        </div>
+
+    </div>
+    <script src="/static/script.js"></script>
+</body>
+
+</html>
