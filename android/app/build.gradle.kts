@@ -115,6 +115,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.camera.mlkit.vision)
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.androidx.car.app)
 
     testImplementation(libs.junit)
 }

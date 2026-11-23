@@ -4,11 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -112,40 +112,25 @@ fun BarcodeScannerDialog(
                             .height(280.dp),
                         factory = { ctx ->
                             val previewView = PreviewView(ctx)
-                            val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                            providerFuture.addListener({
-                                val provider = providerFuture.get()
-                                val preview = Preview.Builder().build().also {
-                                    it.surfaceProvider = previewView.surfaceProvider
-                                }
-                                val analysis = ImageAnalysis.Builder()
-                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                    .build()
-
-                                val analyzer = MlKitAnalyzer(
-                                    listOf(scanner),
-                                    ImageAnalysis.COORDINATE_SYSTEM_ORIGINAL,
-                                    executor
-                                ) { result ->
-                                    if (detectedOnce) return@MlKitAnalyzer
+                            val controller = LifecycleCameraController(ctx).apply {
+                                setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+                            }
+                            val analyzer = MlKitAnalyzer(
+                                listOf(scanner),
+                                ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
+                                executor,
+                                Consumer<MlKitAnalyzer.Result> { result ->
+                                    if (detectedOnce) return@Consumer
                                     val code = result.getValue(scanner)?.firstOrNull()?.rawValue
                                     if (!code.isNullOrBlank()) {
                                         detectedOnce = true
                                         previewView.post { onBarcodeDetected(code) }
                                     }
                                 }
-                                analysis.setAnalyzer(executor, analyzer)
-
-                                runCatching {
-                                    provider.unbindAll()
-                                    provider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        CameraSelector.DEFAULT_BACK_CAMERA,
-                                        preview,
-                                        analysis
-                                    )
-                                }
-                            }, ContextCompat.getMainExecutor(ctx))
+                            )
+                            controller.setImageAnalysisAnalyzer(executor, analyzer)
+                            controller.bindToLifecycle(lifecycleOwner)
+                            previewView.controller = controller
                             previewView
                         }
                     )
