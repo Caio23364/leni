@@ -21,7 +21,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.libre.metabolic"
+        applicationId = "app.leni.health"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

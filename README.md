@@ -1,8 +1,8 @@
-# 🩺 Libre Metabolic Intelligence
+# 💧 Leni — Inteligência Metabólica (`app.leni.health`)
 
-> **"O usuário não deve trabalhar para alimentar o aplicativo. O aplicativo deve trabalhar para entender o usuário."**
+> *"Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária."*
 
-Aplicativo de inteligência metabólica e copiloto para diabetes (*Local-First*), focado em transformar dados de sensores contínuos de glicose (CGM), refeições, insulina e contexto em aprendizados reais e previsões personalizadas — com interface moderna, serena e sem aspecto hospitalar.
+Aplicativo Android nativo (**Kotlin + Jetpack Compose + Material 3**) 100% *on-device* para monitoramento glicêmico, análise de padrões, cálculo nutricional (Tabela TACO + Open Food Facts + ML Kit Barcode), integração com Android Health Connect, LibreLinkUp, Nightscout, OpenFDA, exportação clínica AGP em PDF e suporte ao **Android Auto**.
 
 ---
 

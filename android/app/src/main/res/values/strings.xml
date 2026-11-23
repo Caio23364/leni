@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Metabolic Intelligence</string>
+    <string name="app_name">Leni — Inteligência Metabólica</string>
+    <string name="brand_narrative">Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária.</string>
+    <string name="settings_about_title">Sobre o Leni</string>
     <string name="widget_description">Exibe a última leitura de glicose e tendência em tempo real.</string>
 
     <string name="nav_home">Home</string>

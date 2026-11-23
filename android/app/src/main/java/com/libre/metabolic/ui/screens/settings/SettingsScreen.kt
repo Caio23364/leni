@@ -261,6 +261,22 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                 }
             }
         }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.brand_narrative),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -447,6 +463,22 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                 }
             }
         }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.brand_narrative),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -519,6 +551,22 @@ private fun CarSettingsTab(viewModel: SettingsViewModel) {
                     Text(stringResource(R.string.settings_car_guide_title), style = MaterialTheme.typography.titleMedium)
                     Text(
                         stringResource(R.string.settings_car_guide_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.brand_narrative),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -606,6 +654,22 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                             Text(stringResource(R.string.settings_battery_btn))
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.brand_narrative),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

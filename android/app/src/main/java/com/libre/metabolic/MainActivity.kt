@@ -68,7 +68,11 @@ class MainActivity : ComponentActivity() {
                             dismissOnClickOutside = false
                         ),
                         title = { Text(stringResource(R.string.disclaimer_title)) },
-                        text = { Text(stringResource(R.string.disclaimer_body)) },
+                        text = {
+                            Text(
+                                "${stringResource(R.string.brand_narrative)}\n\n${stringResource(R.string.disclaimer_body)}"
+                            )
+                        },
                         confirmButton = {
                             Button(onClick = { scope.launch { preferencesManager.acceptDisclaimer() } }) {
                                 Text(stringResource(R.string.disclaimer_confirm))
