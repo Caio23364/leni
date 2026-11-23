@@ -2,6 +2,7 @@ package com.libre.metabolic.ui.screens.metrics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.AgpPdfExporter
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.repository.MetabolicRepository
@@ -16,12 +17,14 @@ import javax.inject.Inject
 data class MetricsUiState(
     val isLoading: Boolean = false,
     val dashboard: DashboardState = DashboardState(),
-    val recentReadings: List<GlucoseReading> = emptyList()
+    val recentReadings: List<GlucoseReading> = emptyList(),
+    val exportMessage: String? = null
 )
 
 @HiltViewModel
 class MetricsViewModel @Inject constructor(
-    private val repository: MetabolicRepository
+    private val repository: MetabolicRepository,
+    private val agpPdfExporter: AgpPdfExporter
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MetricsUiState())
@@ -42,5 +45,15 @@ class MetricsViewModel @Inject constructor(
             }
             _uiState.update { it.copy(isLoading = false) }
         }
+    }
+
+    fun exportAgpPdf() {
+        agpPdfExporter.exportAndShare(_uiState.value.dashboard)
+            .onSuccess {
+                _uiState.update { it.copy(exportMessage = "Relatório AGP (PDF) gerado!") }
+            }
+            .onFailure { err ->
+                _uiState.update { it.copy(exportMessage = "Erro ao gerar PDF: ${err.message}") }
+            }
     }
 }

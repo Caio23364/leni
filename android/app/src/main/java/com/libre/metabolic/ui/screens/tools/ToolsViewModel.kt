@@ -1,11 +1,18 @@
 package com.libre.metabolic.ui.screens.tools
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.remote.FoodProductInfo
+import com.libre.metabolic.data.remote.MedicationLabelInfo
+import com.libre.metabolic.data.remote.OpenFdaClient
+import com.libre.metabolic.data.remote.OpenFoodFactsClient
+import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -19,11 +26,23 @@ data class ToolsUiState(
     val fsiInput: String = "50",
     val mealBolus: Double = 0.0,
     val correctionBolus: Double = 0.0,
-    val totalBolus: Double = 0.0
+    val totalBolus: Double = 0.0,
+    val isScanningLookup: Boolean = false,
+    val scannedProduct: FoodProductInfo? = null,
+    val scannerError: String? = null,
+    val medicationQuery: String = "",
+    val isLookingUpMedication: Boolean = false,
+    val medicationInfo: MedicationLabelInfo? = null,
+    val medicationError: String? = null,
+    val mealSavedMessage: String? = null
 )
 
 @HiltViewModel
-class ToolsViewModel @Inject constructor() : ViewModel() {
+class ToolsViewModel @Inject constructor(
+    private val openFoodFactsClient: OpenFoodFactsClient,
+    private val openFdaClient: OpenFdaClient,
+    private val repository: MetabolicRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ToolsUiState())
     val uiState: StateFlow<ToolsUiState> = _uiState.asStateFlow()
@@ -37,28 +56,91 @@ class ToolsViewModel @Inject constructor() : ViewModel() {
     fun updateGlucose(value: String) = updateAndRecalculate { copy(glucoseInput = value) }
     fun updateTarget(value: String) = updateAndRecalculate { copy(targetInput = value) }
     fun updateFsi(value: String) = updateAndRecalculate { copy(fsiInput = value) }
+    fun updateMedicationQuery(value: String) = _uiState.update { it.copy(medicationQuery = value) }
+
+    fun lookupBarcode(barcode: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningLookup = true, scannerError = null, mealSavedMessage = null) }
+            openFoodFactsClient.fetchProduct(barcode)
+                .onSuccess { product ->
+                    val suggestedCarbs = product.carbsPerServing ?: product.netCarbsPer100g
+                    updateAndRecalculate {
+                        copy(
+                            isScanningLookup = false,
+                            scannedProduct = product,
+                            carbsInput = suggestedCarbs.roundToInt().toString()
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(isScanningLookup = false, scannerError = err.message)
+                    }
+                }
+        }
+    }
+
+    fun registerScannedProductAsMeal() {
+        val product = _uiState.value.scannedProduct ?: return
+        val carbs = _uiState.value.carbsInput.toDoubleOrNull() ?: product.carbsPer100g
+        viewModelScope.launch {
+            repository.recordMeal(carbs, "${product.name} (${product.barcode})")
+                .onSuccess {
+                    _uiState.update { it.copy(mealSavedMessage = "Refeição \"${product.name}\" registrada!") }
+                }
+        }
+    }
+
+    fun searchMedication() {
+        val query = _uiState.value.medicationQuery.trim()
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLookingUpMedication = true, medicationError = null) }
+            openFdaClient.lookupMedication(query)
+                .onSuccess { info ->
+                    _uiState.update { it.copy(isLookingUpMedication = false, medicationInfo = info) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLookingUpMedication = false, medicationError = err.message) }
+                }
+        }
+    }
 
     private fun updateAndRecalculate(transform: ToolsUiState.() -> ToolsUiState) {
         _uiState.update { current ->
             val updated = current.transform()
-            val carbs = updated.carbsInput.toDoubleOrNull() ?: 0.0
-            val icr = (updated.icrInput.toDoubleOrNull() ?: 15.0).coerceAtLeast(1.0)
-            val glucose = updated.glucoseInput.toDoubleOrNull()
-            val target = updated.targetInput.toDoubleOrNull() ?: 110.0
-            val fsi = (updated.fsiInput.toDoubleOrNull() ?: 50.0).coerceAtLeast(1.0)
-
-            val mealBolus = carbs / icr
-            val correctionBolus = if (glucose != null && glucose > target) {
-                max(0.0, (glucose - target) / fsi)
-            } else 0.0
-
+            val (mealBolus, correctionBolus, totalBolus) = calculateBolusEstimate(
+                carbs = updated.carbsInput.toDoubleOrNull() ?: 0.0,
+                icr = updated.icrInput.toDoubleOrNull() ?: 15.0,
+                glucose = updated.glucoseInput.toDoubleOrNull(),
+                target = updated.targetInput.toDoubleOrNull() ?: 110.0,
+                fsi = updated.fsiInput.toDoubleOrNull() ?: 50.0
+            )
             updated.copy(
-                mealBolus = round1(mealBolus),
-                correctionBolus = round1(correctionBolus),
-                totalBolus = round1(mealBolus + correctionBolus)
+                mealBolus = mealBolus,
+                correctionBolus = correctionBolus,
+                totalBolus = totalBolus
             )
         }
     }
 
-    private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+    companion object {
+        fun calculateBolusEstimate(
+            carbs: Double,
+            icr: Double,
+            glucose: Double?,
+            target: Double,
+            fsi: Double
+        ): Triple<Double, Double, Double> {
+            val safeIcr = icr.coerceAtLeast(1.0)
+            val safeFsi = fsi.coerceAtLeast(1.0)
+            val meal = carbs / safeIcr
+            val corr = if (glucose != null && glucose > target) {
+                max(0.0, (glucose - target) / safeFsi)
+            } else 0.0
+            return Triple(round1(meal), round1(corr), round1(meal + corr))
+        }
+
+        private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+    }
 }

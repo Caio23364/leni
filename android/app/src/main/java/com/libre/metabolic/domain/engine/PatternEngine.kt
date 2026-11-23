@@ -1,5 +1,6 @@
 package com.libre.metabolic.domain.engine
 
+import com.libre.metabolic.data.health.PhysiologicalContext
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.InsulinMarker
@@ -15,13 +16,15 @@ object PatternEngine {
     fun getAllInsights(
         glucose: List<GlucoseReading>,
         meals: List<MealMarker>,
-        insulins: List<InsulinMarker>
+        insulins: List<InsulinMarker>,
+        physio: PhysiologicalContext = PhysiologicalContext()
     ): List<InsightItem> {
         val insights = mutableListOf<InsightItem>()
         insights += detectUnexpectedPeaks(glucose, meals)
         insights += detectPostprandialHypo(glucose, insulins)
         insights += detectDelayedBolus(glucose, insulins)
         insights += detectMissedBolus(meals, insulins)
+        insights += detectPhysiologicalCorrelations(glucose, physio)
         insights += detectNocturnalTrend(glucose)
 
         if (insights.isEmpty()) {
@@ -179,5 +182,39 @@ object PatternEngine {
                 options = listOf("🌙 Ok")
             )
         )
+    }
+
+    private fun detectPhysiologicalCorrelations(
+        glucose: List<GlucoseReading>,
+        physio: PhysiologicalContext
+    ): List<InsightItem> {
+        val insights = mutableListOf<InsightItem>()
+        val sleep = physio.sleepHoursLastNight
+        if (sleep != null && sleep < 6.0 && glucose.any { it.value > 160.0 }) {
+            insights += InsightItem(
+                id = 888001L,
+                type = "info",
+                text = "Você dormiu cerca de ${"%.1f".format(sleep)}h na última noite. Sono curto pode elevar o cortisol e acentuar picos matinais.",
+                options = listOf("😴 Entendi", "📝 Registrar estresse")
+            )
+        }
+        if (physio.recentExerciseMinutes >= 30 && glucose.lastOrNull()?.value?.let { it < 95.0 } == true) {
+            insights += InsightItem(
+                id = 888002L,
+                type = "warning",
+                text = "Detectei ${physio.recentExerciseMinutes} min de treino nas últimas 24h e sua glicose está abaixo de 95 mg/dL. Atenção à hipoglicemia tardia.",
+                options = listOf("🏃 Vou monitorar", "🍎 Fiz lanche")
+            )
+        }
+        val hrv = physio.avgHrvMs
+        if (hrv != null && hrv < 25.0) {
+            insights += InsightItem(
+                id = 888003L,
+                type = "info",
+                text = "Sua HRV média está baixa (${hrv.toInt()} ms), indicando possível estresse fisiológico ou cansaço.",
+                options = listOf("🧠 Estou estressado", "👍 Ok")
+            )
+        }
+        return insights
     }
 }

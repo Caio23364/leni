@@ -41,6 +41,10 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -50,6 +54,8 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     val savedEmail by viewModel.libreEmail.collectAsStateWithLifecycle()
     val savedPassword by viewModel.librePassword.collectAsStateWithLifecycle()
     val savedRegion by viewModel.libreRegion.collectAsStateWithLifecycle()
+    val savedNsUrl by viewModel.nightscoutUrl.collectAsStateWithLifecycle()
+    val savedNsSecret by viewModel.nightscoutSecret.collectAsStateWithLifecycle()
     val hcEnabled by viewModel.healthConnectEnabled.collectAsStateWithLifecycle()
     val isSickDayActive by viewModel.isSickDayActive.collectAsStateWithLifecycle()
 
@@ -57,12 +63,20 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     var libreEmailText by remember(savedEmail) { mutableStateOf(savedEmail) }
     var librePasswordText by remember(savedPassword) { mutableStateOf(savedPassword) }
     var libreRegionText by remember(savedRegion) { mutableStateOf(savedRegion) }
+    var nsUrlText by remember(savedNsUrl) { mutableStateOf(savedNsUrl) }
+    var nsSecretText by remember(savedNsSecret) { mutableStateOf(savedNsSecret) }
     var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
     var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
 
     val context = LocalContext.current
     val hcPermissions = remember {
-        setOf(HealthPermission.getReadPermission(BloodGlucoseRecord::class))
+        setOf(
+            HealthPermission.getReadPermission(BloodGlucoseRecord::class),
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
+            HealthPermission.getReadPermission(WeightRecord::class)
+        )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -129,6 +143,36 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     )
                     Button(onClick = { viewModel.saveAndSyncLibre(libreEmailText, librePasswordText, libreRegionText) }) {
                         Text("Salvar & Sincronizar Libre")
+                    }
+                }
+            }
+        }
+
+        // Nightscout REST API Config
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Nightscout REST API (Dexcom/xDrip+/Libre)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(
+                        value = nsUrlText,
+                        onValueChange = { nsUrlText = it },
+                        label = { Text("URL Nightscout (ex: https://meu.herokuapp.com)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = nsSecretText,
+                        onValueChange = { nsSecretText = it },
+                        label = { Text("API Secret (Opcional)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(onClick = { viewModel.saveAndSyncNightscout(nsUrlText, nsSecretText) }) {
+                        Text("Salvar & Sincronizar Nightscout")
                     }
                 }
             }

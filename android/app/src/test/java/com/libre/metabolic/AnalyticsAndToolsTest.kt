@@ -26,18 +26,17 @@ class AnalyticsAndToolsTest {
     }
 
     @Test
-    fun `tools viewmodel calculates meal and correction bolus`() {
-        val vm = ToolsViewModel()
-        vm.updateCarbs("60")
-        vm.updateIcr("15")
-        vm.updateGlucose("210")
-        vm.updateTarget("110")
-        vm.updateFsi("50")
-
-        val state = vm.uiState.value
-        assertEquals(4.0, state.mealBolus, 0.01)
-        assertEquals(2.0, state.correctionBolus, 0.01)
-        assertEquals(6.0, state.totalBolus, 0.01)
+    fun `tools bolus calculator computes meal and correction doses`() {
+        val (meal, corr, total) = ToolsViewModel.calculateBolusEstimate(
+            carbs = 60.0,
+            icr = 15.0,
+            glucose = 210.0,
+            target = 110.0,
+            fsi = 50.0
+        )
+        assertEquals(4.0, meal, 0.01)
+        assertEquals(2.0, corr, 0.01)
+        assertEquals(6.0, total, 0.01)
     }
 
     @Test

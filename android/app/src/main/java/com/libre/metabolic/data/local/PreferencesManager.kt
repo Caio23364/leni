@@ -27,6 +27,8 @@ class PreferencesManager @Inject constructor(
         private val LIBRE_EMAIL_KEY = stringPreferencesKey("libre_email")
         private val LIBRE_PASSWORD_KEY = stringPreferencesKey("libre_password")
         private val LIBRE_REGION_KEY = stringPreferencesKey("libre_region")
+        private val NIGHTSCOUT_URL_KEY = stringPreferencesKey("nightscout_url")
+        private val NIGHTSCOUT_SECRET_KEY = stringPreferencesKey("nightscout_secret")
         private val HEALTH_CONNECT_ENABLED_KEY = booleanPreferencesKey("health_connect_enabled")
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
@@ -41,6 +43,8 @@ class PreferencesManager @Inject constructor(
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
     val librePasswordFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_PASSWORD_KEY] ?: "" }
     val libreRegionFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_REGION_KEY] ?: "la" }
+    val nightscoutUrlFlow: Flow<String> = context.dataStore.data.map { it[NIGHTSCOUT_URL_KEY] ?: "" }
+    val nightscoutSecretFlow: Flow<String> = context.dataStore.data.map { it[NIGHTSCOUT_SECRET_KEY] ?: "" }
 
     val healthConnectEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[HEALTH_CONNECT_ENABLED_KEY] ?: true
@@ -62,6 +66,15 @@ class PreferencesManager @Inject constructor(
     suspend fun getLibreEmail(): String = libreEmailFlow.first()
     suspend fun getLibrePassword(): String = librePasswordFlow.first()
     suspend fun getLibreRegion(): String = libreRegionFlow.first()
+    suspend fun getNightscoutUrl(): String = nightscoutUrlFlow.first()
+    suspend fun getNightscoutSecret(): String = nightscoutSecretFlow.first()
+
+    suspend fun setNightscoutCredentials(url: String, secret: String) {
+        context.dataStore.edit {
+            it[NIGHTSCOUT_URL_KEY] = url.trim()
+            it[NIGHTSCOUT_SECRET_KEY] = secret.trim()
+        }
+    }
 
     suspend fun setGeminiApiKey(key: String) {
         context.dataStore.edit { it[GEMINI_API_KEY] = key.trim() }

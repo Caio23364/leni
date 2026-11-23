@@ -9,13 +9,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
@@ -23,17 +32,21 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.libre.metabolic.ui.components.BarcodeScannerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(viewModel: ToolsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tabs = listOf("Calculadora", "Insulinas", "Sensores")
+    val tabs = listOf("Calculadora", "Insulinas", "Sensores", "Bulas")
 
     Column(modifier = Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = state.selectedTab) {
@@ -41,7 +54,7 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
                 Tab(
                     selected = state.selectedTab == index,
                     onClick = { viewModel.selectTab(index) },
-                    text = { Text(title) }
+                    text = { Text(title, maxLines = 1) }
                 )
             }
         }
@@ -50,12 +63,15 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
             0 -> MealCalculatorTab(state = state, viewModel = viewModel)
             1 -> InsulinsInfoTab()
             2 -> SensorsInfoTab()
+            3 -> MedicationsInfoTab(state = state, viewModel = viewModel)
         }
     }
 }
 
 @Composable
 private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
+    var showScanner by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -63,6 +79,52 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
     ) {
         item {
             Text("Calculadora de Insulina para Refeições", style = MaterialTheme.typography.titleLarge)
+        }
+
+        item {
+            OutlinedButton(
+                onClick = { showScanner = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Escanear Código de Barras (Open Food Facts)")
+            }
+        }
+
+        if (state.isScanningLookup) {
+            item { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+        }
+
+        state.scannerError?.let { err ->
+            item { Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        }
+
+        state.scannedProduct?.let { prod ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(prod.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (prod.brand.isNotBlank()) {
+                            Text(prod.brand, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(
+                            text = "Por 100g: ${prod.carbsPer100g}g carbs (${prod.netCarbsPer100g}g líq.) • Açúcar: ${prod.sugarsPer100g}g • Fibra: ${prod.fiberPer100g}g • Prot: ${prod.proteinsPer100g}g",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = viewModel::registerScannedProductAsMeal) {
+                            Text("Registrar Refeição no Diário")
+                        }
+                        state.mealSavedMessage?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -147,6 +209,63 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
             }
         }
     }
+
+    if (showScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { code ->
+                showScanner = false
+                viewModel.lookupBarcode(code)
+            },
+            onDismiss = { showScanner = false }
+        )
+    }
+}
+
+@Composable
+private fun MedicationsInfoTab(state: ToolsUiState, viewModel: ToolsViewModel) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Consulta de Medicamentos (OpenFDA)", style = MaterialTheme.typography.titleLarge)
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.medicationQuery,
+                    onValueChange = viewModel::updateMedicationQuery,
+                    label = { Text("Ex: metformin, prednisone") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                Button(onClick = viewModel::searchMedication) {
+                    Icon(Icons.Default.Search, contentDescription = "Buscar")
+                }
+            }
+        }
+        if (state.isLookingUpMedication) {
+            item { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+        }
+        state.medicationError?.let { err ->
+            item { Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        }
+        state.medicationInfo?.let { info ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(info.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(info.glycemicNote, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(info.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -185,6 +304,7 @@ private fun SensorsInfoTab() {
     val sensors = listOf(
         Triple("FreeStyle Libre 2 / 3", "Duração: 14 dias • Leituras contínuas", "Mede a glicose no líquido intersticial. Pode haver atraso fisiológico (lag time) de 5–10 min em variações rápidas."),
         Triple("Dexcom G6 / G7", "Duração: 10 dias • Leituras a cada 5 min", "Integração nativa com alertas preditivos e Health Connect."),
+        Triple("Nightscout / xDrip+ / Juggluco", "REST API Aberta", "Compatível com quase qualquer sensor CGM via integração Nightscout nas Configurações."),
         Triple("Boas Práticas de Uso (CGM)", "Calibração & Ponta de Dedo", "Sempre confirme com glicemia capilar quando os sintomas não corresponderem ao valor exibido pelo sensor.")
     )
 

@@ -46,6 +46,12 @@ class SettingsViewModel @Inject constructor(
     val libreRegion: StateFlow<String> = preferencesManager.libreRegionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "la")
 
+    val nightscoutUrl: StateFlow<String> = preferencesManager.nightscoutUrlFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val nightscoutSecret: StateFlow<String> = preferencesManager.nightscoutSecretFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     val healthConnectEnabled: StateFlow<Boolean> = preferencesManager.healthConnectEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -101,6 +107,20 @@ class SettingsViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(statusMessage = "Erro LibreLinkUp: ${err.message}") }
+                }
+        }
+    }
+
+    fun saveAndSyncNightscout(url: String, secret: String) {
+        viewModelScope.launch {
+            preferencesManager.setNightscoutCredentials(url, secret)
+            _uiState.update { it.copy(statusMessage = "Sincronizando com Nightscout...") }
+            repository.syncLibre()
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "Nightscout sincronizado com sucesso!") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro Nightscout: ${err.message}") }
                 }
         }
     }

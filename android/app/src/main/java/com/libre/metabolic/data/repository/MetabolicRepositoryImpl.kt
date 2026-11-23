@@ -15,6 +15,7 @@ import com.libre.metabolic.data.local.db.MetabolicProfileEntity
 import com.libre.metabolic.data.local.db.ProfileDao
 import com.libre.metabolic.data.remote.GeminiDirectService
 import com.libre.metabolic.data.remote.LibreDirectClient
+import com.libre.metabolic.data.remote.NightscoutDirectClient
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.ChartData
@@ -54,6 +55,7 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val preferencesManager: PreferencesManager,
     private val geminiDirectService: GeminiDirectService,
     private val libreDirectClient: LibreDirectClient,
+    private val nightscoutDirectClient: NightscoutDirectClient,
     private val tacoKnowledgeBase: TacoKnowledgeBase
 ) : MetabolicRepository {
 
@@ -138,11 +140,13 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val glucoseDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
                 val mealsDeferred = async { mealDao.getMealsSince(since24h).map { it.toDomain() } }
                 val insulinsDeferred = async { insulinDao.getInsulinsSince(since24h).map { it.toDomain() } }
+                val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
 
                 PatternEngine.getAllInsights(
                     glucose = glucoseDeferred.await(),
                     meals = mealsDeferred.await(),
-                    insulins = insulinsDeferred.await()
+                    insulins = insulinsDeferred.await(),
+                    physio = physioDeferred.await()
                 )
             }
         }
@@ -197,6 +201,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val email = preferencesManager.getLibreEmail()
                 val password = preferencesManager.getLibrePassword()
                 val region = preferencesManager.getLibreRegion()
+                val nsUrl = preferencesManager.getNightscoutUrl()
+                val nsSecret = preferencesManager.getNightscoutSecret()
 
                 val libreJob = async {
                     if (email.isNotBlank() && password.isNotBlank()) {
@@ -213,9 +219,25 @@ class MetabolicRepositoryImpl @Inject constructor(
                         }
                     }
                 }
+                val nsJob = async {
+                    if (nsUrl.isNotBlank()) {
+                        val nsReadings = nightscoutDirectClient.fetchEntries(nsUrl, nsSecret).getOrThrow()
+                        if (nsReadings.isNotEmpty()) {
+                            glucoseDao.insertAll(nsReadings)
+                            nsReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                                preferencesManager.saveLastGlucoseSnapshot(
+                                    value = latest.value,
+                                    trendArrow = latest.trendArrow,
+                                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                                )
+                            }
+                        }
+                    }
+                }
                 val hcJob = async { syncHealthConnectToBackend() }
 
                 libreJob.await()
+                nsJob.await()
                 hcJob.await()
                 Unit
             }
@@ -322,23 +344,29 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
                 val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
                 val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
                 val tacoDeferred = async { tacoKnowledgeBase.search(lastUserQuery) }
 
                 val apiKey = apiKeyDeferred.await()
                 val readings = readingsDeferred.await()
+                val physio = physioDeferred.await()
                 val tacoContext = tacoDeferred.await()
 
                 val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
                 val latest = readings.lastOrNull()
+                val photoGuidance = if (attachment != null) {
+                    "O usuário enviou uma FOTO do prato. Estime os gramas de cada alimento visível, cruze com a Tabela TACO e calcule carboidratos líquidos e carga glicêmica estimada."
+                } else ""
 
                 val systemPrompt = """
                     Você é a "Metabolic Intelligence", uma IA especialista em estabilidade glicêmica conversando com o paciente.
                     Seja MUITO conciso, calmo e educativo (como mensagem de WhatsApp).
                     Estado atual (24h):
                     - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
-                    - TIR (alvo 70-180): ${metrics.tir}%
-                    - Variabilidade (CV): ${metrics.cv}%
+                    - TIR (alvo 70-180): ${metrics.tir}% | CV: ${metrics.cv}%
+                    - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
+                    $photoGuidance
                     $tacoContext
                 """.trimIndent()
 
