@@ -195,9 +195,10 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
                     Spacer(Modifier.height(16.dp))
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Button(
                             onClick = { viewModel.performSync() },
@@ -262,20 +263,18 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Curva Glicêmica", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Curva Glicêmica", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TimeRangeFilter.entries.forEach { range ->
-                                FilterChip(
-                                    selected = state.selectedRange == range,
-                                    onClick = { viewModel.selectTimeRange(range) },
-                                    label = { Text(range.label) }
-                                )
-                            }
+                        TimeRangeFilter.entries.forEach { range ->
+                            FilterChip(
+                                selected = state.selectedRange == range,
+                                onClick = { viewModel.selectTimeRange(range) },
+                                label = { Text(range.label) }
+                            )
                         }
                     }
 
