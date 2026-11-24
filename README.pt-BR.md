@@ -1,104 +1,188 @@
 <div align="center">
-  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Leni Logo" width="110" />
-  <h1>Leni — Inteligência Metabólica</h1>
-  <p><strong><code>app.leni.health</code> • 100% Local &amp; On-Device</strong></p>
 
-  <p>
-    <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Read-2A2D36?style=for-the-badge" alt="English" /></a>
-    <a href="README.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ativo-F5A623?style=for-the-badge" alt="Português (BR)" /></a>
-    <a href="CHANGELOG.pt-BR.md"><img src="https://img.shields.io/badge/📜_Changelog-Ver-0EA5E9?style=for-the-badge" alt="Changelog" /></a>
-  </p>
+<img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Logo Leni" width="108" height="108" />
 
-  <p>
-    <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
-    <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-    <img src="https://img.shields.io/badge/Android%20Auto-CarAppService-3DDC84?style=for-the-badge&logo=androidauto&logoColor=white" alt="Android Auto" />
-    <img src="https://img.shields.io/badge/Health%20Connect-Native-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Health Connect" />
-    <a href="https://github.com/Caio23364/libre/actions/workflows/build.yml"><img src="https://github.com/Caio23364/libre/actions/workflows/build.yml/badge.svg" alt="Android CI/CD" /></a>
-    <a href="https://github.com/Caio23364/libre/releases"><img src="https://img.shields.io/github/v/release/Caio23364/libre?style=for-the-badge&color=10B981" alt="Última Release" /></a>
-  </p>
+# Leni — Inteligência Metabólica
 
-  <blockquote>
-    <em>"Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária."</em>
-  </blockquote>
+**Aplicativo Android nativo, focado em privacidade e 100% on-device para Monitoramento Contínuo de Glicose (CGM), ponta de dedo capilar, métricas clínicas e IA Gemini.**
+
+<p>
+  <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Read-2A2D36?style=for-the-badge" alt="English" /></a>
+  <a href="README.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ativo-F5A623?style=for-the-badge" alt="Português (BR)" /></a>
+  <a href="CHANGELOG.pt-BR.md"><img src="https://img.shields.io/badge/📋_Changelog-Ver-0EA5E9?style=for-the-badge" alt="Changelog" /></a>
+</p>
+
+<p>
+  <a href="https://github.com/Caio23364/libre/actions/workflows/build.yml"><img src="https://github.com/Caio23364/libre/actions/workflows/build.yml/badge.svg" alt="Android CI/CD" /></a>
+  <a href="https://github.com/Caio23364/libre/releases"><img src="https://img.shields.io/github/v/release/Caio23364/libre?style=for-the-badge&color=10B981" alt="Última Release" /></a>
+  <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Android-SDK_26%E2%86%9235-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android SDK" />
+</p>
+
+*Nomeado em homenagem a **Helen Free**, pioneira nos testes práticos de automonitoramento de glicose.*
+
 </div>
 
 ---
 
-## ✨ Visão Geral
+## 📱 Tour Visual
 
-O **Leni** é um aplicativo Android nativo de alta performance (**Kotlin + Jetpack Compose + Material 3**) projetado para operar **100% no dispositivo (*on-device*)**, sem depender de servidores intermediários. Ele combina leituras contínuas de glicose (CGM), dados fisiológicos, nutrição brasileira (Tabela TACO + Open Food Facts) e Inteligência Artificial multimodal em uma experiência serena, humana e configurável.
+> Capturado ao vivo no Android com dados sintéticos de demonstração (`app.leni.health`):
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home.png" alt="Painel Inicial e Curva Glicêmica" width="230" /><br/>
+      <b>Painel Inicial &amp; Curva Glicêmica</b><br/>
+      <sub>Card principal, curva CGM/capilar, IOB (4h), modo aprendizado de 48h e nuvem de predição</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/metrics.png" alt="Métricas Clínicas e PDF AGP" width="230" /><br/>
+      <b>Métricas Clínicas &amp; PDF AGP</b><br/>
+      <sub>Barra TBR/TIR/TAR, CV%, GMI estimado, sequências, totais do dia e exportação de PDF AGP</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/tools_food_search.png" alt="Busca de Alimentos e Você Quis Dizer" width="230" /><br/>
+      <b>Busca de Alimentos &amp; "Você quis dizer"</b><br/>
+      <sub>Pesquisa natural com corretor ortográfico on-device, Nutri-Score e carboidratos líquidos</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/health_connect.png" alt="Health Connect e Sensores" width="230" /><br/>
+      <b>Health Connect (8/8) &amp; Sensores</b><br/>
+      <sub>Glicose, Sono, Passos, FC, Exercício, HRV, Peso, Altura + LibreLinkUp, Nightscout e CSV/PDF</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/customize.png" alt="Personalização Modular" width="230" /><br/>
+      <b>Personalização Modular</b><br/>
+      <sub>Ative/desative Android Auto, Copiloto IA, Insights, Scanner e Busca, ou reordene menus</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/widget.png" alt="Widget Jetpack Glance" width="230" /><br/>
+      <b>Widget Jetpack Glance</b><br/>
+      <sub>Glicemia atual, seta de tendência e horário direto na tela inicial do Android</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## 🏗️ Arquitetura On-Device
+## 🧠 Arquitetura & Fluxo de Dados (100% On-Device)
+
+O Leni opera sem servidor backend próprio: credenciais e histórico clínico permanecem exclusivamente no dispositivo, comunicando-se apenas com APIs configuradas pelo usuário (LibreLinkUp, Nightscout, Open Food Facts, OpenFDA ou Gemini com a chave do próprio usuário).
 
 ```mermaid
 flowchart LR
-    subgraph Fontes["📡 Fontes de Dados"]
-        L["LibreLinkUp API"]
-        N["Nightscout REST"]
-        HC["Health Connect\n(Glicose, Sono, Treino, HRV, Peso)"]
-        CAM["ML Kit Barcode + CameraX\n(Open Food Facts)"]
+    subgraph Sources["📡 Sensores & Entradas de Dados"]
+        LLU["LibreLinkUp API<br/>(Cliente Direto)"]
+        NS["Nightscout REST API<br/>(Dexcom / xDrip+ / Libre)"]
+        HC["Google Health Connect<br/>(Glicose, Sono, Passos, FC,<br/>Treino, HRV, Peso, Altura)"]
+        CAP["Ponta de Dedo Capilar,<br/>Refeições & Insulina"]
+        CSV["Importador LibreView<br/>(.csv Offline + .pdf AGP)"]
+        CAM["CameraX + ML Kit Barcode &<br/>Open Food Facts + OpenFDA"]
     end
 
-    subgraph Core["🧠 Núcleo Local (Room + FTS4)"]
-        DB[("MetabolicDatabase\n(Room v3 + FTS4 TACO)")]
-        AE["AnalyticsEngine\n(TIR, CV, GMI, IOB, Lag)"]
-        PE["PatternEngine\n(Insights & Correlações)"]
-        AI["Gemini Direct + TACO RAG"]
+    subgraph Storage["🗄️ Persistência Local (Somente no Aparelho)"]
+        ROOM["Room DB v5<br/>(Retenção 365d + Replay de Avisos)"]
+        FTS["Room FTS4 RAG<br/>(Tabela TACO Nutricional)"]
+        DS["DataStore Preferences +<br/>Backup JSON v2"]
     end
 
-    subgraph Saida["📱 Experiência & Segurança"]
-        UI["Jetpack Compose\n(Home, Métricas, Guia, Chat, Configs)"]
-        AA["Android Auto\n(PaneTemplate + Voz CarExtender)"]
-        PDF["Relatório Clínico AGP (PDF)"]
-        WG["Glance Home Widget"]
+    subgraph Engines["⚙️ Inteligência On-Device"]
+        AE["AnalyticsEngine<br/>(TIR/TBR/TAR, CV, GMI, IOB 4h,<br/>Lag Time, Nuvem de Predição)"]
+        PE["PatternEngine<br/>(Modo Aprendizado 48h, Picos, Hipo,<br/>Correlações Sono / HRV / Treino)"]
+        COR["FoodQueryCorrector<br/>(Acentos + Levenshtein On-Device)"]
+        AI["Gemini Direct Service<br/>(Fotos Multimodais + 6 Tools + RAG TACO)"]
     end
 
-    L & N & HC --> DB
-    CAM --> AI
-    DB --> AE & PE & AI
-    AE & PE & AI --> UI & AA & PDF & WG
+    subgraph Surfaces["📲 Interfaces & Companheiros"]
+        UI["Jetpack Compose UI<br/>(Material 3 + Customização Modular)"]
+        WID["Widget Jetpack Glance"]
+        AUTO["Android Auto<br/>(PaneTemplate + Resposta por Voz)"]
+        NOTIF["AlertNotifier<br/>(Hipo & Hiper Severa + Cooldown 45m)"]
+        PDF["Exportador Nativo PDF AGP<br/>(Métricas + IMC + Resumo Clínico)"]
+    end
+
+    LLU & NS & HC & CAP & CSV --> ROOM
+    CAM --> COR --> UI
+    ROOM --> AE & PE
+    FTS --> AI
+    ROOM <--> AI
+    DS --> UI & AE & PE & NOTIF
+    AE & PE --> UI & WID & AUTO & NOTIF & PDF
 ```
 
 ---
 
-## 🚀 Principais Funcionalidades
+## 🧪 Suíte de Testes Automatizados & CI/CD
 
-| Módulo | Recursos |
-| :--- | :--- |
-| **📊 Dashboard & Gráfico** | Valor atual, seta de tendência, Insulina Ativa (`IOB`), *Lag Time*, curva suave com *downsampling*, faixas-alvo e marcadores de refeição/insulina (`3h`, `6h`, `12h`, `24h`). |
-| **🚗 Android Auto** | Tela dedicada `PaneTemplate` no painel do carro (`Atualizar Agora` e `+15g Carbo`) + alertas críticos `CarExtender` com resposta por voz no volante. |
-| **📷 Nutrição & TACO FTS4** | Leitor de código de barras offline (**ML Kit + CameraX**) conectado à **Open Food Facts**, tabela **TACO** indexada em **Room FTS4** e análise de fotos de pratos via **Gemini Multimodal**. |
-| **🧮 Guia, Calculadora & Bulas** | Calculadora de bolus para refeições (com desconto automático de IOB, alerta de dose alta e botão Calcular Dose), guias de insulinas/sensores e **OpenFDA** com suporte a nomes de medicamentos brasileiros (PT-BR → EN). |
-| **📄 Relatório Clínico AGP** | Exportação local em **PDF** no padrão internacional *Ambulatory Glucose Profile* com barra visual TBR/TIR/TAR e metas clínicas. |
-| **⚙️ 100% Configurável & Portável** | Abas roláveis (**Sensores**, **Metas & Calc**, **Android Auto**, **IA & Sistema**), backup/importação em JSON para migração de aparelho, modo aprendizado inicial de 48h e tradução PT-BR/EN. |
+Todo push na branch `main` executa o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) (actions em Node.js 24):
+1. Roda a suíte de testes unitários (`./gradlew testDebugUnitTest`).
+2. Compila os APKs `assembleDebug` e `assembleRelease` (com R8/ProGuard).
+3. Gera notas de versão categorizadas (`release_notes.md`) e publica a Release com os APKs anexados no GitHub.
+
+### Cobertura das Regras de Negócio Críticas
+
+| Suíte de Testes | Domínio Testado | Principais Validações |
+| --- | --- | --- |
+| [`AnalyticsAndToolsTest.kt`](android/app/src/test/java/com/libre/metabolic/AnalyticsAndToolsTest.kt) | Métricas Clínicas, Calculadora de Bolus, Motor de Padrões, Corretor, Perfil | Cálculo de TIR / TBR / TAR / CV / GMI, decaimento linear de IOB em 4h e desconto/clamp no bolus, alerta de Lag Time (`> 2.0 mg/dL/min`), modo aprendizado de 48h, detecção de picos pós-prandiais e correlações com sono curto/HRV/exercício, `FoodQueryCorrector` (`"iorgute"` → `"iogurte"`), IMC no `MetabolicProfile`, configs `AlertAndCalcConfig` e `UiCustomizationConfig` |
+| [`LibreViewCsvParserTest.kt`](android/app/src/test/java/com/libre/metabolic/LibreViewCsvParserTest.kt) | Importação Offline LibreView | Cabeçalhos PT-BR e EN, conversão `mmol/L` → `mg/dL` (`× 18.0182`), histórico CGM, scans, tiras capilares, carboidratos, agregação de insulina rápida/basal/correção, notas e erro `IllegalArgumentException` para CSV inválido |
+| [`GlucoseTrendTest.kt`](android/app/src/test/java/com/libre/metabolic/GlucoseTrendTest.kt) | Tendência do Sensor | Mapeamento de códigos numéricos (`1..5`), strings e fallbacks para setas e rótulos de tendência |
+
+Execute localmente (requer JDK 17 + Android SDK):
+```bash
+cd android
+./gradlew testDebugUnitTest
+```
 
 ---
 
-## 📦 Download, Changelog & CI/CD
+## ✨ Principais Recursos
 
-A cada push na branch `main`, o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) executa os testes unitários (`testDebugUnitTest`), compila os APKs de **Debug** e **Release** com versionamento automático (`GITHUB_RUN_NUMBER` + **R8/ProGuard**), gera notas de versão categorizadas a partir dos commits e publica em **[Releases](https://github.com/Caio23364/libre/releases)**.
-Acompanhe todas as versões em **[CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md)** ([EN](CHANGELOG.md)).
+- **CGM em Tempo Real & Modo Capilar:** Conecta-se diretamente ao LibreLinkUp (com roteamento automático `BR`/Global) ou Nightscout e funciona normalmente com registros capilares manuais (`isCalibration`), desenhando curvas e métricas mesmo sem sensor conectado.
+- **Google Health Connect (`1.1.0-rc01`):** Integração nativa para 8 tipos de dados (Glicose, Sono, Passos, Frequência Cardíaca, Exercício, HRV, Peso e Altura) com tela de justificativa de privacidade e chips individuais de permissão.
+- **Métricas Clínicas & PDF AGP Nativo:** Tempo no Alvo (`TBR` / `TIR` / `TAR`), Variabilidade (`CV%`), GMI (`HbA1c` estimada), Insulina Ativa (`IOB` 4h), alerta de Lag Time, sequências >70%, IMC e relatórios locais via `PdfDocument`.
+- **Motor de Padrões & Histórico de Avisos:** Modo aprendizado nas primeiras 48h e detecção heurística de picos inesperados, hipo pós-prandial, omissão/atraso de bolus e correlações com sono/HRV/treino — salvando o aviso original para consulta em **"Ver aviso novamente"** nos Últimos Eventos.
+- **Calculadora Nutricional, Scanner & Bulas:**
+  - Scanner de código de barras (`BarcodeScannerSheet` com CameraX + ML Kit) com foco por toque (`FocusMeteringAction`), retículo animado, lanterna e zoom.
+  - Busca natural de alimentos via Open Food Facts (`BR` + `World` + TACO local) com chips **"Você quis dizer"** (`FoodQueryCorrector`).
+  - Consulta de impacto glicêmico de medicamentos via OpenFDA (com dicionário clínico PT-BR → EN).
+- **Copiloto IA Gemini (Direct + RAG TACO FTS4):** Estimativa multimodal de carboidratos por foto e chat com 6 ferramentas (`record_meal`, `record_insulin`, `calibrate_glucose`, `record_context_event`, `search_taco`, `get_metabolic_summary`).
+- **Companheiros & Customização:** Widget Jetpack Glance, painel Android Auto (`PaneTemplate` + resposta por voz via `CarExtender`), alertas dedicados de hipoglicemia e hiperglicemia severa (`AlertNotifier`), gerenciamento modular de recursos/abas e backup JSON v2.
 
 ---
 
-## 📂 Estrutura do Projeto Android (`/android`)
+## 📂 Estrutura do Projeto
 
 ```text
-android/app/src/main/java/com/libre/metabolic/
-├── car/          # Android Auto (MetabolicCarAppService, CarVoiceReplyReceiver)
-├── data/         # Room + FTS4, DataStore, HealthConnectManager, Libre, Nightscout, OpenFoodFacts, OpenFDA, Gemini, AGP PDF
-├── di/           # Módulos Hilt (NetworkAndDbModule, RepositoryModule)
-├── domain/       # Modelos, AnalyticsEngine, PatternEngine, MetabolicRepository
-├── ui/           # Theme (Leni Graphite & Amber), Navigation, Components, Screens (Home, Metrics, Tools, AiChat, Settings)
-├── widget/       # Glance Home Screen Widget
-└── worker/       # GlucoseSyncWorker (WorkManager + 30d pruning) & AlertNotifier
+├── .github/workflows/build.yml      # CI/CD automatizado (testDebugUnitTest, APKs Debug/Release, Releases)
+├── docs/
+│   ├── PRODUCT_VISION.md            # Visão de produto e decisões arquiteturais
+│   ├── knowledge_base.txt           # Tabela TACO nutricional (sincronizada no build para FTS4)
+│   └── screenshots/                 # Capturas reais do app em sandbox Android
+└── android/                         # Aplicativo nativo Kotlin + Jetpack Compose (app.leni.health)
+    └── app/src/
+        ├── main/java/com/libre/metabolic/
+        │   ├── car/                 # Android Auto (MetabolicCarAppService & CarVoiceReplyReceiver)
+        │   ├── data/                # Room v5 DB, Entities, DAOs, Preferences, Backup, LibreView CSV/PDF
+        │   ├── engine/              # AnalyticsEngine & PatternEngine
+        │   ├── network/             # LibreLinkUp, Nightscout, OpenFoodFacts, OpenFDA, Gemini Direct
+        │   ├── notifications/       # AlertNotifier (Hipo & Hiper Severa + CarExtender)
+        │   ├── sync/                # HealthConnectManager & WorkManager GlucoseSyncWorker
+        │   ├── ui/                  # Telas Compose (Home, Métricas, Guia, Assistente IA, Configs, Scanner)
+        │   └── widget/              # Widget Jetpack Glance
+        └── test/java/com/libre/metabolic/
+            ├── AnalyticsAndToolsTest.kt
+            ├── GlucoseTrendTest.kt
+            └── LibreViewCsvParserTest.kt
 ```
+
+*(O protótipo legado em Node.js/Express permanece na raiz apenas como referência histórica.)*
 
 ---
 
-## 📄 Licença
+## ⚠️ Aviso Médico
 
-Distribuído sob a licença **ISC**. Uso exclusivamente educacional e de apoio ao monitoramento metabólico — siga sempre a orientação da sua equipe médica.
+O Leni é uma ferramenta **exclusivamente educacional e informativa** para organização de dados glicêmicos, identificação de padrões e apoio nutricional. Não substitui avaliação médica profissional, dispositivos médicos certificados ou prescrição clínica de insulina. Confirme sempre decisões terapêuticas com glicemia capilar e orientação de sua equipe de saúde.

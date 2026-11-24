@@ -1,5 +1,6 @@
 package com.libre.metabolic
 
+import com.libre.metabolic.data.health.PhysiologicalContext
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodQueryCorrector
@@ -215,5 +216,50 @@ class AnalyticsAndToolsTest {
         assertEquals(3, metrics.totalReadings)
         assertEquals(66.7, metrics.tir, 0.2)
         assertEquals(33.3, metrics.hypo, 0.2)
+    }
+
+    @Test
+    fun `tools bolus calculator deducts active insulin and clamps negative correction to zero`() {
+        val (meal, corr, total) = ToolsViewModel.calculateBolusEstimate(
+            carbs = 30.0,
+            icr = 10.0,
+            glucose = 160.0,
+            target = 110.0,
+            fsi = 50.0,
+            activeInsulin = 2.5
+        )
+        assertEquals(3.0, meal, 0.01)
+        assertEquals(0.0, corr, 0.01)
+        assertEquals(3.0, total, 0.01)
+    }
+
+    @Test
+    fun `lag time flags rapid glucose rate of change above 2 mg per dL per min`() {
+        val now = Instant.now()
+        val rapidRise = listOf(
+            GlucoseReading(1L, now.minus(10, ChronoUnit.MINUTES), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now, 136.0, GlucoseTrend.RISING_FAST)
+        )
+        val status = AnalyticsEngine.checkLagTime(rapidRise)
+        assertTrue(status.warning)
+        assertEquals(2.6, status.rateOfChange, 0.05)
+    }
+
+    @Test
+    fun `pattern engine correlates short sleep and exercise with physiological context`() {
+        val now = Instant.now()
+        val readings = listOf(
+            GlucoseReading(1L, now.minus(55, ChronoUnit.HOURS), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now.minus(6, ChronoUnit.HOURS), 178.0, GlucoseTrend.RISING),
+            GlucoseReading(3L, now, 82.0, GlucoseTrend.FALLING)
+        )
+        val physio = PhysiologicalContext(
+            sleepHoursLastNight = 4.8,
+            avgHrvMs = 19.0,
+            recentExerciseMinutes = 45L
+        )
+        val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList(), physio)
+        assertTrue(insights.size >= 2)
+        assertTrue(insights.any { it.id == 888001L || it.id == 888002L || it.id == 888003L })
     }
 }
