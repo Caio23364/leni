@@ -48,7 +48,7 @@ class AnalyticsAndToolsTest {
             GlucoseReading(2L, now, 155.0, GlucoseTrend.RISING_FAST)
         )
         val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList())
-        assertTrue(insights.any { it.text.contains("subiu rápido") })
+        assertTrue(insights.any { it.text.contains("subiu rápido") || it.text.contains("rose rapidly") })
     }
 
     @Test
@@ -59,7 +59,11 @@ class AnalyticsAndToolsTest {
             GlucoseReading(2L, now, 160.0, GlucoseTrend.RISING_FAST)
         )
         val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList())
-        assertTrue(insights.size == 1 && insights.first().text.contains("Aprendendo seu metabolismo"))
+        assertTrue(
+            insights.size == 1 &&
+                (insights.first().text.contains("Aprendendo seu metabolismo") ||
+                    insights.first().text.contains("Learning your metabolism"))
+        )
     }
 
     @Test

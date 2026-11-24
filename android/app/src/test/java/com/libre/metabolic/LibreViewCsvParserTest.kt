@@ -16,7 +16,7 @@ class LibreViewCsvParserTest {
             Dispositivo,Número de série,Carimbo de data/hora do dispositivo,Tipo de registro,Histórico de glicose mg/dL,Analisar glicose mg/dL,Insulina de ação rápida não numérica,Insulina de ação rápida (unidades),Alimento não numérico,Carboidratos (gramas),Carboidratos (porções),Insulina de ação prolongada não numérica,Insulina de ação prolongada (unidades),Observações,Tira de glicose mg/dL,Cetonas mmol/L,Insulina de refeição (unidades),Insulina de correção (unidades),Insulina da alteração do usuário (unidades),Histórico de cetona mmol/L,Escanear a cetona mmol/L
             FreeStyle LibreLink,abc,04-10-2026 01:15,0,110,,,,,,,,,,,,,,,,
             FreeStyle LibreLink,abc,04-10-2026 03:01,1,,198,,,,,,,,,,,,,,,
-            FreeStyle LibreLink,abc,04-10-2026 03:05,2,,,,,,,,,,,,,,185,,,,,,
+            FreeStyle LibreLink,abc,04-10-2026 03:05,2,,,,,,,,,,,185,,,,,,
             FreeStyle LibreLink,abc,05-10-2026 15:33,4,,,,5,0,,,,,49,0,,,,,,,,
             FreeStyle LibreLink,abc,10-10-2026 22:28,5,,,,,,57,,,,,,,,,,,
             FreeStyle LibreLink,abc,17-10-2026 06:17,6,,,,,,,,,,"4 regular, e normal",,,,,,,
