@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -40,6 +41,10 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun MetricsScreen(viewModel: MetricsViewModel) {
+    LaunchedEffect(Unit) {
+        viewModel.loadMetrics()
+    }
+
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val metrics = state.dashboard.metrics
     val adv = state.dashboard.advancedMetrics
@@ -162,10 +167,12 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                 )
             }
         } else {
+            val targetMin = state.dashboard.profile.targetMin
+            val targetMax = state.dashboard.profile.targetMax
             items(state.recentReadings, key = { "${it.id}_${it.timestamp.toEpochMilli()}" }) { reading ->
                 val pillColor = when {
-                    reading.value < 70.0 -> GlucoseHypo
-                    reading.value > 180.0 -> GlucoseHyper
+                    reading.value < targetMin -> GlucoseHypo
+                    reading.value > targetMax -> GlucoseHyper
                     else -> GlucoseInRange
                 }
                 Surface(

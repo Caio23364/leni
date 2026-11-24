@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.libre.metabolic.domain.model.GlucoseReading
@@ -42,7 +43,6 @@ import com.libre.metabolic.ui.theme.GlucoseInRange
 import com.libre.metabolic.ui.theme.GlucosePrediction
 import com.libre.metabolic.ui.theme.InsulinAccent
 import com.libre.metabolic.ui.theme.MealAccent
-import java.time.Instant
 
 /**
  * Downsamples dense CGM series (e.g. 288+ points/day) to a bounded number of points
@@ -85,6 +85,7 @@ fun GlucoseChart(
     modifier: Modifier = Modifier
 ) {
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     if (readings.isEmpty()) {
         Column(
@@ -119,6 +120,27 @@ fun GlucoseChart(
         sampledReadings.last().timestamp.toEpochMilli(),
         predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: sampledReadings.last().timestamp.toEpochMilli()
     ).coerceAtLeast(startMs + 60_000L)
+
+    val filteredMeals = remember(meals, startMs, endMs) {
+        meals.filter {
+            val ms = it.timestamp.toEpochMilli()
+            ms in startMs..endMs
+        }
+    }
+    val filteredInsulins = remember(insulins, startMs, endMs) {
+        insulins.filter {
+            val ms = it.timestamp.toEpochMilli()
+            ms in startMs..endMs
+        }
+    }
+
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+    val predStroke = remember(dashEffect) { Stroke(width = 4f, pathEffect = dashEffect) }
+    val curveStroke = remember { Stroke(width = 5f, cap = StrokeCap.Round) }
+    val cloudPath = remember { Path() }
+    val predLine = remember { Path() }
+    val curvePath = remember { Path() }
+    val selectionLineColor = mutedColor.copy(alpha = 0.35f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         selectedReading?.let { sel ->
@@ -168,7 +190,6 @@ fun GlucoseChart(
                 size = Size(width, yTargetMin - yTargetMax)
             )
 
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
             drawLine(
                 color = GlucoseHyper.copy(alpha = 0.5f),
                 start = Offset(0f, yTargetMax),
@@ -186,26 +207,33 @@ fun GlucoseChart(
 
             if (predictions.isNotEmpty()) {
                 val lastReading = sampledReadings.last()
-                val cloudPath = Path().apply {
-                    moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
-                    predictions.forEach { p -> lineTo(xFor(p.timestamp), yFor(p.max)) }
-                    predictions.reversed().forEach { p -> lineTo(xFor(p.timestamp), yFor(p.min)) }
-                    close()
+                cloudPath.reset()
+                cloudPath.moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
+                for (i in predictions.indices) {
+                    val p = predictions[i]
+                    cloudPath.lineTo(xFor(p.timestamp), yFor(p.max))
                 }
+                for (i in predictions.lastIndex downTo 0) {
+                    val p = predictions[i]
+                    cloudPath.lineTo(xFor(p.timestamp), yFor(p.min))
+                }
+                cloudPath.close()
                 drawPath(path = cloudPath, color = GlucosePrediction.copy(alpha = 0.18f))
 
-                val predLine = Path().apply {
-                    moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
-                    predictions.forEach { p -> lineTo(xFor(p.timestamp), yFor(p.predicted)) }
+                predLine.reset()
+                predLine.moveTo(xFor(lastReading.timestamp), yFor(lastReading.value))
+                for (i in predictions.indices) {
+                    val p = predictions[i]
+                    predLine.lineTo(xFor(p.timestamp), yFor(p.predicted))
                 }
                 drawPath(
                     path = predLine,
                     color = GlucosePrediction,
-                    style = Stroke(width = 4f, pathEffect = dashEffect)
+                    style = predStroke
                 )
             }
 
-            val curvePath = Path()
+            curvePath.reset()
             sampledReadings.forEachIndexed { index, r ->
                 val x = xFor(r.timestamp)
                 val y = yFor(r.value)
@@ -222,14 +250,14 @@ fun GlucoseChart(
             drawPath(
                 path = curvePath,
                 color = GlucoseInRange,
-                style = Stroke(width = 5f, cap = StrokeCap.Round)
+                style = curveStroke
             )
 
-            meals.forEach { meal ->
+            filteredMeals.forEach { meal ->
                 drawCircle(color = MealAccent, radius = 9f, center = Offset(xFor(meal.timestamp), height - 14f))
             }
 
-            insulins.forEach { ins ->
+            filteredInsulins.forEach { ins ->
                 drawCircle(color = InsulinAccent, radius = 9f, center = Offset(xFor(ins.timestamp), 14f))
             }
 
@@ -241,6 +269,21 @@ fun GlucoseChart(
             }
             drawCircle(color = Color.White, radius = 12f, center = Offset(xFor(latest.timestamp), yFor(latest.value)))
             drawCircle(color = dotColor, radius = 8f, center = Offset(xFor(latest.timestamp), yFor(latest.value)))
+
+            selectedReading?.let { sel ->
+                val selX = xFor(sel.timestamp)
+                val selY = yFor(sel.value)
+                drawLine(
+                    color = selectionLineColor,
+                    start = Offset(selX, 0f),
+                    end = Offset(selX, height),
+                    strokeWidth = 1.5f,
+                    pathEffect = dashEffect
+                )
+                drawCircle(color = primaryColor.copy(alpha = 0.35f), radius = 14f, center = Offset(selX, selY))
+                drawCircle(color = primaryColor, radius = 7f, center = Offset(selX, selY))
+                drawCircle(color = Color.White, radius = 3.5f, center = Offset(selX, selY))
+            }
         }
 
         Row(

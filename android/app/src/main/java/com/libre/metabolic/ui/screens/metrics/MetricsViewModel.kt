@@ -48,12 +48,14 @@ class MetricsViewModel @Inject constructor(
     }
 
     fun exportAgpPdf() {
-        agpPdfExporter.exportAndShare(_uiState.value.dashboard)
-            .onSuccess {
-                _uiState.update { it.copy(exportMessage = "Relatório AGP (PDF) gerado!") }
-            }
-            .onFailure { err ->
-                _uiState.update { it.copy(exportMessage = "Erro ao gerar PDF: ${err.message}") }
-            }
+        viewModelScope.launch {
+            agpPdfExporter.exportAndShare(_uiState.value.dashboard)
+                .onSuccess {
+                    _uiState.update { it.copy(exportMessage = "Relatório AGP (PDF) gerado!") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(exportMessage = "Erro ao gerar PDF: ${err.message}") }
+                }
+        }
     }
 }

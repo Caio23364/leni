@@ -51,7 +51,7 @@ class GlucoseGlanceWidget : GlanceAppWidget() {
                 Column(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .background(Color(0xFF0F172A))
+                        .background(Color(0xFF21232A))
                         .padding(12.dp)
                         .clickable(actionStartActivity<MainActivity>()),
                     verticalAlignment = Alignment.CenterVertically,

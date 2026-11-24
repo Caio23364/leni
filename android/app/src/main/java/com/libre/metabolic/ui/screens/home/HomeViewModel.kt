@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
+import com.libre.metabolic.domain.model.GlucoseReading
 
 data class HomeUiState(
     val isLoading: Boolean = false,
@@ -84,7 +85,6 @@ class HomeViewModel @Inject constructor(
     fun performSync() {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true, errorMessage = null) }
-            repository.syncHealthConnectToBackend()
             repository.syncLibre()
                 .onFailure { err ->
                     _uiState.update { it.copy(errorMessage = err.message) }
@@ -98,9 +98,11 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(selectedRange = range) }
     }
 
-    fun filteredHistory() = _uiState.value.chartData.history.filter { reading ->
+    fun filteredHistory(): List<GlucoseReading> {
         val cutoff = Instant.now().minus(_uiState.value.selectedRange.hours, ChronoUnit.HOURS)
-        reading.timestamp.isAfter(cutoff)
+        return _uiState.value.chartData.history.filter { reading ->
+            reading.timestamp.isAfter(cutoff)
+        }
     }
 
     fun answerInsight(insightId: Long, option: String) {
