@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -107,6 +109,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewModel) {
     val libreEnabled by viewModel.libreEnabled.collectAsStateWithLifecycle()
@@ -156,7 +159,11 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.settings_libre_title), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = stringResource(R.string.settings_libre_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(checked = libreEnabled, onCheckedChange = viewModel::setLibreEnabled)
                     }
                     OutlinedTextField(
@@ -201,7 +208,11 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.settings_ns_title), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = stringResource(R.string.settings_ns_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(checked = nsEnabled, onCheckedChange = viewModel::setNightscoutEnabled)
                     }
                     OutlinedTextField(
@@ -238,7 +249,11 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.settings_hc_title), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = stringResource(R.string.settings_hc_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(checked = hcEnabled, onCheckedChange = viewModel::setHealthConnectEnabled)
                     }
                     Text(
@@ -246,7 +261,10 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         if (state.isHealthConnectAvailable && !state.hasHealthConnectPermissions) {
                             Button(onClick = {
                                 runCatching { permissionLauncher.launch(hcPermissions) }
@@ -267,7 +285,7 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                                 context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
                             }
                         }) {
-                            Text("Gerenciar")
+                            Text(stringResource(R.string.settings_hc_manage))
                         }
                     }
                 }
@@ -355,7 +373,11 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(stringResource(R.string.settings_alerts_enable), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = stringResource(R.string.settings_alerts_enable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(checked = alertsEnabled, onCheckedChange = { alertsEnabled = it })
                     }
                 }
@@ -702,13 +724,13 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.settings_backup_title), style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
-                            Text("Exportar JSON")
+                            Text(stringResource(R.string.settings_backup_export))
                         }
                         OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
-                            Text("Importar JSON")
+                            Text(stringResource(R.string.settings_backup_import))
                         }
                     }
                 }

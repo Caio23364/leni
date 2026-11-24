@@ -263,7 +263,7 @@ fun TimelineEventCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${event.type} às $formattedTime",
+                    text = stringResource(R.string.event_at_time, event.type, formattedTime),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -343,20 +343,20 @@ fun MealDialog(
     var desc by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Registrar Refeição") },
+        title = { Text(stringResource(R.string.dialog_meal_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = carbs,
                     onValueChange = { carbs = it },
-                    label = { Text("Carboidratos (g)") },
+                    label = { Text(stringResource(R.string.dialog_meal_carbs)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = desc,
                     onValueChange = { desc = it },
-                    label = { Text("Descrição (ex: Arroz e frango)") }
+                    label = { Text(stringResource(R.string.dialog_meal_desc)) }
                 )
             }
         },
@@ -378,13 +378,13 @@ fun InsulinDialog(
     var type by remember { mutableStateOf("Rápida") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Registrar Insulina") },
+        title = { Text(stringResource(R.string.dialog_insulin_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = units,
                     onValueChange = { units = it },
-                    label = { Text("Unidades (U)") },
+                    label = { Text(stringResource(R.string.dialog_insulin_units)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )

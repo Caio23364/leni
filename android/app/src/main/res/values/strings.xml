@@ -23,11 +23,91 @@
     <string name="action_insulin">Insulina</string>
     <string name="action_save">Salvar</string>
     <string name="action_cancel">Cancelar</string>
+    <string name="action_delete">Remover</string>
+    <string name="action_retry">Tentar novamente</string>
+    <string name="action_close">Fechar</string>
 
     <string name="cd_delete_event">Remover evento</string>
     <string name="disclaimer_title">Caráter Educacional e Responsabilidade Médica</string>
     <string name="disclaimer_body">Os cálculos, estimativas de dose e informações exibidas neste aplicativo têm finalidade exclusivamente educacional. Eles não substituem a orientação da sua equipe de saúde. As doses de insulina devem seguir sempre a prescrição médica.</string>
     <string name="disclaimer_confirm">Entendi e Concordo</string>
+
+    <!-- Home & Chart & Dialogs -->
+    <string name="home_chart_title">Curva Glicêmica</string>
+    <string name="home_timeline_title">Últimos Eventos</string>
+    <string name="home_timeline_empty_title">Nenhum evento registrado</string>
+    <string name="home_timeline_empty_subtitle">Adicione refeições, insulina ou sincronize seu sensor acima.</string>
+    <string name="home_delete_title">Remover evento?</string>
+    <string name="home_delete_body">Esta ação removerá permanentemente o registro da sua linha do tempo.</string>
+    <string name="home_calibrate_title">Calibração Manual (mg/dL)</string>
+    <string name="home_calibrate_label">Glicemia capilar</string>
+    <string name="chart_empty">Sem leituras disponíveis neste período.</string>
+    <string name="chart_selected_point">Ponto selecionado: %1$d mg/dL %2$s às %3$s</string>
+    <string name="chart_target_range">Alvo: %1$d–%2$d mg/dL</string>
+    <string name="chart_legend_meal">● Refeição</string>
+    <string name="chart_legend_insulin">● Insulina</string>
+    <string name="event_at_time">%1$s às %2$s</string>
+    <string name="dialog_meal_title">Registrar Refeição</string>
+    <string name="dialog_meal_carbs">Carboidratos (g)</string>
+    <string name="dialog_meal_desc">Descrição (ex: Arroz e frango)</string>
+    <string name="dialog_insulin_title">Registrar Insulina</string>
+    <string name="dialog_insulin_units">Unidades (U)</string>
+    <string name="loading_default">Carregando dados metabólicos...</string>
+    <string name="error_default_title">Algo não saiu como esperado</string>
+
+    <!-- Metrics Screen -->
+    <string name="metrics_title">Métricas Clínicas (14d)</string>
+    <string name="metrics_export_pdf">AGP PDF</string>
+    <string name="metrics_tir_title">TIR (Alvo)</string>
+    <string name="metrics_tir_goal">Meta &gt; 70%</string>
+    <string name="metrics_cv_title">Variabilidade (CV)</string>
+    <string name="metrics_cv_unstable">Instável</string>
+    <string name="metrics_cv_stable">Estável</string>
+    <string name="metrics_gmi_title">GMI (HbA1c est.)</string>
+    <string name="metrics_gmi_mean">Média %1$d mg/dL</string>
+    <string name="metrics_highs_lows_title">Altos / Baixos (24h)</string>
+    <string name="metrics_tir_streak">Raia TIR: %1$s</string>
+    <string name="metrics_streak_title">&gt;70% De Raia</string>
+    <string name="metrics_streak_sub">Dias seguidos</string>
+    <string name="metrics_today_title">Hoje (Carb / Bolo)</string>
+    <string name="metrics_today_sub">Totais do dia</string>
+    <string name="metrics_what_happened">O que aconteceu?</string>
+    <string name="metrics_narrative_empty">Aguardando leituras de glicose para gerar sua análise metabólica.</string>
+    <string name="metrics_narrative_high_cv">Sua variabilidade glicêmica está alta (&gt;36%). Isso indica oscilações bruscas. Atenção ao registro de refeições e insulina.</string>
+    <string name="metrics_narrative_good">Ótimo trabalho! Você tem mantido sua glicose a maior parte do tempo na faixa saudável, demonstrando estabilidade.</string>
+    <string name="metrics_narrative_low_tir">Seu tempo no alvo está abaixo de 70%. Pequenos ajustes na alimentação ou na insulina, com acompanhamento médico, podem ajudar.</string>
+    <string name="metrics_recent_history">Histórico Recente</string>
+    <string name="metrics_empty_title">Sem leituras recentes</string>
+    <string name="metrics_empty_sub">Sincronize o LibreLinkUp ou Health Connect para acompanhar seu histórico.</string>
+
+    <!-- Tools / Guide Screen -->
+    <string name="tools_tab_calc">Calculadora</string>
+    <string name="tools_tab_insulins">Insulinas</string>
+    <string name="tools_tab_sensors">Sensores</string>
+    <string name="tools_tab_labels">Bulas</string>
+    <string name="tools_calc_title">Calculadora de Insulina para Refeições</string>
+    <string name="tools_scan_barcode">Escanear Código de Barras (Open Food Facts)</string>
+    <string name="tools_register_meal">Registrar Refeição no Diário</string>
+    <string name="tools_carbs_label">Carboidratos da refeição (g)</string>
+    <string name="tools_icr_label">Razão Insulina/Carb (g por 1U)</string>
+    <string name="tools_glucose_label">Glicemia Atual (mg/dL) - Opcional</string>
+    <string name="tools_target_label">Alvo (mg/dL)</string>
+    <string name="tools_fsi_label">Fator Sensib.</string>
+    <string name="tools_calc_button">Calcular Dose</string>
+    <string name="tools_dose_title">Dose Estimada (Educacional)</string>
+    <string name="tools_dose_breakdown">Refeição: %1$sU • Correção: %2$sU (IOB descontado: %3$sU)</string>
+    <string name="tools_high_dose_warn">⚠️ Dose estimada elevada (≥15U). Confira os valores e siga sua prescrição médica.</string>
+    <string name="tools_dose_disclaimer">⚠️ Estimativa exclusivamente educacional. Siga sempre a prescrição médica.</string>
+    <string name="tools_meds_title">Consulta de Medicamentos (OpenFDA)</string>
+    <string name="tools_meds_hint">Ex: metformina, prednisona, ozempic</string>
+    <string name="tools_insulins_title">Guia de Insulinas</string>
+    <string name="tools_sensors_title">Sensores de Glicose (CGM)</string>
+
+    <!-- AI Chat -->
+    <string name="ai_placeholder">Pergunte sobre alimentos, TACO ou glicemia...</string>
+    <string name="ai_analyzing">Analisando contexto metabólico...</string>
+    <string name="ai_cd_photo">Enviar foto do prato</string>
+    <string name="ai_cd_send">Enviar</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Configurações</string>
@@ -53,6 +133,7 @@
     <string name="settings_hc_enable">Sincronizar Glicose, Sono, Treino e HRV</string>
     <string name="settings_hc_grant">Conceder Permissões</string>
     <string name="settings_hc_import_now">Importar Agora</string>
+    <string name="settings_hc_manage">Gerenciar</string>
 
     <string name="settings_targets_title">Metas Glicêmicas &amp; Alertas (mg/dL)</string>
     <string name="settings_target_min">Alvo Mínimo (Hipo)</string>
@@ -61,8 +142,8 @@
     <string name="settings_alerts_enable">Ativar notificações de alerta glicêmico</string>
 
     <string name="settings_calc_defaults_title">Padrões da Calculadora de Insulina</string>
-    <string name="settings_calc_icr">Razão Insulina/Carb (g por 1U)</string>
-    <string name="settings_calc_fsi">Fator de Sensibilidade (mg/dL por 1U)</string>
+    <string name="settings_calc_icr">ICR (g/1U)</string>
+    <string name="settings_calc_fsi">FSI (mg/dL/1U)</string>
     <string name="settings_calc_target">Glicemia Alvo na Calculadora (mg/dL)</string>
 
     <string name="settings_profile_title">Perfil Metabólico &amp; Modo Atenção</string>
@@ -90,6 +171,9 @@
     <string name="settings_battery_ok">Otimização de bateria desativada. Alertas protegidos.</string>
     <string name="settings_battery_warn">Recomendamos desativar restrições de bateria para não atrasar alertas.</string>
     <string name="settings_battery_btn">Configurar Bateria do App</string>
+    <string name="settings_backup_title">Migração &amp; Backup de Configurações</string>
+    <string name="settings_backup_export">Exportar JSON</string>
+    <string name="settings_backup_import">Importar JSON</string>
 
     <!-- Android Auto Car Screen & Alerts -->
     <string name="car_no_reading">-- mg/dL • Sem leitura recente</string>

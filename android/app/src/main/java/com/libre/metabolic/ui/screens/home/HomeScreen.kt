@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,10 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(viewModel: HomeViewModel) {
+    LaunchedEffect(Unit) {
+        viewModel.refreshAll()
+    }
+
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isSickDay by viewModel.isSickDayActive.collectAsStateWithLifecycle()
 
@@ -133,7 +138,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Curva Glicêmica", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.home_chart_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -162,7 +167,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
         item(key = "timeline_header") {
             Text(
-                text = "Últimos Eventos",
+                text = stringResource(R.string.home_timeline_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -171,8 +176,8 @@ fun HomeScreen(viewModel: HomeViewModel) {
         if (state.timeline.isEmpty()) {
             item(key = "timeline_empty") {
                 EmptyStateView(
-                    title = "Nenhum evento registrado",
-                    subtitle = "Adicione refeições, insulina ou sincronize seu sensor acima."
+                    title = stringResource(R.string.home_timeline_empty_title),
+                    subtitle = stringResource(R.string.home_timeline_empty_subtitle)
                 )
             }
         } else {
@@ -190,24 +195,24 @@ fun HomeScreen(viewModel: HomeViewModel) {
     pendingDeleteEvent?.let { (category, id) ->
         AlertDialog(
             onDismissRequest = { pendingDeleteEvent = null },
-            title = { Text("Remover evento?") },
-            text = { Text("Esta ação removerá permanentemente o registro da sua linha do tempo.") },
+            title = { Text(stringResource(R.string.home_delete_title)) },
+            text = { Text(stringResource(R.string.home_delete_body)) },
             confirmButton = {
                 Button(onClick = {
                     viewModel.deleteEvent(category, id)
                     pendingDeleteEvent = null
-                }) { Text("Remover") }
+                }) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteEvent = null }) { Text("Cancelar") }
+                TextButton(onClick = { pendingDeleteEvent = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
 
     if (showCalibrateDialog) {
         SingleValueDialog(
-            title = "Calibração Manual (mg/dL)",
-            label = "Glicemia capilar",
+            title = stringResource(R.string.home_calibrate_title),
+            label = stringResource(R.string.home_calibrate_label),
             onDismiss = { showCalibrateDialog = false },
             onConfirm = { valStr ->
                 valStr.toDoubleOrNull()?.let { viewModel.calibrate(it) }

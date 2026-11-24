@@ -26,10 +26,12 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.libre.metabolic.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -96,7 +98,7 @@ fun GlucoseChart(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Sem leituras disponíveis neste período.",
+                text = stringResource(R.string.chart_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = mutedColor
             )
@@ -145,7 +147,12 @@ fun GlucoseChart(
     Column(modifier = modifier.fillMaxWidth()) {
         selectedReading?.let { sel ->
             Text(
-                text = "Ponto selecionado: ${sel.value.toInt()} mg/dL ${sel.trend.arrow} às ${timeFormatter.format(sel.timestamp)}",
+                text = stringResource(
+                    R.string.chart_selected_point,
+                    sel.value.toInt(),
+                    sel.trend.arrow,
+                    timeFormatter.format(sel.timestamp)
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -290,11 +297,15 @@ fun GlucoseChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Alvo: ${targetMin.toInt()}–${targetMax.toInt()} mg/dL", style = MaterialTheme.typography.labelMedium, color = mutedColor)
+            Text(
+                stringResource(R.string.chart_target_range, targetMin.toInt(), targetMax.toInt()),
+                style = MaterialTheme.typography.labelMedium,
+                color = mutedColor
+            )
             Row {
-                Text("● Refeição", style = MaterialTheme.typography.labelMedium, color = MealAccent)
+                Text(stringResource(R.string.chart_legend_meal), style = MaterialTheme.typography.labelMedium, color = MealAccent)
                 Spacer(Modifier.width(8.dp))
-                Text("● Insulina", style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
+                Text(stringResource(R.string.chart_legend_insulin), style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
             }
         }
     }

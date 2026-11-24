@@ -39,8 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.libre.metabolic.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -120,7 +122,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("Analisando contexto metabólico...", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.ai_analyzing), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -143,13 +145,13 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { imagePicker.launch("image/*") }) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Enviar foto do prato")
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.ai_cd_photo))
                 }
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Pergunte sobre alimentos, TACO ou glicemia...") },
+                    placeholder = { Text(stringResource(R.string.ai_placeholder)) },
                     maxLines = 3
                 )
                 IconButton(
@@ -159,7 +161,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                     },
                     enabled = !state.isSending && inputText.isNotBlank()
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar")
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_cd_send))
                 }
             }
         }

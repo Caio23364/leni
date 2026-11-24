@@ -27,9 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.libre.metabolic.R
 import com.libre.metabolic.ui.components.EmptyStateView
 import com.libre.metabolic.ui.components.LoadingStateView
 import com.libre.metabolic.ui.components.MetricSummaryCard
@@ -54,10 +56,10 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
     }
 
     val narrative = when {
-        metrics.totalReadings == 0 -> "Aguardando leituras de glicose para gerar sua análise metabólica."
-        metrics.cv >= 36.0 -> "Sua variabilidade glicêmica está alta (>36%). Isso indica oscilações bruscas. Atenção ao registro de refeições e insulina."
-        metrics.tir >= 70.0 -> "Ótimo trabalho! Você tem mantido sua glicose a maior parte do tempo na faixa saudável, demonstrando estabilidade."
-        else -> "Seu tempo no alvo está abaixo de 70%. Pequenos ajustes na alimentação ou na insulina, com acompanhamento médico, podem ajudar."
+        metrics.totalReadings == 0 -> stringResource(R.string.metrics_narrative_empty)
+        metrics.cv >= 36.0 -> stringResource(R.string.metrics_narrative_high_cv)
+        metrics.tir >= 70.0 -> stringResource(R.string.metrics_narrative_good)
+        else -> stringResource(R.string.metrics_narrative_low_tir)
     }
 
     LazyColumn(
@@ -71,10 +73,14 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Métricas Clínicas (14d)", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = stringResource(R.string.metrics_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 Button(onClick = viewModel::exportAgpPdf) {
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                    Text(" AGP PDF")
+                    Text(" ${stringResource(R.string.metrics_export_pdf)}")
                 }
             }
             state.exportMessage?.let { msg ->
@@ -89,16 +95,16 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricSummaryCard(
-                    title = "TIR (Alvo)",
+                    title = stringResource(R.string.metrics_tir_title),
                     value = "${metrics.tir}%",
-                    subtitle = "Meta > 70%",
+                    subtitle = stringResource(R.string.metrics_tir_goal),
                     accentColor = if (metrics.tir >= 70) GlucoseInRange else GlucoseHyper,
                     modifier = Modifier.weight(1f)
                 )
                 MetricSummaryCard(
-                    title = "Variabilidade (CV)",
+                    title = stringResource(R.string.metrics_cv_title),
                     value = "${metrics.cv}%",
-                    subtitle = if (metrics.cv >= 36) "Instável" else "Estável",
+                    subtitle = if (metrics.cv >= 36) stringResource(R.string.metrics_cv_unstable) else stringResource(R.string.metrics_cv_stable),
                     accentColor = if (metrics.cv >= 36) GlucoseHyper else GlucoseInRange,
                     modifier = Modifier.weight(1f)
                 )
@@ -108,16 +114,16 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricSummaryCard(
-                    title = "GMI (HbA1c est.)",
+                    title = stringResource(R.string.metrics_gmi_title),
                     value = "${metrics.gmi}%",
-                    subtitle = "Média ${metrics.mean.toInt()} mg/dL",
+                    subtitle = stringResource(R.string.metrics_gmi_mean, metrics.mean.toInt()),
                     accentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 MetricSummaryCard(
-                    title = "Altos / Baixos (24h)",
+                    title = stringResource(R.string.metrics_highs_lows_title),
                     value = "${adv.highs24h} / ${adv.lows24h}",
-                    subtitle = "Raia TIR: ${adv.tirStreakFormatted}",
+                    subtitle = stringResource(R.string.metrics_tir_streak, adv.tirStreakFormatted),
                     accentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
@@ -127,16 +133,16 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricSummaryCard(
-                    title = ">70% De Raia",
+                    title = stringResource(R.string.metrics_streak_title),
                     value = "${adv.daysTir70Streak}d",
-                    subtitle = "Dias seguidos",
+                    subtitle = stringResource(R.string.metrics_streak_sub),
                     accentColor = GlucoseInRange,
                     modifier = Modifier.weight(1f)
                 )
                 MetricSummaryCard(
-                    title = "Hoje (Carb / Bolo)",
+                    title = stringResource(R.string.metrics_today_title),
                     value = "${adv.totalCarbs.toInt()}g / ${adv.totalInsulin}U",
-                    subtitle = "Totais do dia",
+                    subtitle = stringResource(R.string.metrics_today_sub),
                     accentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
@@ -150,20 +156,20 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("O que aconteceu?", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.metrics_what_happened), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(narrative, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
 
-        item { Text("Histórico Recente", style = MaterialTheme.typography.titleMedium) }
+        item { Text(stringResource(R.string.metrics_recent_history), style = MaterialTheme.typography.titleMedium) }
 
         if (state.recentReadings.isEmpty()) {
             item {
                 EmptyStateView(
-                    title = "Sem leituras recentes",
-                    subtitle = "Sincronize o LibreLinkUp ou Health Connect para acompanhar seu histórico."
+                    title = stringResource(R.string.metrics_empty_title),
+                    subtitle = stringResource(R.string.metrics_empty_sub)
                 )
             }
         } else {

@@ -38,10 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.libre.metabolic.R
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,7 +53,12 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
         viewModel.refreshDefaultsAndIob()
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tabs = listOf("Calculadora", "Insulinas", "Sensores", "Bulas")
+    val tabs = listOf(
+        stringResource(R.string.tools_tab_calc),
+        stringResource(R.string.tools_tab_insulins),
+        stringResource(R.string.tools_tab_sensors),
+        stringResource(R.string.tools_tab_labels)
+    )
 
     Column(modifier = Modifier.fillMaxSize()) {
         SecondaryScrollableTabRow(selectedTabIndex = state.selectedTab, edgePadding = 16.dp) {
@@ -84,7 +91,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Calculadora de Insulina para Refeições", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.tools_calc_title), style = MaterialTheme.typography.titleLarge)
         }
 
         item {
@@ -94,7 +101,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
             ) {
                 Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Escanear Código de Barras (Open Food Facts)")
+                Text(stringResource(R.string.tools_scan_barcode))
             }
         }
 
@@ -123,7 +130,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                         )
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = viewModel::registerScannedProductAsMeal) {
-                            Text("Registrar Refeição no Diário")
+                            Text(stringResource(R.string.tools_register_meal))
                         }
                         state.mealSavedMessage?.let { msg ->
                             Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -142,7 +149,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                     OutlinedTextField(
                         value = state.carbsInput,
                         onValueChange = viewModel::updateCarbs,
-                        label = { Text("Carboidratos da refeição (g)") },
+                        label = { Text(stringResource(R.string.tools_carbs_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -150,7 +157,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                     OutlinedTextField(
                         value = state.icrInput,
                         onValueChange = viewModel::updateIcr,
-                        label = { Text("Razão Insulina/Carb (g por 1U)") },
+                        label = { Text(stringResource(R.string.tools_icr_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -158,7 +165,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                     OutlinedTextField(
                         value = state.glucoseInput,
                         onValueChange = viewModel::updateGlucose,
-                        label = { Text("Glicemia Atual (mg/dL) - Opcional") },
+                        label = { Text(stringResource(R.string.tools_glucose_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -167,7 +174,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                         OutlinedTextField(
                             value = state.targetInput,
                             onValueChange = viewModel::updateTarget,
-                            label = { Text("Alvo (mg/dL)") },
+                            label = { Text(stringResource(R.string.tools_target_label)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
@@ -175,7 +182,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                         OutlinedTextField(
                             value = state.fsiInput,
                             onValueChange = viewModel::updateFsi,
-                            label = { Text("Fator Sensib.") },
+                            label = { Text(stringResource(R.string.tools_fsi_label)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
@@ -185,7 +192,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                         onClick = { focusManager.clearFocus() },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Calcular Dose")
+                        Text(stringResource(R.string.tools_calc_button))
                     }
                 }
             }
@@ -198,7 +205,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Dose Estimada (Educacional)", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.tools_dose_title), style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "${state.totalBolus} U",
@@ -208,20 +215,25 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Refeição: ${state.mealBolus}U • Correção: ${state.correctionBolus}U (IOB descontado: ${state.activeInsulinDeducted}U)",
+                        text = stringResource(
+                            R.string.tools_dose_breakdown,
+                            state.mealBolus.toString(),
+                            state.correctionBolus.toString(),
+                            state.activeInsulinDeducted.toString()
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     if (state.isHighDoseWarning) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "⚠️ Dose estimada elevada (≥15U). Confira os valores e siga sua prescrição médica.",
+                            text = stringResource(R.string.tools_high_dose_warn),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "⚠️ Estimativa exclusivamente educacional. Siga sempre a prescrição médica.",
+                        text = stringResource(R.string.tools_dose_disclaimer),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -249,19 +261,19 @@ private fun MedicationsInfoTab(state: ToolsUiState, viewModel: ToolsViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Consulta de Medicamentos (OpenFDA)", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.tools_meds_title), style = MaterialTheme.typography.titleLarge)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = state.medicationQuery,
                     onValueChange = viewModel::updateMedicationQuery,
-                    label = { Text("Ex: metformin, prednisone") },
+                    label = { Text(stringResource(R.string.tools_meds_hint)) },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
                 Button(onClick = viewModel::searchMedication) {
-                    Icon(Icons.Default.Search, contentDescription = "Buscar")
+                    Icon(Icons.Default.Search, contentDescription = null)
                 }
             }
         }
@@ -302,7 +314,7 @@ private fun InsulinsInfoTab() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Text("Guia de Insulinas", style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.tools_insulins_title), style = MaterialTheme.typography.titleLarge) }
         items(insulins.size) { idx ->
             val (title, timing, desc) = insulins[idx]
             Card(
@@ -333,7 +345,7 @@ private fun SensorsInfoTab() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Text("Sensores de Glicose (CGM)", style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.tools_sensors_title), style = MaterialTheme.typography.titleLarge) }
         items(sensors.size) { idx ->
             val (title, sub, desc) = sensors[idx]
             Card(

@@ -23,11 +23,91 @@
     <string name="action_insulin">Insulin</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_close">Close</string>
 
     <string name="cd_delete_event">Delete event</string>
     <string name="disclaimer_title">Educational Purpose &amp; Medical Responsibility</string>
     <string name="disclaimer_body">Calculations, dose estimates, and information displayed in this app are for educational purposes only and do not replace professional medical advice. Always follow your physician\'s prescription.</string>
     <string name="disclaimer_confirm">I Understand and Agree</string>
+
+    <!-- Home & Chart & Dialogs -->
+    <string name="home_chart_title">Glucose Curve</string>
+    <string name="home_timeline_title">Recent Events</string>
+    <string name="home_timeline_empty_title">No events recorded</string>
+    <string name="home_timeline_empty_subtitle">Add meals, insulin, or sync your sensor above.</string>
+    <string name="home_delete_title">Delete event?</string>
+    <string name="home_delete_body">This will permanently remove the entry from your timeline.</string>
+    <string name="home_calibrate_title">Manual Calibration (mg/dL)</string>
+    <string name="home_calibrate_label">Fingerstick glucose</string>
+    <string name="chart_empty">No readings available for this time range.</string>
+    <string name="chart_selected_point">Selected: %1$d mg/dL %2$s at %3$s</string>
+    <string name="chart_target_range">Target: %1$d–%2$d mg/dL</string>
+    <string name="chart_legend_meal">● Meal</string>
+    <string name="chart_legend_insulin">● Insulin</string>
+    <string name="event_at_time">%1$s at %2$s</string>
+    <string name="dialog_meal_title">Log Meal</string>
+    <string name="dialog_meal_carbs">Carbohydrates (g)</string>
+    <string name="dialog_meal_desc">Description (e.g. Rice and chicken)</string>
+    <string name="dialog_insulin_title">Log Insulin</string>
+    <string name="dialog_insulin_units">Units (U)</string>
+    <string name="loading_default">Loading metabolic data...</string>
+    <string name="error_default_title">Something went wrong</string>
+
+    <!-- Metrics Screen -->
+    <string name="metrics_title">Clinical Metrics (14d)</string>
+    <string name="metrics_export_pdf">AGP PDF</string>
+    <string name="metrics_tir_title">TIR (In Range)</string>
+    <string name="metrics_tir_goal">Target &gt; 70%</string>
+    <string name="metrics_cv_title">Variability (CV)</string>
+    <string name="metrics_cv_unstable">Unstable</string>
+    <string name="metrics_cv_stable">Stable</string>
+    <string name="metrics_gmi_title">GMI (est. HbA1c)</string>
+    <string name="metrics_gmi_mean">Mean %1$d mg/dL</string>
+    <string name="metrics_highs_lows_title">Highs / Lows (24h)</string>
+    <string name="metrics_tir_streak">TIR Streak: %1$s</string>
+    <string name="metrics_streak_title">&gt;70% Streak</string>
+    <string name="metrics_streak_sub">Consecutive days</string>
+    <string name="metrics_today_title">Today (Carb / Bolus)</string>
+    <string name="metrics_today_sub">Daily totals</string>
+    <string name="metrics_what_happened">What happened?</string>
+    <string name="metrics_narrative_empty">Waiting for glucose readings to generate your metabolic analysis.</string>
+    <string name="metrics_narrative_high_cv">Your glycemic variability is high (&gt;36%), indicating sharp swings. Keep meal and insulin logs up to date.</string>
+    <string name="metrics_narrative_good">Great job! You have kept your glucose within the healthy target range most of the time.</string>
+    <string name="metrics_narrative_low_tir">Your Time in Range is below 70%. Small adjustments to meals or insulin with medical guidance may help.</string>
+    <string name="metrics_recent_history">Recent History</string>
+    <string name="metrics_empty_title">No recent readings</string>
+    <string name="metrics_empty_sub">Sync LibreLinkUp or Health Connect to track your history.</string>
+
+    <!-- Tools / Guide Screen -->
+    <string name="tools_tab_calc">Calculator</string>
+    <string name="tools_tab_insulins">Insulins</string>
+    <string name="tools_tab_sensors">Sensors</string>
+    <string name="tools_tab_labels">Labels</string>
+    <string name="tools_calc_title">Meal Insulin Calculator</string>
+    <string name="tools_scan_barcode">Scan Barcode (Open Food Facts)</string>
+    <string name="tools_register_meal">Log Meal to Diary</string>
+    <string name="tools_carbs_label">Meal carbohydrates (g)</string>
+    <string name="tools_icr_label">Insulin-to-Carb Ratio (g per 1U)</string>
+    <string name="tools_glucose_label">Current Glucose (mg/dL) - Optional</string>
+    <string name="tools_target_label">Target (mg/dL)</string>
+    <string name="tools_fsi_label">Sensitivity Factor</string>
+    <string name="tools_calc_button">Calculate Dose</string>
+    <string name="tools_dose_title">Estimated Dose (Educational)</string>
+    <string name="tools_dose_breakdown">Meal: %1$sU • Correction: %2$sU (IOB deducted: %3$sU)</string>
+    <string name="tools_high_dose_warn">⚠️ High estimated dose (≥15U). Double-check values and follow your physician\'s prescription.</string>
+    <string name="tools_dose_disclaimer">⚠️ Educational estimate only. Always follow your physician\'s prescription.</string>
+    <string name="tools_meds_title">Medication Lookup (OpenFDA)</string>
+    <string name="tools_meds_hint">E.g.: metformin, prednisone, ozempic</string>
+    <string name="tools_insulins_title">Insulin Guide</string>
+    <string name="tools_sensors_title">Glucose Sensors (CGM)</string>
+
+    <!-- AI Chat -->
+    <string name="ai_placeholder">Ask about foods, nutrition, or glucose...</string>
+    <string name="ai_analyzing">Analyzing metabolic context...</string>
+    <string name="ai_cd_photo">Upload meal photo</string>
+    <string name="ai_cd_send">Send</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Settings</string>
@@ -53,6 +133,7 @@
     <string name="settings_hc_enable">Sync Glucose, Sleep, Exercise &amp; HRV</string>
     <string name="settings_hc_grant">Grant Permissions</string>
     <string name="settings_hc_import_now">Import Now</string>
+    <string name="settings_hc_manage">Manage</string>
 
     <string name="settings_targets_title">Glycemic Targets &amp; Alerts (mg/dL)</string>
     <string name="settings_target_min">Target Min (Hypo)</string>
@@ -61,8 +142,8 @@
     <string name="settings_alerts_enable">Enable glycemic alert notifications</string>
 
     <string name="settings_calc_defaults_title">Insulin Calculator Defaults</string>
-    <string name="settings_calc_icr">Insulin-to-Carb Ratio (g per 1U)</string>
-    <string name="settings_calc_fsi">Sensitivity Factor (mg/dL per 1U)</string>
+    <string name="settings_calc_icr">ICR (g/1U)</string>
+    <string name="settings_calc_fsi">ISF (mg/dL/1U)</string>
     <string name="settings_calc_target">Calculator Target Glucose (mg/dL)</string>
 
     <string name="settings_profile_title">Metabolic Profile &amp; Sick Day</string>
@@ -90,6 +171,9 @@
     <string name="settings_battery_ok">Battery optimization disabled. Alerts are protected.</string>
     <string name="settings_battery_warn">We recommend disabling battery restrictions so alerts are not delayed.</string>
     <string name="settings_battery_btn">Configure App Battery</string>
+    <string name="settings_backup_title">Config Migration &amp; Backup</string>
+    <string name="settings_backup_export">Export JSON</string>
+    <string name="settings_backup_import">Import JSON</string>
 
     <!-- Android Auto Car Screen & Alerts -->
     <string name="car_no_reading">-- mg/dL • No recent reading</string>

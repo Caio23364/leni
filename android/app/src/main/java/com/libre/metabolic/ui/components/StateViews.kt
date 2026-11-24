@@ -22,14 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.libre.metabolic.R
 import com.libre.metabolic.ui.theme.MetabolicTheme
 
 @Composable
 fun LoadingStateView(
-    message: String = "Carregando dados metabólicos...",
+    message: String = stringResource(R.string.loading_default),
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -102,10 +104,10 @@ fun ErrorStateView(
     modifier: Modifier = Modifier
 ) {
     EmptyStateView(
-        title = "Algo não saiu como esperado",
+        title = stringResource(R.string.error_default_title),
         subtitle = message,
         icon = Icons.Default.CloudOff,
-        actionLabel = if (onRetry != null) "Tentar novamente" else null,
+        actionLabel = if (onRetry != null) stringResource(R.string.action_retry) else null,
         onAction = onRetry,
         modifier = modifier
     )

@@ -94,9 +94,10 @@ class LibreDirectClient @Inject constructor(
     private val sessionLock = Any()
 
     private fun baseUrlForRegion(region: String): String {
-        return when (region.lowercase()) {
-            "us", "global", "" -> "https://api.libreview.io"
-            else -> "https://api-${region.lowercase()}.libreview.io"
+        return when (val r = region.trim().lowercase()) {
+            "", "us", "global", "br" -> "https://api.libreview.io"
+            "eu", "eu2", "de", "fr", "jp", "ap", "au", "ae", "ca", "la" -> "https://api-$r.libreview.io"
+            else -> "https://api.libreview.io"
         }
     }
 
