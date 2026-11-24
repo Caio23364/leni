@@ -1,6 +1,11 @@
 package com.libre.metabolic.ui.screens.metrics
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +56,7 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val metrics = state.dashboard.metrics
     val adv = state.dashboard.advancedMetrics
+    val profile = state.dashboard.profile
 
     val timeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
@@ -90,6 +97,70 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
 
         if (state.isLoading && metrics.totalReadings == 0) {
             item { LoadingStateView() }
+        }
+
+        if (metrics.totalReadings > 0) {
+            item {
+                val hypoFrac by animateFloatAsState(
+                    targetValue = (metrics.hypo.toFloat() / 100f).coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                    label = "tbr_bar"
+                )
+                val tirFrac by animateFloatAsState(
+                    targetValue = (metrics.tir.toFloat() / 100f).coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                    label = "tir_bar"
+                )
+                val hyperFrac by animateFloatAsState(
+                    targetValue = (metrics.hyper.toFloat() / 100f).coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                    label = "tar_bar"
+                )
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "TBR ${metrics.hypo}%  •  TIR ${metrics.tir}%  •  TAR ${metrics.hyper}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            if (hypoFrac > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(hypoFrac)
+                                        .height(16.dp)
+                                        .background(GlucoseHypo)
+                                )
+                            }
+                            if (tirFrac > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(tirFrac)
+                                        .height(16.dp)
+                                        .background(GlucoseInRange)
+                                )
+                            }
+                            if (hyperFrac > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(hyperFrac)
+                                        .height(16.dp)
+                                        .background(GlucoseHyper)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -145,6 +216,25 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                     subtitle = stringResource(R.string.metrics_today_sub),
                     accentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        profile.bmi?.let { bmiVal ->
+            item {
+                val bmiCategory = when {
+                    bmiVal < 18.5 -> stringResource(R.string.bmi_underweight)
+                    bmiVal < 25.0 -> stringResource(R.string.bmi_normal)
+                    bmiVal < 30.0 -> stringResource(R.string.bmi_overweight)
+                    else -> stringResource(R.string.bmi_obesity)
+                }
+                val bmiAccent = if (bmiVal in 18.5..24.9) GlucoseInRange else MaterialTheme.colorScheme.primary
+                MetricSummaryCard(
+                    title = stringResource(R.string.metrics_bmi_title),
+                    value = "$bmiVal kg/m²",
+                    subtitle = "$bmiCategory • ${profile.weight?.toInt() ?: "--"} kg • ${profile.heightCm?.toInt() ?: "--"} cm",
+                    accentColor = bmiAccent,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

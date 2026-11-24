@@ -6,9 +6,12 @@ import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
+import com.libre.metabolic.domain.model.MetabolicProfile
+import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.ui.components.downsampleReadings
 import com.libre.metabolic.ui.screens.tools.ToolsViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -160,5 +163,22 @@ class AnalyticsAndToolsTest {
             it.text.contains("caiu muito") || it.text.contains("subiu rápido") || it.text.contains("refeição") ||
                 it.text.contains("dropped low") || it.text.contains("rose rapidly") || it.text.contains("meal")
         })
+    }
+
+    @Test
+    fun `metabolic profile calculates BMI accurately when weight and height are provided`() {
+        val profile = MetabolicProfile(age = 30, weight = 72.0, heightCm = 175.0)
+        assertEquals(23.5, profile.bmi ?: 0.0, 0.1)
+
+        val incomplete = MetabolicProfile(age = 30, weight = 72.0, heightCm = null)
+        assertNull(incomplete.bmi)
+    }
+
+    @Test
+    fun `ui customization defaults include all 5 nav routes and 4 home sections`() {
+        val defaults = UiCustomizationConfig()
+        assertEquals(listOf("home", "metrics", "tools", "ai", "settings"), defaults.navOrder)
+        assertEquals(listOf("hero", "insights", "chart", "timeline"), defaults.homeSectionsOrder)
+        assertTrue(defaults.carModuleEnabled && defaults.aiModuleEnabled && defaults.barcodeModuleEnabled)
     }
 }

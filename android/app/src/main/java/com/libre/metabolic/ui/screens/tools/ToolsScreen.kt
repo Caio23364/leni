@@ -2,6 +2,8 @@ package com.libre.metabolic.ui.screens.tools
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -46,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
 
+private data class ToolsTabItem(val id: String, val label: String)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(viewModel: ToolsViewModel) {
@@ -53,35 +59,49 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
         viewModel.refreshDefaultsAndIob()
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tabs = listOf(
-        stringResource(R.string.tools_tab_calc),
-        stringResource(R.string.tools_tab_insulins),
-        stringResource(R.string.tools_tab_sensors),
-        stringResource(R.string.tools_tab_labels)
-    )
+    val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
+
+    val availableTabs = buildList {
+        add(ToolsTabItem("calc", stringResource(R.string.tools_tab_calc)))
+        add(ToolsTabItem("insulins", stringResource(R.string.tools_tab_insulins)))
+        add(ToolsTabItem("sensors", stringResource(R.string.tools_tab_sensors)))
+        if (uiConfig.openFdaModuleEnabled) {
+            add(ToolsTabItem("labels", stringResource(R.string.tools_tab_labels)))
+        }
+    }
+    val safeTabIdx = state.selectedTab.coerceIn(0, availableTabs.lastIndex)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SecondaryScrollableTabRow(selectedTabIndex = state.selectedTab, edgePadding = 16.dp) {
-            tabs.forEachIndexed { index, title ->
+        SecondaryScrollableTabRow(selectedTabIndex = safeTabIdx, edgePadding = 16.dp) {
+            availableTabs.forEachIndexed { index, item ->
                 Tab(
-                    selected = state.selectedTab == index,
+                    selected = safeTabIdx == index,
                     onClick = { viewModel.selectTab(index) },
-                    text = { Text(title, maxLines = 1) }
+                    text = { Text(item.label, maxLines = 1) }
                 )
             }
         }
 
-        when (state.selectedTab) {
-            0 -> MealCalculatorTab(state = state, viewModel = viewModel)
-            1 -> InsulinsInfoTab()
-            2 -> SensorsInfoTab()
-            3 -> MedicationsInfoTab(state = state, viewModel = viewModel)
+        when (availableTabs[safeTabIdx].id) {
+            "calc" -> MealCalculatorTab(
+                state = state,
+                barcodeEnabled = uiConfig.barcodeModuleEnabled,
+                viewModel = viewModel
+            )
+            "insulins" -> InsulinsInfoTab()
+            "sensors" -> SensorsInfoTab()
+            "labels" -> MedicationsInfoTab(state = state, viewModel = viewModel)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
+private fun MealCalculatorTab(
+    state: ToolsUiState,
+    barcodeEnabled: Boolean,
+    viewModel: ToolsViewModel
+) {
     var showScanner by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
@@ -94,42 +114,121 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
             Text(stringResource(R.string.tools_calc_title), style = MaterialTheme.typography.titleLarge)
         }
 
-        item {
-            OutlinedButton(
-                onClick = { showScanner = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.tools_scan_barcode))
+        if (barcodeEnabled) {
+            item {
+                OutlinedButton(
+                    onClick = { showScanner = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.tools_scan_barcode))
+                }
             }
         }
 
         if (state.isScanningLookup) {
-            item { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                    Text(
+                        stringResource(R.string.scanner_lookup_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         state.scannerError?.let { err ->
-            item { Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        err,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
         }
 
         state.scannedProduct?.let { prod ->
             item {
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(prod.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (prod.brand.isNotBlank()) {
-                            Text(prod.brand, style = MaterialTheme.typography.bodySmall)
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(prod.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                val metaParts = listOfNotNull(
+                                    prod.brand.takeIf { it.isNotBlank() },
+                                    prod.quantity,
+                                    "EAN ${prod.barcode}"
+                                ).joinToString(" • ")
+                                Text(
+                                    metaParts,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            prod.nutriscoreGrade?.let { grade ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Nutri-Score $grade",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AssistChip(
+                                onClick = { viewModel.updateCarbs(prod.netCarbsPer100g.toInt().toString()) },
+                                label = { Text("100g: ${prod.carbsPer100g}g carbs (${prod.netCarbsPer100g}g líq.)") }
+                            )
+                            prod.carbsPerServing?.let { srvCarbs ->
+                                val srvLabel = prod.servingSize?.let { "Porção ($it): ${srvCarbs}g" } ?: "Porção: ${srvCarbs}g"
+                                AssistChip(
+                                    onClick = { viewModel.updateCarbs(srvCarbs.toInt().toString()) },
+                                    label = { Text(srvLabel) }
+                                )
+                            }
+                        }
+
                         Text(
-                            text = "Por 100g: ${prod.carbsPer100g}g carbs (${prod.netCarbsPer100g}g líq.) • Açúcar: ${prod.sugarsPer100g}g • Fibra: ${prod.fiberPer100g}g • Prot: ${prod.proteinsPer100g}g",
-                            style = MaterialTheme.typography.bodyMedium
+                            text = "Por 100g: ${prod.kcalPer100g.toInt()} kcal • Açúcares: ${prod.sugarsPer100g}g • Fibras: ${prod.fiberPer100g}g • Proteínas: ${prod.proteinsPer100g}g • Gorduras: ${prod.fatPer100g}g",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = viewModel::registerScannedProductAsMeal) {
+
+                        Button(
+                            onClick = viewModel::registerScannedProductAsMeal,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text(stringResource(R.string.tools_register_meal))
                         }
                         state.mealSavedMessage?.let { msg ->
@@ -242,7 +341,7 @@ private fun MealCalculatorTab(state: ToolsUiState, viewModel: ToolsViewModel) {
         }
     }
 
-    if (showScanner) {
+    if (showScanner && barcodeEnabled) {
         BarcodeScannerDialog(
             onBarcodeDetected = { code ->
                 showScanner = false

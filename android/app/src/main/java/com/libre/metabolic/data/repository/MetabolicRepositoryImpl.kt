@@ -116,7 +116,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                         targetMin = profileEntity.targetMin,
                         targetMax = profileEntity.targetMax,
                         age = profileEntity.age,
-                        weight = profileEntity.weight
+                        weight = profileEntity.weight,
+                        heightCm = profileEntity.heightCm
                     )
                 )
             }
@@ -171,10 +172,18 @@ class MetabolicRepositoryImpl @Inject constructor(
         runCatching {
             coroutineScope {
                 val since72h = Instant.now().minus(72, ChronoUnit.HOURS).toEpochMilli()
+                val uiConfig = preferencesManager.getUiCustomization()
+                if (!uiConfig.patternInsightsModuleEnabled) {
+                    return@coroutineScope emptyList()
+                }
                 val glucoseDeferred = async { glucoseDao.getReadingsSince(since72h).map { it.toDomain() } }
                 val mealsDeferred = async { mealDao.getMealsSince(since72h).map { it.toDomain() } }
                 val insulinsDeferred = async { insulinDao.getInsulinsSince(since72h).map { it.toDomain() } }
-                val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
+                val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
+                val physioDeferred = async {
+                    if (hcEnabled) healthConnectManager.readPhysiologicalContext(24)
+                    else com.libre.metabolic.data.health.PhysiologicalContext()
+                }
 
                 PatternEngine.getAllInsights(
                     glucose = glucoseDeferred.await(),
@@ -221,7 +230,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                         timestamp = Instant.ofEpochMilli(c.timestampEpochMs),
                         type = c.eventType,
                         description = c.description.orEmpty(),
-                        source = "Manual"
+                        source = "Manual",
+                        alertPrompt = c.alertPrompt
                     )
                 }
                 events.sortedByDescending { it.timestamp }.take(20)
@@ -291,7 +301,18 @@ class MetabolicRepositoryImpl @Inject constructor(
 
     override suspend fun syncHealthConnectToBackend(): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val hcReadings = healthConnectManager.readRecentGlucose(hoursBack = 24)
+            val summary = healthConnectManager.syncFullSnapshot(hoursBack = 72)
+
+            if (summary.latestWeightKg != null || summary.latestHeightCm != null) {
+                val currentProfile = profileDao.getProfile() ?: MetabolicProfileEntity()
+                val updatedProfile = currentProfile.copy(
+                    weight = summary.latestWeightKg ?: currentProfile.weight,
+                    heightCm = summary.latestHeightCm ?: currentProfile.heightCm
+                )
+                profileDao.upsert(updatedProfile)
+            }
+
+            val hcReadings = summary.glucoseReadings
             if (hcReadings.isEmpty()) return@runCatching 0
 
             val entities = hcReadings.map { dto ->
@@ -359,7 +380,8 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun recordContextEvent(
         insightId: Long,
         answer: String,
-        description: String?
+        description: String?,
+        alertPrompt: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             contextEventDao.insert(
@@ -367,7 +389,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                     timestampEpochMs = System.currentTimeMillis(),
                     insightId = insightId,
                     eventType = answer,
-                    description = description
+                    description = description,
+                    alertPrompt = alertPrompt
                 )
             )
             Unit
@@ -436,6 +459,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes)
                     - TIR 24h: ${metrics.tir}% | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
+                    - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
                     $photoGuidance
                     $tacoContext
                 """.trimIndent()
@@ -576,13 +600,14 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getProfile(): Result<MetabolicProfile> = withContext(Dispatchers.IO) {
         runCatching {
             val entity = profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) }
-            MetabolicProfile(entity.targetMin, entity.targetMax, entity.age, entity.weight)
+            MetabolicProfile(entity.targetMin, entity.targetMax, entity.age, entity.weight, entity.heightCm)
         }
     }
 
     override suspend fun updateProfile(
         age: Int?,
         weight: Double?,
+        heightCm: Double?,
         targetMin: Double,
         targetMax: Double
     ): Result<Unit> = withContext(Dispatchers.IO) {
@@ -592,6 +617,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 current.copy(
                     age = age,
                     weight = weight,
+                    heightCm = heightCm,
                     targetMin = targetMin.coerceIn(50.0, 140.0),
                     targetMax = targetMax.coerceIn(120.0, 300.0)
                 )

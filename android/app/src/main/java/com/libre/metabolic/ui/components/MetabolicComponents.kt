@@ -1,7 +1,22 @@
 package com.libre.metabolic.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,7 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
@@ -108,21 +125,47 @@ fun GlucoseHeroCard(
     modifier: Modifier = Modifier
 ) {
     val value = latestReading?.value
-    val glucoseColor = when {
+    val targetGlucoseColor = when {
         value == null -> MaterialTheme.colorScheme.onSurface
         value < targetMin -> GlucoseHypo
         value > targetMax -> GlucoseHyper
         else -> GlucoseInRange
     }
+    val glucoseColor by animateColorAsState(
+        targetValue = targetGlucoseColor,
+        animationSpec = tween(durationMillis = 450),
+        label = "hero_glucose_color"
+    )
+    val animatedGlucoseInt by animateIntAsState(
+        targetValue = value?.toInt() ?: 0,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "hero_glucose_counter"
+    )
     val minsAgo = latestReading?.let {
         Duration.between(it.timestamp, Instant.now()).toMinutes().coerceAtLeast(0)
     }
+    val isLive = minsAgo != null && minsAgo <= 15L
+    val pulseTransition = rememberInfiniteTransition(label = "hero_live_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "live_dot_alpha"
+    )
 
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .clickable(onClick = onCardClick),
         shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (value != null) glucoseColor.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -134,7 +177,7 @@ fun GlucoseHeroCard(
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = value?.toInt()?.toString() ?: "--",
+                    text = if (value != null) animatedGlucoseInt.toString() else "--",
                     style = MaterialTheme.typography.displayLarge,
                     color = glucoseColor
                 )
@@ -154,15 +197,27 @@ fun GlucoseHeroCard(
                 )
             }
 
-            Text(
-                text = if (minsAgo != null) {
-                    stringResource(R.string.last_reading_ago, minsAgo)
-                } else {
-                    stringResource(R.string.tap_to_calibrate)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isLive) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(glucoseColor.copy(alpha = pulseAlpha), CircleShape)
+                    )
+                }
+                Text(
+                    text = if (minsAgo != null) {
+                        stringResource(R.string.last_reading_ago, minsAgo)
+                    } else {
+                        stringResource(R.string.tap_to_calibrate)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             AnimatedVisibility(visible = activeInsulin.activeUnits > 0.0) {
                 Surface(
@@ -247,39 +302,72 @@ fun TimelineEventCard(
     event: TimelineEvent,
     formattedTime: String,
     onDelete: () -> Unit,
+    onViewDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val hasAlertReplay = !event.alertPrompt.isNullOrBlank()
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .let { base -> if (onViewDetails != null) base.clickable(onClick = onViewDetails) else base },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.event_at_time, event.type, formattedTime),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (event.description.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = event.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = stringResource(R.string.event_at_time, event.type, formattedTime),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    if (event.description.isNotBlank()) {
+                        Text(
+                            text = event.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onViewDetails != null) {
+                        IconButton(onClick = onViewDetails) {
+                            Icon(
+                                imageVector = if (hasAlertReplay) Icons.Default.NotificationsActive else Icons.Default.Info,
+                                contentDescription = stringResource(R.string.cd_view_event_notice),
+                                tint = if (hasAlertReplay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.cd_delete_event),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = stringResource(R.string.cd_delete_event),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+            if (hasAlertReplay && onViewDetails != null) {
+                Spacer(Modifier.height(6.dp))
+                AssistChip(
+                    onClick = onViewDetails,
+                    label = { Text(stringResource(R.string.event_view_notice_btn)) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 )
             }
         }

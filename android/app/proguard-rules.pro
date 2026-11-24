@@ -25,3 +25,16 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
+
+# ML Kit Barcode Scanning & CameraX (prevent R8 stripping JNI/vision classes in release builds)
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class androidx.camera.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn androidx.camera.**
+
+# Health Connect & Android Auto Car App
+-keep class androidx.health.connect.** { *; }
+-keep class androidx.car.app.** { *; }
+-dontwarn androidx.health.connect.**
+-dontwarn androidx.car.app.**

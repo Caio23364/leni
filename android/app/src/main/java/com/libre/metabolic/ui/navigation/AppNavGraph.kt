@@ -1,5 +1,9 @@
 package com.libre.metabolic.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
@@ -35,6 +39,7 @@ sealed class Screen(val route: String, val labelResId: Int, val icon: ImageVecto
 
     companion object {
         val bottomNavItems = listOf(Home, Metrics, Tools, Ai, Settings)
+        fun fromRoute(route: String): Screen? = bottomNavItems.firstOrNull { it.route == route }
     }
 }
 
@@ -46,7 +51,14 @@ fun AppNavGraph(
     NavHost(
         navController = navController,
         startDestination = Screen.Home.route,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = {
+            fadeIn(animationSpec = tween(220)) +
+                slideInVertically(animationSpec = tween(220)) { it / 24 }
+        },
+        exitTransition = { fadeOut(animationSpec = tween(160)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+        popExitTransition = { fadeOut(animationSpec = tween(160)) }
     ) {
         composable(
             route = Screen.Home.route,

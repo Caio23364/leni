@@ -95,8 +95,19 @@ data class MetabolicProfile(
     val targetMin: Double = 70.0,
     val targetMax: Double = 180.0,
     val age: Int? = null,
-    val weight: Double? = null
-)
+    val weight: Double? = null,
+    val heightCm: Double? = null
+) {
+    val bmi: Double?
+        get() {
+            val w = weight ?: return null
+            val h = heightCm ?: return null
+            if (w <= 0.0 || h <= 40.0) return null
+            val meters = h / 100.0
+            val raw = w / (meters * meters)
+            return kotlin.math.round(raw * 10.0) / 10.0
+        }
+}
 
 data class DashboardState(
     val metrics: DashboardMetrics = DashboardMetrics(),
@@ -126,7 +137,8 @@ data class TimelineEvent(
     val timestamp: Instant,
     val type: String,
     val description: String,
-    val source: String
+    val source: String,
+    val alertPrompt: String? = null
 )
 
 data class ChatMessage(

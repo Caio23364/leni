@@ -8,7 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -16,9 +22,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
@@ -29,6 +40,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.ui.navigation.AppNavGraph
 import com.libre.metabolic.ui.navigation.Screen
 import com.libre.metabolic.ui.theme.MetabolicTheme
@@ -56,13 +68,33 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val action = intent?.action.orEmpty()
+        val isHealthRationaleIntent = action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" ||
+            action == "android.intent.action.VIEW_PERMISSION_USAGE"
+
         setContent {
             MetabolicTheme {
                 val disclaimerAccepted by preferencesManager.disclaimerAcceptedFlow
                     .collectAsStateWithLifecycle(initialValue = true)
+                val uiConfig by preferencesManager.uiCustomizationFlow
+                    .collectAsStateWithLifecycle(initialValue = UiCustomizationConfig())
+                var showHealthPrivacyDialog by remember { mutableStateOf(isHealthRationaleIntent) }
                 val scope = rememberCoroutineScope()
 
-                MetabolicMainScaffold()
+                MetabolicMainScaffold(uiConfig = uiConfig)
+
+                if (showHealthPrivacyDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showHealthPrivacyDialog = false },
+                        title = { Text(stringResource(R.string.hc_rationale_title)) },
+                        text = { Text(stringResource(R.string.hc_rationale_body)) },
+                        confirmButton = {
+                            TextButton(onClick = { showHealthPrivacyDialog = false }) {
+                                Text(stringResource(android.R.string.ok))
+                            }
+                        }
+                    )
+                }
 
                 if (!disclaimerAccepted) {
                     AlertDialog(
@@ -90,21 +122,58 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MetabolicMainScaffold() {
+fun MetabolicMainScaffold(uiConfig: UiCustomizationConfig) {
     val navController = rememberNavController()
+    val visibleNavScreens = remember(uiConfig) {
+        val ordered = uiConfig.navOrder.mapNotNull { Screen.fromRoute(it) }
+        val filtered = ordered.filter { screen ->
+            val hidden = screen.route in uiConfig.hiddenNavRoutes
+            val moduleOff = (screen == Screen.Ai && !uiConfig.aiModuleEnabled)
+            if (screen == Screen.Home || screen == Screen.Settings) true
+            else !hidden && !moduleOff
+        }
+        filtered.ifEmpty { listOf(Screen.Home, Screen.Settings) }
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val currentRoute = currentDestination?.route
+    val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(visibleNavScreens, currentRoute) {
+        if (currentRoute != null && visibleNavScreens.none { it.route == currentRoute }) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(navController.graph.findStartDestination().id) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
             NavigationBar {
-                val navBackStackEntry by navController.currentBackStackEntryAsState()
-                val currentDestination = navBackStackEntry?.destination
-                Screen.bottomNavItems.forEach { screen ->
+                visibleNavScreens.forEach { screen ->
                     val label = stringResource(screen.labelResId)
+                    val isSelected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.12f else 1.0f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "nav_icon_scale"
+                    )
                     NavigationBarItem(
-                        icon = { Icon(screen.icon, contentDescription = label) },
-                        label = { Text(label) },
-                        selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
+                        icon = {
+                            Icon(
+                                screen.icon,
+                                contentDescription = label,
+                                modifier = Modifier.scale(iconScale)
+                            )
+                        },
+                        label = { Text(label, maxLines = 1) },
+                        selected = isSelected,
                         onClick = {
+                            if (!isSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             navController.navigate(screen.route) {
                                 popUpTo(navController.graph.findStartDestination().id) {
                                     saveState = true

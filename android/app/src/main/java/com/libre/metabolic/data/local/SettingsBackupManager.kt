@@ -18,7 +18,7 @@ import javax.inject.Singleton
 
 @Serializable
 data class LeniSettingsBackup(
-    val version: Int = 1,
+    val version: Int = 2,
     val geminiApiKey: String = "",
     val geminiModel: String = "gemini-2.5-flash",
     val libreEnabled: Boolean = true,
@@ -32,13 +32,23 @@ data class LeniSettingsBackup(
     val defaultIcr: Double = 15.0,
     val defaultFsi: Double = 50.0,
     val defaultTargetGlucose: Double = 110.0,
+    val carModuleEnabled: Boolean = true,
     val carNotificationsEnabled: Boolean = true,
     val carQuickCarbGrams: Double = 15.0,
     val carShowIob: Boolean = true,
     val targetMin: Double = 70.0,
     val targetMax: Double = 180.0,
     val age: Int? = null,
-    val weight: Double? = null
+    val weight: Double? = null,
+    val heightCm: Double? = null,
+    val navOrder: List<String> = UiCustomizationConfig.DEFAULT_NAV_ORDER,
+    val hiddenNavRoutes: List<String> = emptyList(),
+    val homeSectionsOrder: List<String> = UiCustomizationConfig.DEFAULT_HOME_SECTIONS,
+    val hiddenHomeSections: List<String> = emptyList(),
+    val aiModuleEnabled: Boolean = true,
+    val patternInsightsModuleEnabled: Boolean = true,
+    val barcodeModuleEnabled: Boolean = true,
+    val openFdaModuleEnabled: Boolean = true
 )
 
 @Singleton
@@ -52,6 +62,7 @@ class SettingsBackupManager @Inject constructor(
         runCatching {
             val alertCalc = preferencesManager.getAlertAndCalcConfig()
             val car = preferencesManager.getCarConfig()
+            val uiCustom = preferencesManager.getUiCustomization()
             val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
 
             val backup = LeniSettingsBackup(
@@ -68,13 +79,23 @@ class SettingsBackupManager @Inject constructor(
                 defaultIcr = alertCalc.defaultIcr,
                 defaultFsi = alertCalc.defaultFsi,
                 defaultTargetGlucose = alertCalc.defaultTargetGlucose,
+                carModuleEnabled = car.moduleEnabled,
                 carNotificationsEnabled = car.notificationsEnabled,
                 carQuickCarbGrams = car.quickCarbGrams,
                 carShowIob = car.showIob,
                 targetMin = profile.targetMin,
                 targetMax = profile.targetMax,
                 age = profile.age,
-                weight = profile.weight
+                weight = profile.weight,
+                heightCm = profile.heightCm,
+                navOrder = uiCustom.navOrder,
+                hiddenNavRoutes = uiCustom.hiddenNavRoutes.toList(),
+                homeSectionsOrder = uiCustom.homeSectionsOrder,
+                hiddenHomeSections = uiCustom.hiddenHomeSections.toList(),
+                aiModuleEnabled = uiCustom.aiModuleEnabled,
+                patternInsightsModuleEnabled = uiCustom.patternInsightsModuleEnabled,
+                barcodeModuleEnabled = uiCustom.barcodeModuleEnabled,
+                openFdaModuleEnabled = uiCustom.openFdaModuleEnabled
             )
 
             val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -112,13 +133,27 @@ class SettingsBackupManager @Inject constructor(
                 b.defaultTargetGlucose
             )
             preferencesManager.setCarConfig(b.carNotificationsEnabled, b.carQuickCarbGrams, b.carShowIob)
+            preferencesManager.updateUiCustomization(
+                UiCustomizationConfig(
+                    navOrder = b.navOrder,
+                    hiddenNavRoutes = b.hiddenNavRoutes.toSet(),
+                    homeSectionsOrder = b.homeSectionsOrder,
+                    hiddenHomeSections = b.hiddenHomeSections.toSet(),
+                    aiModuleEnabled = b.aiModuleEnabled,
+                    patternInsightsModuleEnabled = b.patternInsightsModuleEnabled,
+                    barcodeModuleEnabled = b.barcodeModuleEnabled,
+                    openFdaModuleEnabled = b.openFdaModuleEnabled,
+                    carModuleEnabled = b.carModuleEnabled
+                )
+            )
             profileDao.upsert(
                 MetabolicProfileEntity(
                     id = 1,
                     targetMin = b.targetMin,
                     targetMax = b.targetMax,
                     age = b.age,
-                    weight = b.weight
+                    weight = b.weight,
+                    heightCm = b.heightCm
                 )
             )
         }

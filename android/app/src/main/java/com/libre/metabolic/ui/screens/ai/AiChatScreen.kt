@@ -3,7 +3,14 @@ package com.libre.metabolic.ui.screens.ai
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -192,7 +199,9 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                     else formatMarkdownToAnnotatedString(msg.content, codeBg)
                 }
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(),
                     contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Column(
@@ -256,10 +265,48 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
 
             if (state.isSending) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.ai_analyzing), style = MaterialTheme.typography.bodyMedium)
+                    val pulse = rememberInfiniteTransition(label = "ai_typing")
+                    val dot1 by pulse.animateFloat(
+                        initialValue = 0.3f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+                        label = "d1"
+                    )
+                    val dot2 by pulse.animateFloat(
+                        initialValue = 0.3f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(500, delayMillis = 150), RepeatMode.Reverse),
+                        label = "d2"
+                    )
+                    val dot3 by pulse.animateFloat(
+                        initialValue = 0.3f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(500, delayMillis = 300), RepeatMode.Reverse),
+                        label = "d3"
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(dot1, dot2, dot3).forEach { alpha ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha), CircleShape)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                stringResource(R.string.ai_analyzing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

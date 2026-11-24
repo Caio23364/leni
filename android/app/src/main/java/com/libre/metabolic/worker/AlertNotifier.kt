@@ -18,6 +18,8 @@ import com.libre.metabolic.MainActivity
 import com.libre.metabolic.R
 import com.libre.metabolic.car.CarVoiceReplyReceiver
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.db.ContextEventDao
+import com.libre.metabolic.data.local.db.ContextEventEntity
 import com.libre.metabolic.data.local.db.ProfileDao
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -27,7 +29,8 @@ import javax.inject.Singleton
 class AlertNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesManager: PreferencesManager,
-    private val profileDao: ProfileDao
+    private val profileDao: ProfileDao,
+    private val contextEventDao: ContextEventDao
 ) {
     companion object {
         const val CHANNEL_ID = "metabolic_glucose_alerts"
@@ -71,6 +74,7 @@ class AlertNotifier @Inject constructor(
         if (!alertConfig.alertsEnabled) return
 
         val carConfig = preferencesManager.getCarConfig()
+        val enableCarVoice = carConfig.moduleEnabled && carConfig.notificationsEnabled
         val profile = profileDao.getProfile()
         val hypoThreshold = profile?.targetMin ?: 70.0
         val hyperThreshold = alertConfig.hyperAlertThreshold
@@ -80,7 +84,7 @@ class AlertNotifier @Inject constructor(
                 id = SIGNAL_LOSS_NOTIFICATION_ID,
                 title = "Sinal do sensor ausente",
                 body = "Última leitura há $minutesSinceLastReading min. Verifique seu sensor.",
-                enableCarVoice = carConfig.notificationsEnabled
+                enableCarVoice = enableCarVoice
             )
             return
         }
@@ -90,13 +94,13 @@ class AlertNotifier @Inject constructor(
                 id = HYPO_NOTIFICATION_ID,
                 title = "Alerta de Hipoglicemia (${glucoseValue.toInt()} mg/dL)",
                 body = "Glicose abaixo de ${hypoThreshold.toInt()} mg/dL. Ingira ${carConfig.quickCarbGrams.toInt()}g de carboidrato rápido.",
-                enableCarVoice = carConfig.notificationsEnabled
+                enableCarVoice = enableCarVoice
             )
             glucoseValue > hyperThreshold -> sendCarReadyNotification(
                 id = HYPER_NOTIFICATION_ID,
                 title = "Alerta de Hiperglicemia (${glucoseValue.toInt()} mg/dL)",
                 body = "Glicose acima de ${hyperThreshold.toInt()} mg/dL. Hidrate-se e verifique insulina ativa.",
-                enableCarVoice = carConfig.notificationsEnabled
+                enableCarVoice = enableCarVoice
             )
         }
     }
@@ -110,7 +114,7 @@ class AlertNotifier @Inject constructor(
         cooldownPrefs.edit().putLong("last_alert_$id", nowMs).apply()
     }
 
-    private fun sendCarReadyNotification(
+    private suspend fun sendCarReadyNotification(
         id: Int,
         title: String,
         body: String,
@@ -205,5 +209,16 @@ class AlertNotifier @Inject constructor(
 
         NotificationManagerCompat.from(context).notify(id, builder.build())
         markNotified(id, now)
+        runCatching {
+            contextEventDao.insert(
+                ContextEventEntity(
+                    timestampEpochMs = now,
+                    insightId = id.toLong(),
+                    eventType = "🔔 $title",
+                    description = "Notificação crítica emitida",
+                    alertPrompt = "$title\n\n$body"
+                )
+            )
+        }
     }
 }

@@ -3,6 +3,7 @@ package com.libre.metabolic.ui.screens.tools
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodProductInfo
 import com.libre.metabolic.data.remote.MedicationLabelInfo
 import com.libre.metabolic.data.remote.OpenFdaClient
@@ -10,8 +11,10 @@ import com.libre.metabolic.data.remote.OpenFoodFactsClient
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -50,6 +53,9 @@ class ToolsViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ToolsUiState())
     val uiState: StateFlow<ToolsUiState> = _uiState.asStateFlow()
+
+    val uiCustomization: StateFlow<UiCustomizationConfig> = preferencesManager.uiCustomizationFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
 
     init {
         refreshDefaultsAndIob()

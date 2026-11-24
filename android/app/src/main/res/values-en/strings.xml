@@ -28,9 +28,16 @@
     <string name="action_close">Close</string>
 
     <string name="cd_delete_event">Delete event</string>
+    <string name="cd_view_event_notice">View event details and notice</string>
+    <string name="cd_show_password">Show password</string>
+    <string name="cd_hide_password">Hide password</string>
+
     <string name="disclaimer_title">Educational Purpose &amp; Medical Responsibility</string>
     <string name="disclaimer_body">Calculations, dose estimates, and information displayed in this app are for educational purposes only and do not replace professional medical advice. Always follow your physician\'s prescription.</string>
     <string name="disclaimer_confirm">I Understand and Agree</string>
+
+    <string name="hc_rationale_title">Privacy &amp; Health Connect</string>
+    <string name="hc_rationale_body">Leni reads Android Health Connect records (glucose, sleep, exercise, HRV, weight, and height) strictly locally on your device (100% on-device) to compute clinical metrics, BMI, and metabolic correlations. No health data is sold or transmitted to external Leni servers.</string>
 
     <!-- Home & Chart & Dialogs -->
     <string name="home_chart_title">Glucose Curve</string>
@@ -47,6 +54,10 @@
     <string name="chart_legend_meal">● Meal</string>
     <string name="chart_legend_insulin">● Insulin</string>
     <string name="event_at_time">%1$s at %2$s</string>
+    <string name="event_view_notice_btn">View notice again</string>
+    <string name="event_detail_timestamp">Logged on %1$s</string>
+    <string name="event_detail_original_alert">Notice / Alert shown by Leni:</string>
+    <string name="event_detail_source">Source: %1$s</string>
     <string name="dialog_meal_title">Log Meal</string>
     <string name="dialog_meal_carbs">Carbohydrates (g)</string>
     <string name="dialog_meal_desc">Description (e.g. Rice and chicken)</string>
@@ -55,7 +66,7 @@
     <string name="loading_default">Loading metabolic data...</string>
     <string name="error_default_title">Something went wrong</string>
 
-    <!-- Metrics Screen -->
+    <!-- Metrics Screen & BMI -->
     <string name="metrics_title">Clinical Metrics (14d)</string>
     <string name="metrics_export_pdf">AGP PDF</string>
     <string name="metrics_tir_title">TIR (In Range)</string>
@@ -71,6 +82,11 @@
     <string name="metrics_streak_sub">Consecutive days</string>
     <string name="metrics_today_title">Today (Carb / Bolus)</string>
     <string name="metrics_today_sub">Daily totals</string>
+    <string name="metrics_bmi_title">BMI &amp; Body Profile</string>
+    <string name="bmi_underweight">Underweight</string>
+    <string name="bmi_normal">Healthy range</string>
+    <string name="bmi_overweight">Overweight</string>
+    <string name="bmi_obesity">Obesity</string>
     <string name="metrics_what_happened">What happened?</string>
     <string name="metrics_narrative_empty">Waiting for glucose readings to generate your metabolic analysis.</string>
     <string name="metrics_narrative_high_cv">Your glycemic variability is high (&gt;36%), indicating sharp swings. Keep meal and insulin logs up to date.</string>
@@ -103,24 +119,36 @@
     <string name="tools_insulins_title">Insulin Guide</string>
     <string name="tools_sensors_title">Glucose Sensors (CGM)</string>
 
-    <!-- AI Chat -->
+    <!-- AI Chat & Scanner -->
     <string name="ai_placeholder">Ask about foods, nutrition, or glucose...</string>
     <string name="ai_analyzing">Analyzing metabolic context...</string>
     <string name="ai_cd_photo">Upload meal photo</string>
     <string name="ai_cd_send">Send</string>
-    <string name="scanner_title">Scan Barcode</string>
-    <string name="scanner_permission_hint">Allow camera access to scan EAN-13 barcodes offline.</string>
+    <string name="scanner_title">Barcode Scanner</string>
+    <string name="scanner_subtitle">EAN-13 • UPC • QR • Open Food Facts</string>
+    <string name="scanner_permission_hint">Allow camera access to scan food barcodes instantly.</string>
     <string name="scanner_allow_camera">Allow Camera</string>
-    <string name="scanner_aim_hint">Point the camera at the food barcode (Open Food Facts).</string>
-    <string name="scanner_manual_hint">Barcode (e.g. 3017620422003)</string>
+    <string name="scanner_aim_hint">Align barcode inside the amber frame</string>
+    <string name="scanner_tap_focus_hint">Tap video to focus</string>
+    <string name="scanner_focusing">Focusing…</string>
+    <string name="scanner_detected_badge">✓ %1$s read: %2$s</string>
+    <string name="scanner_toggle_flash">Toggle flashlight</string>
+    <string name="scanner_zoom_label">Zoom</string>
+    <string name="scanner_camera_error_title">Could not start camera</string>
+    <string name="scanner_camera_error_sub">You can still enter the barcode digits manually below.</string>
+    <string name="scanner_lookup_loading">Looking up nutrition facts on Open Food Facts…</string>
+    <string name="scanner_manual_hint">Enter barcode (e.g. 3017620422003)</string>
     <string name="scanner_manual_lookup">Lookup Code</string>
+    <string name="scanner_manual_btn">Search</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Settings</string>
     <string name="settings_tab_sensors">Sensors</string>
-    <string name="settings_tab_targets">Targets &amp; Calc</string>
+    <string name="settings_tab_targets">Targets &amp; Profile</string>
+    <string name="settings_tab_customize">Customize</string>
     <string name="settings_tab_car">Android Auto</string>
     <string name="settings_tab_ai">AI &amp; System</string>
+    <string name="settings_minimized_hint">Disabled • Tap switch to expand</string>
 
     <string name="settings_libre_title">LibreLinkUp (Cloud CGM)</string>
     <string name="settings_libre_enable">Enable LibreLinkUp sync</string>
@@ -136,7 +164,11 @@
     <string name="settings_ns_save_sync">Save &amp; Sync Nightscout</string>
 
     <string name="settings_hc_title">Android Health Connect</string>
-    <string name="settings_hc_enable">Sync Glucose, Sleep, Exercise &amp; HRV</string>
+    <string name="settings_hc_enable">Sync Glucose, Sleep, Exercise, HRV, Weight &amp; Height</string>
+    <string name="settings_hc_status_ready">Connected (%1$d/%2$d permissions active)</string>
+    <string name="settings_hc_status_update_needed">Health Connect update required from Play Store.</string>
+    <string name="settings_hc_status_unavailable">Health Connect not available on this device.</string>
+    <string name="settings_hc_install_btn">Install / Update Health Connect</string>
     <string name="settings_hc_grant">Grant Permissions</string>
     <string name="settings_hc_import_now">Import Now</string>
     <string name="settings_hc_manage">Manage</string>
@@ -152,14 +184,40 @@
     <string name="settings_calc_fsi">ISF (mg/dL/1U)</string>
     <string name="settings_calc_target">Calculator Target Glucose (mg/dL)</string>
 
-    <string name="settings_profile_title">Metabolic Profile &amp; Sick Day</string>
-    <string name="settings_profile_age">Age (years)</string>
+    <string name="settings_profile_title">Metabolic Profile &amp; BMI</string>
+    <string name="settings_profile_age">Age</string>
     <string name="settings_profile_weight">Weight (kg)</string>
+    <string name="settings_profile_height">Height (cm)</string>
+    <string name="settings_bmi_label">Calculated BMI</string>
     <string name="settings_save_targets">Save Targets &amp; Profile</string>
     <string name="settings_sick_day_title">Sick Day Mode</string>
     <string name="settings_sick_day_desc">Displays a continuous hydration and ketone monitoring reminder for 24h.</string>
     <string name="settings_sick_day_enable">Enable for 24h</string>
     <string name="settings_sick_day_disable">Disable Sick Day Mode</string>
+
+    <!-- Customization & Modules -->
+    <string name="custom_modules_title">App Modules</string>
+    <string name="custom_modules_desc">Enable or disable entire modules to match your routine. Disabled modules stay out of the way.</string>
+    <string name="custom_mod_car_title">Android Auto Module</string>
+    <string name="custom_mod_car_sub">In-car dashboard and voice alerts while driving</string>
+    <string name="custom_mod_ai_title">AI Copilot (Gemini)</string>
+    <string name="custom_mod_ai_sub">Assistant tab, meal photo analysis, and conversational nutrition</string>
+    <string name="custom_mod_patterns_title">Insights &amp; Pattern Engine</string>
+    <string name="custom_mod_patterns_sub">Contextual questions and physiological correlations on Home</string>
+    <string name="custom_mod_barcode_title">Barcode Scanner</string>
+    <string name="custom_mod_barcode_sub">Camera button and Open Food Facts lookup in Calculator</string>
+    <string name="custom_mod_openfda_title">Medication Labels (OpenFDA)</string>
+    <string name="custom_mod_openfda_sub">Drug lookup and glycemic notes tab inside Guide</string>
+    <string name="custom_nav_title">Bottom Navigation Bar</string>
+    <string name="custom_nav_desc">Reorder menus with the arrows or hide tabs you don\'t use (Home and Settings always stay accessible).</string>
+    <string name="custom_home_title">Home Screen Sections</string>
+    <string name="custom_home_desc">Customize the order or hide sections on your main dashboard.</string>
+    <string name="custom_section_hero">Hero Card (Current Glucose &amp; Actions)</string>
+    <string name="custom_section_insights">Metabolic Insights &amp; Notices</string>
+    <string name="custom_section_chart">Glucose Curve Chart</string>
+    <string name="custom_section_timeline">Recent Events (Timeline)</string>
+    <string name="custom_fixed_badge">Fixed</string>
+    <string name="custom_reset_btn">Restore Default Layout &amp; Modules</string>
 
     <string name="settings_car_title">Android Auto &amp; Safe Driving</string>
     <string name="settings_car_voice_alerts">Voice alerts in car (CarExtender)</string>
@@ -194,6 +252,8 @@
     <string name="settings_libreview_targets_updated">• Target range updated: %1$s</string>
 
     <!-- Android Auto Car Screen & Alerts -->
+    <string name="car_module_disabled_title">Android Auto module disabled</string>
+    <string name="car_module_disabled_sub">Re-enable it in Settings &gt; Customize on your phone.</string>
     <string name="car_no_reading">-- mg/dL • No recent reading</string>
     <string name="car_tap_refresh">Tap Refresh Now to sync</string>
     <string name="car_driving_status_title">Driving Status</string>

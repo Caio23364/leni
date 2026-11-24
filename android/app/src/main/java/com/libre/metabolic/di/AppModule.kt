@@ -2,6 +2,8 @@ package com.libre.metabolic.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.libre.metabolic.BuildConfig
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.GlucoseDao
@@ -51,6 +53,17 @@ object NetworkAndDbModule {
         return builder.build()
     }
 
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            runCatching {
+                db.execSQL("ALTER TABLE metabolic_profiles ADD COLUMN heightCm REAL")
+            }
+            runCatching {
+                db.execSQL("ALTER TABLE context_events ADD COLUMN alertPrompt TEXT")
+            }
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MetabolicDatabase {
@@ -58,7 +71,10 @@ object NetworkAndDbModule {
             context,
             MetabolicDatabase::class.java,
             "metabolic_intelligence.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(MIGRATION_4_5)
+            .fallbackToDestructiveMigration()
+            .build()
     }
 
     @Provides

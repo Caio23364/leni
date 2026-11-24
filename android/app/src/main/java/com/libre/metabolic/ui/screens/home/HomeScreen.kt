@@ -19,6 +19,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -30,10 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.domain.model.TimeRangeFilter
+import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.ui.components.BannerAlert
 import com.libre.metabolic.ui.components.EmptyStateView
 import com.libre.metabolic.ui.components.ErrorStateView
@@ -59,19 +62,28 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isSickDay by viewModel.isSickDayActive.collectAsStateWithLifecycle()
+    val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
 
     var showCalibrateDialog by remember { mutableStateOf(false) }
     var showMealDialog by remember { mutableStateOf(false) }
     var showInsulinDialog by remember { mutableStateOf(false) }
     var pendingDeleteEvent by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var selectedTimelineEvent by remember { mutableStateOf<TimelineEvent?>(null) }
 
     val latestReading = state.chartData.history.lastOrNull()
     val timeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
+    val dateTimeFormatter = remember {
+        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault())
+    }
 
     val filteredReadings = remember(state.chartData.history, state.selectedRange) {
         viewModel.filteredHistory()
+    }
+
+    val visibleSections = remember(uiConfig.homeSectionsOrder, uiConfig.hiddenHomeSections) {
+        uiConfig.homeSectionsOrder.filter { it !in uiConfig.hiddenHomeSections }
     }
 
     PullToRefreshBox(
@@ -84,112 +96,186 @@ fun HomeScreen(viewModel: HomeViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-        if (isSickDay) {
-            item(key = "sick_day_banner") {
-                BannerAlert(text = stringResource(R.string.sick_day_banner), accentColor = GlucoseHyper)
+            if (isSickDay) {
+                item(key = "sick_day_banner") {
+                    BannerAlert(text = stringResource(R.string.sick_day_banner), accentColor = GlucoseHyper)
+                }
             }
-        }
 
-        if (state.dashboard.lagTime.warning) {
-            item(key = "lag_time_banner") {
-                BannerAlert(text = stringResource(R.string.lag_time_banner), accentColor = GlucoseHypo, showIcon = true)
+            if (state.dashboard.lagTime.warning) {
+                item(key = "lag_time_banner") {
+                    BannerAlert(
+                        text = stringResource(R.string.lag_time_banner),
+                        accentColor = GlucoseHypo,
+                        showIcon = true
+                    )
+                }
             }
-        }
 
-        state.errorMessage?.let { err ->
-            item(key = "error_banner") {
-                ErrorStateView(message = err, onRetry = viewModel::performSync)
+            state.errorMessage?.let { err ->
+                item(key = "error_banner") {
+                    ErrorStateView(message = err, onRetry = viewModel::performSync)
+                }
             }
-        }
 
-        item(key = "hero_card") {
-            GlucoseHeroCard(
-                latestReading = latestReading,
-                activeInsulin = state.dashboard.activeInsulin,
-                targetMin = state.dashboard.profile.targetMin,
-                targetMax = state.dashboard.profile.targetMax,
-                isSyncing = state.isSyncing,
-                onCardClick = { showCalibrateDialog = true },
-                onSyncClick = viewModel::performSync,
-                onMealClick = { showMealDialog = true },
-                onInsulinClick = { showInsulinDialog = true }
-            )
-        }
-
-        if (state.isLoading && state.chartData.history.isEmpty()) {
-            item(key = "loading_state") {
-                LoadingStateView()
+            if (state.isLoading && state.chartData.history.isEmpty()) {
+                item(key = "loading_state") {
+                    LoadingStateView()
+                }
             }
-        }
 
-        if (state.insights.isNotEmpty()) {
-            items(state.insights, key = { "insight_${it.id}" }) { insight ->
-                InsightCardItem(
-                    insight = insight,
-                    onOptionClick = { opt -> viewModel.answerInsight(insight.id, opt) }
-                )
-            }
-        }
-
-        item(key = "chart_card") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.home_chart_title), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TimeRangeFilter.entries.forEach { range ->
-                            FilterChip(
-                                selected = state.selectedRange == range,
-                                onClick = { viewModel.selectTimeRange(range) },
-                                label = { Text(range.label) }
+            visibleSections.forEach { sectionId ->
+                when (sectionId) {
+                    "hero" -> {
+                        item(key = "hero_card") {
+                            GlucoseHeroCard(
+                                latestReading = latestReading,
+                                activeInsulin = state.dashboard.activeInsulin,
+                                targetMin = state.dashboard.profile.targetMin,
+                                targetMax = state.dashboard.profile.targetMax,
+                                isSyncing = state.isSyncing,
+                                onCardClick = { showCalibrateDialog = true },
+                                onSyncClick = viewModel::performSync,
+                                onMealClick = { showMealDialog = true },
+                                onInsulinClick = { showInsulinDialog = true }
                             )
                         }
                     }
 
-                    GlucoseChart(
-                        readings = filteredReadings,
-                        predictions = state.chartData.prediction,
-                        meals = state.chartData.meals,
-                        insulins = state.chartData.insulins,
-                        targetMin = state.dashboard.profile.targetMin,
-                        targetMax = state.dashboard.profile.targetMax
-                    )
+                    "insights" -> {
+                        if (uiConfig.patternInsightsModuleEnabled && state.insights.isNotEmpty()) {
+                            items(state.insights, key = { "insight_${it.id}" }) { insight ->
+                                InsightCardItem(
+                                    insight = insight,
+                                    onOptionClick = { opt -> viewModel.answerInsight(insight, opt) }
+                                )
+                            }
+                        }
+                    }
+
+                    "chart" -> {
+                        item(key = "chart_card") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        stringResource(R.string.home_chart_title),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TimeRangeFilter.entries.forEach { range ->
+                                            FilterChip(
+                                                selected = state.selectedRange == range,
+                                                onClick = { viewModel.selectTimeRange(range) },
+                                                label = { Text(range.label) }
+                                            )
+                                        }
+                                    }
+
+                                    GlucoseChart(
+                                        readings = filteredReadings,
+                                        predictions = state.chartData.prediction,
+                                        meals = state.chartData.meals,
+                                        insulins = state.chartData.insulins,
+                                        targetMin = state.dashboard.profile.targetMin,
+                                        targetMax = state.dashboard.profile.targetMax
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "timeline" -> {
+                        item(key = "timeline_header") {
+                            Text(
+                                text = stringResource(R.string.home_timeline_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        if (state.timeline.isEmpty()) {
+                            item(key = "timeline_empty") {
+                                EmptyStateView(
+                                    title = stringResource(R.string.home_timeline_empty_title),
+                                    subtitle = stringResource(R.string.home_timeline_empty_subtitle)
+                                )
+                            }
+                        } else {
+                            items(state.timeline, key = { "${it.category}_${it.id}" }) { event ->
+                                TimelineEventCard(
+                                    event = event,
+                                    formattedTime = timeFormatter.format(event.timestamp),
+                                    onDelete = { pendingDeleteEvent = event.category to event.id },
+                                    onViewDetails = { selectedTimelineEvent = event },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-
-        item(key = "timeline_header") {
-            Text(
-                text = stringResource(R.string.home_timeline_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
-        if (state.timeline.isEmpty()) {
-            item(key = "timeline_empty") {
-                EmptyStateView(
-                    title = stringResource(R.string.home_timeline_empty_title),
-                    subtitle = stringResource(R.string.home_timeline_empty_subtitle)
-                )
-            }
-        } else {
-            items(state.timeline, key = { "${it.category}_${it.id}" }) { event ->
-                TimelineEventCard(
-                    event = event,
-                    formattedTime = timeFormatter.format(event.timestamp),
-                    onDelete = { pendingDeleteEvent = event.category to event.id }
-                )
-            }
-        }
     }
+
+    selectedTimelineEvent?.let { ev ->
+        AlertDialog(
+            onDismissRequest = { selectedTimelineEvent = null },
+            title = { Text(ev.type) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.event_detail_timestamp, dateTimeFormatter.format(ev.timestamp)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!ev.alertPrompt.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.event_detail_original_alert),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = ev.alertPrompt,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                    if (ev.description.isNotBlank()) {
+                        Text(
+                            text = ev.description,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.event_detail_source, ev.source),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedTimelineEvent = null }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
     }
 
     pendingDeleteEvent?.let { (category, id) ->

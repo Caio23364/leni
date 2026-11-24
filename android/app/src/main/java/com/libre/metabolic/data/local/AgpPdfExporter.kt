@@ -104,7 +104,10 @@ class AgpPdfExporter @Inject constructor(
                 y += 22f
                 canvas.drawText("• Carboidratos hoje: ${adv.totalCarbs.toInt()} g  |  Insulina hoje: ${adv.totalInsulin} U", 48f, y, bodyPaint)
                 y += 22f
-                canvas.drawText("• Perfil: Idade ${dashboard.profile.age ?: "--"} anos • Peso ${dashboard.profile.weight ?: "--"} kg", 48f, y, bodyPaint)
+                val p = dashboard.profile
+                val bmiText = p.bmi?.let { " • IMC $it kg/m²" } ?: ""
+                val heightText = p.heightCm?.let { " • Altura ${it.toInt()} cm" } ?: ""
+                canvas.drawText("• Perfil: Idade ${p.age ?: "--"} anos • Peso ${p.weight ?: "--"} kg$heightText$bmiText", 48f, y, bodyPaint)
 
                 y += 50f
                 canvas.drawText("Aviso: Relatório informativo de suporte ao acompanhamento médico.", 40f, y, subtitlePaint)

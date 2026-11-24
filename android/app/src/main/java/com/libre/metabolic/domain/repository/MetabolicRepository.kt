@@ -24,13 +24,19 @@ interface MetabolicRepository {
     suspend fun calibrateGlucose(value: Double): Result<Unit>
     suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit>
     suspend fun recordInsulin(units: Double?, type: String): Result<Unit>
-    suspend fun recordContextEvent(insightId: Long, answer: String, description: String?): Result<Unit>
+    suspend fun recordContextEvent(
+        insightId: Long,
+        answer: String,
+        description: String?,
+        alertPrompt: String? = null
+    ): Result<Unit>
     suspend fun deleteEvent(category: String, id: Long): Result<Unit>
     suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<ChatReply>
     suspend fun getProfile(): Result<MetabolicProfile>
     suspend fun updateProfile(
         age: Int?,
         weight: Double?,
+        heightCm: Double? = null,
         targetMin: Double = 70.0,
         targetMax: Double = 180.0
     ): Result<Unit>

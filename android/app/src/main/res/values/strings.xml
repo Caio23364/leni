@@ -28,9 +28,16 @@
     <string name="action_close">Fechar</string>
 
     <string name="cd_delete_event">Remover evento</string>
+    <string name="cd_view_event_notice">Ver detalhes e aviso do evento</string>
+    <string name="cd_show_password">Mostrar senha</string>
+    <string name="cd_hide_password">Ocultar senha</string>
+
     <string name="disclaimer_title">Caráter Educacional e Responsabilidade Médica</string>
     <string name="disclaimer_body">Os cálculos, estimativas de dose e informações exibidas neste aplicativo têm finalidade exclusivamente educacional. Eles não substituem a orientação da sua equipe de saúde. As doses de insulina devem seguir sempre a prescrição médica.</string>
     <string name="disclaimer_confirm">Entendi e Concordo</string>
+
+    <string name="hc_rationale_title">Privacidade &amp; Health Connect</string>
+    <string name="hc_rationale_body">O Leni lê dados do Android Health Connect (glicose, sono, exercícios, HRV, peso e altura) exclusivamente localmente no seu aparelho (100% on-device) para calcular métricas clínicas, IMC e correlações metabólicas. Nenhum dado de saúde é vendido ou enviado a servidores externos do Leni.</string>
 
     <!-- Home & Chart & Dialogs -->
     <string name="home_chart_title">Curva Glicêmica</string>
@@ -47,6 +54,10 @@
     <string name="chart_legend_meal">● Refeição</string>
     <string name="chart_legend_insulin">● Insulina</string>
     <string name="event_at_time">%1$s às %2$s</string>
+    <string name="event_view_notice_btn">Ver aviso novamente</string>
+    <string name="event_detail_timestamp">Registrado em %1$s</string>
+    <string name="event_detail_original_alert">Aviso / Alerta emitido pelo Leni:</string>
+    <string name="event_detail_source">Origem: %1$s</string>
     <string name="dialog_meal_title">Registrar Refeição</string>
     <string name="dialog_meal_carbs">Carboidratos (g)</string>
     <string name="dialog_meal_desc">Descrição (ex: Arroz e frango)</string>
@@ -55,7 +66,7 @@
     <string name="loading_default">Carregando dados metabólicos...</string>
     <string name="error_default_title">Algo não saiu como esperado</string>
 
-    <!-- Metrics Screen -->
+    <!-- Metrics Screen & BMI -->
     <string name="metrics_title">Métricas Clínicas (14d)</string>
     <string name="metrics_export_pdf">AGP PDF</string>
     <string name="metrics_tir_title">TIR (Alvo)</string>
@@ -71,6 +82,11 @@
     <string name="metrics_streak_sub">Dias seguidos</string>
     <string name="metrics_today_title">Hoje (Carb / Bolo)</string>
     <string name="metrics_today_sub">Totais do dia</string>
+    <string name="metrics_bmi_title">IMC &amp; Perfil Corporal</string>
+    <string name="bmi_underweight">Abaixo do peso</string>
+    <string name="bmi_normal">Faixa saudável</string>
+    <string name="bmi_overweight">Sobrepeso</string>
+    <string name="bmi_obesity">Obesidade</string>
     <string name="metrics_what_happened">O que aconteceu?</string>
     <string name="metrics_narrative_empty">Aguardando leituras de glicose para gerar sua análise metabólica.</string>
     <string name="metrics_narrative_high_cv">Sua variabilidade glicêmica está alta (&gt;36%). Isso indica oscilações bruscas. Atenção ao registro de refeições e insulina.</string>
@@ -103,24 +119,36 @@
     <string name="tools_insulins_title">Guia de Insulinas</string>
     <string name="tools_sensors_title">Sensores de Glicose (CGM)</string>
 
-    <!-- AI Chat -->
+    <!-- AI Chat & Scanner -->
     <string name="ai_placeholder">Pergunte sobre alimentos, TACO ou glicemia...</string>
     <string name="ai_analyzing">Analisando contexto metabólico...</string>
     <string name="ai_cd_photo">Enviar foto do prato</string>
     <string name="ai_cd_send">Enviar</string>
-    <string name="scanner_title">Escanear Código de Barras</string>
-    <string name="scanner_permission_hint">Permita o acesso à câmera para ler códigos EAN-13 offline.</string>
+    <string name="scanner_title">Leitor de Código de Barras</string>
+    <string name="scanner_subtitle">EAN-13 • UPC • QR • Open Food Facts</string>
+    <string name="scanner_permission_hint">Permita o acesso à câmera para ler códigos de alimentos instantaneamente.</string>
     <string name="scanner_allow_camera">Permitir Câmera</string>
-    <string name="scanner_aim_hint">Aponte para o código de barras do alimento (Open Food Facts).</string>
-    <string name="scanner_manual_hint">Código (ex: 7891000100103)</string>
+    <string name="scanner_aim_hint">Alinhe o código dentro do quadrado âmbar</string>
+    <string name="scanner_tap_focus_hint">Toque na imagem para focar</string>
+    <string name="scanner_focusing">Ajustando foco…</string>
+    <string name="scanner_detected_badge">✓ %1$s lido: %2$s</string>
+    <string name="scanner_toggle_flash">Alternar lanterna</string>
+    <string name="scanner_zoom_label">Zoom</string>
+    <string name="scanner_camera_error_title">Não foi possível iniciar a câmera</string>
+    <string name="scanner_camera_error_sub">Você ainda pode digitar o código manualmente abaixo.</string>
+    <string name="scanner_lookup_loading">Consultando tabela nutricional na Open Food Facts…</string>
+    <string name="scanner_manual_hint">Digitar código (ex: 7891000100103)</string>
     <string name="scanner_manual_lookup">Buscar Código</string>
+    <string name="scanner_manual_btn">Buscar</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Configurações</string>
     <string name="settings_tab_sensors">Sensores</string>
-    <string name="settings_tab_targets">Metas &amp; Calc</string>
+    <string name="settings_tab_targets">Metas &amp; Perfil</string>
+    <string name="settings_tab_customize">Personalizar</string>
     <string name="settings_tab_car">Android Auto</string>
     <string name="settings_tab_ai">IA &amp; Sistema</string>
+    <string name="settings_minimized_hint">Desativado • Toque na chave para expandir</string>
 
     <string name="settings_libre_title">LibreLinkUp (CGM Nuvem)</string>
     <string name="settings_libre_enable">Ativar sincronização LibreLinkUp</string>
@@ -136,7 +164,11 @@
     <string name="settings_ns_save_sync">Salvar &amp; Sincronizar Nightscout</string>
 
     <string name="settings_hc_title">Android Health Connect</string>
-    <string name="settings_hc_enable">Sincronizar Glicose, Sono, Treino e HRV</string>
+    <string name="settings_hc_enable">Sincronizar Glicose, Sono, Treino, HRV, Peso e Altura</string>
+    <string name="settings_hc_status_ready">Conectado (%1$d/%2$d permissões ativas)</string>
+    <string name="settings_hc_status_update_needed">Atualização do Health Connect necessária na Play Store.</string>
+    <string name="settings_hc_status_unavailable">Health Connect não encontrado neste aparelho.</string>
+    <string name="settings_hc_install_btn">Instalar / Atualizar Health Connect</string>
     <string name="settings_hc_grant">Conceder Permissões</string>
     <string name="settings_hc_import_now">Importar Agora</string>
     <string name="settings_hc_manage">Gerenciar</string>
@@ -152,14 +184,40 @@
     <string name="settings_calc_fsi">FSI (mg/dL/1U)</string>
     <string name="settings_calc_target">Glicemia Alvo na Calculadora (mg/dL)</string>
 
-    <string name="settings_profile_title">Perfil Metabólico &amp; Modo Atenção</string>
-    <string name="settings_profile_age">Idade (anos)</string>
+    <string name="settings_profile_title">Perfil Metabólico &amp; IMC</string>
+    <string name="settings_profile_age">Idade</string>
     <string name="settings_profile_weight">Peso (kg)</string>
+    <string name="settings_profile_height">Altura (cm)</string>
+    <string name="settings_bmi_label">IMC Calculado</string>
     <string name="settings_save_targets">Salvar Metas &amp; Perfil</string>
     <string name="settings_sick_day_title">Modo Atenção (Sick Day)</string>
     <string name="settings_sick_day_desc">Exibe lembrete contínuo de hidratação e cetonas por 24 horas.</string>
     <string name="settings_sick_day_enable">Ativar por 24h</string>
     <string name="settings_sick_day_disable">Desativar Modo Atenção</string>
+
+    <!-- Customization & Modules -->
+    <string name="custom_modules_title">Módulos do Aplicativo</string>
+    <string name="custom_modules_desc">Ative ou desligue módulos inteiros conforme sua rotina. Módulos desligados não consomem recursos nem poluem os menus.</string>
+    <string name="custom_mod_car_title">Módulo Android Auto</string>
+    <string name="custom_mod_car_sub">Painel veicular e alertas por voz no carro</string>
+    <string name="custom_mod_ai_title">Copiloto IA (Gemini)</string>
+    <string name="custom_mod_ai_sub">Aba Assistente, análise de fotos e Tabela TACO conversacional</string>
+    <string name="custom_mod_patterns_title">Motor de Insights &amp; Padrões</string>
+    <string name="custom_mod_patterns_sub">Perguntas contextuais e correlações na tela inicial</string>
+    <string name="custom_mod_barcode_title">Scanner de Código de Barras</string>
+    <string name="custom_mod_barcode_sub">Botão de câmera e consulta Open Food Facts na Calculadora</string>
+    <string name="custom_mod_openfda_title">Consulta de Bulas (OpenFDA)</string>
+    <string name="custom_mod_openfda_sub">Aba de medicamentos e impacto glicêmico no Guia</string>
+    <string name="custom_nav_title">Barra de Navegação Inferior</string>
+    <string name="custom_nav_desc">Reordene os menus com as setas ou esconda abas que não utiliza (Home e Configs permanecem sempre acessíveis).</string>
+    <string name="custom_home_title">Blocos da Tela Inicial (Home)</string>
+    <string name="custom_home_desc">Escolha a ordem de exibição ou oculte seções da sua tela principal.</string>
+    <string name="custom_section_hero">Painel Principal (Glicose Atual &amp; Ações)</string>
+    <string name="custom_section_insights">Insights &amp; Avisos Metabólicos</string>
+    <string name="custom_section_chart">Gráfico de Curva Glicêmica</string>
+    <string name="custom_section_timeline">Últimos Eventos (Linha do Tempo)</string>
+    <string name="custom_fixed_badge">Fixo</string>
+    <string name="custom_reset_btn">Restaurar Layout e Módulos Padrão</string>
 
     <string name="settings_car_title">Android Auto &amp; Condução Segura</string>
     <string name="settings_car_voice_alerts">Alertas por voz no carro (CarExtender)</string>
@@ -194,6 +252,8 @@
     <string name="settings_libreview_targets_updated">• Faixa-alvo atualizada: %1$s</string>
 
     <!-- Android Auto Car Screen & Alerts -->
+    <string name="car_module_disabled_title">Módulo Android Auto desativado</string>
+    <string name="car_module_disabled_sub">Ative novamente em Configurações &gt; Personalizar no celular.</string>
     <string name="car_no_reading">-- mg/dL • Sem leitura recente</string>
     <string name="car_tap_refresh">Toque em Atualizar Agora para sincronizar</string>
     <string name="car_driving_status_title">Status de Condução</string>

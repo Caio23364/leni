@@ -1,6 +1,8 @@
 package com.libre.metabolic.data.local
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -19,6 +21,7 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "metabolic_prefs")
 
 data class CarConfig(
+    val moduleEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val quickCarbGrams: Double = 15.0,
     val showIob: Boolean = true
@@ -31,6 +34,23 @@ data class AlertAndCalcConfig(
     val defaultFsi: Double = 50.0,
     val defaultTargetGlucose: Double = 110.0
 )
+
+data class UiCustomizationConfig(
+    val navOrder: List<String> = DEFAULT_NAV_ORDER,
+    val hiddenNavRoutes: Set<String> = emptySet(),
+    val homeSectionsOrder: List<String> = DEFAULT_HOME_SECTIONS,
+    val hiddenHomeSections: Set<String> = emptySet(),
+    val aiModuleEnabled: Boolean = true,
+    val patternInsightsModuleEnabled: Boolean = true,
+    val barcodeModuleEnabled: Boolean = true,
+    val openFdaModuleEnabled: Boolean = true,
+    val carModuleEnabled: Boolean = true
+) {
+    companion object {
+        val DEFAULT_NAV_ORDER = listOf("home", "metrics", "tools", "ai", "settings")
+        val DEFAULT_HOME_SECTIONS = listOf("hero", "insights", "chart", "timeline")
+    }
+}
 
 @Singleton
 class PreferencesManager @Inject constructor(
@@ -57,15 +77,37 @@ class PreferencesManager @Inject constructor(
         private val DEFAULT_FSI_KEY = doublePreferencesKey("default_fsi")
         private val DEFAULT_TARGET_GLUCOSE_KEY = doublePreferencesKey("default_target_glucose")
 
+        private val CAR_MODULE_ENABLED_KEY = booleanPreferencesKey("car_module_enabled")
         private val CAR_NOTIFICATIONS_ENABLED_KEY = booleanPreferencesKey("car_notifications_enabled")
         private val CAR_QUICK_CARB_GRAMS_KEY = doublePreferencesKey("car_quick_carb_grams")
         private val CAR_SHOW_IOB_KEY = booleanPreferencesKey("car_show_iob")
+
+        private val NAV_ORDER_KEY = stringPreferencesKey("ui_nav_order")
+        private val HIDDEN_NAV_ROUTES_KEY = stringPreferencesKey("ui_hidden_nav_routes")
+        private val HOME_SECTIONS_ORDER_KEY = stringPreferencesKey("ui_home_sections_order")
+        private val HIDDEN_HOME_SECTIONS_KEY = stringPreferencesKey("ui_hidden_home_sections")
+        private val AI_MODULE_ENABLED_KEY = booleanPreferencesKey("module_ai_enabled")
+        private val PATTERN_MODULE_ENABLED_KEY = booleanPreferencesKey("module_patterns_enabled")
+        private val BARCODE_MODULE_ENABLED_KEY = booleanPreferencesKey("module_barcode_enabled")
+        private val OPENFDA_MODULE_ENABLED_KEY = booleanPreferencesKey("module_openfda_enabled")
 
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
+
+        private fun normalizeOrder(savedCsv: String?, defaults: List<String>): List<String> {
+            if (savedCsv.isNullOrBlank()) return defaults
+            val parsed = savedCsv.split(',').map { it.trim() }.filter { it in defaults }.distinct()
+            val missing = defaults.filter { it !in parsed }
+            return parsed + missing
+        }
+
+        private fun parseSet(savedCsv: String?): Set<String> {
+            if (savedCsv.isNullOrBlank()) return emptySet()
+            return savedCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        }
     }
 
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
@@ -85,9 +127,25 @@ class PreferencesManager @Inject constructor(
 
     val carConfigFlow: Flow<CarConfig> = context.dataStore.data.map { prefs ->
         CarConfig(
+            moduleEnabled = prefs[CAR_MODULE_ENABLED_KEY] ?: true,
             notificationsEnabled = prefs[CAR_NOTIFICATIONS_ENABLED_KEY] ?: true,
             quickCarbGrams = prefs[CAR_QUICK_CARB_GRAMS_KEY] ?: 15.0,
             showIob = prefs[CAR_SHOW_IOB_KEY] ?: true
+        )
+    }
+
+    val uiCustomizationFlow: Flow<UiCustomizationConfig> = context.dataStore.data.map { prefs ->
+        val rawHiddenNav = parseSet(prefs[HIDDEN_NAV_ROUTES_KEY]) - setOf("home", "settings")
+        UiCustomizationConfig(
+            navOrder = normalizeOrder(prefs[NAV_ORDER_KEY], UiCustomizationConfig.DEFAULT_NAV_ORDER),
+            hiddenNavRoutes = rawHiddenNav,
+            homeSectionsOrder = normalizeOrder(prefs[HOME_SECTIONS_ORDER_KEY], UiCustomizationConfig.DEFAULT_HOME_SECTIONS),
+            hiddenHomeSections = parseSet(prefs[HIDDEN_HOME_SECTIONS_KEY]),
+            aiModuleEnabled = prefs[AI_MODULE_ENABLED_KEY] ?: true,
+            patternInsightsModuleEnabled = prefs[PATTERN_MODULE_ENABLED_KEY] ?: true,
+            barcodeModuleEnabled = prefs[BARCODE_MODULE_ENABLED_KEY] ?: true,
+            openFdaModuleEnabled = prefs[OPENFDA_MODULE_ENABLED_KEY] ?: true,
+            carModuleEnabled = prefs[CAR_MODULE_ENABLED_KEY] ?: true
         )
     }
 
@@ -122,6 +180,7 @@ class PreferencesManager @Inject constructor(
     suspend fun getNightscoutSecret(): String = nightscoutSecretFlow.first()
     suspend fun getCarConfig(): CarConfig = carConfigFlow.first()
     suspend fun getAlertAndCalcConfig(): AlertAndCalcConfig = alertAndCalcConfigFlow.first()
+    suspend fun getUiCustomization(): UiCustomizationConfig = uiCustomizationFlow.first()
 
     suspend fun setGeminiConfig(key: String, model: String) {
         context.dataStore.edit {
@@ -157,12 +216,62 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit { it[HEALTH_CONNECT_ENABLED_KEY] = enabled }
     }
 
+    suspend fun setCarModuleEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[CAR_MODULE_ENABLED_KEY] = enabled }
+        applyAndroidAutoComponentState(enabled)
+    }
+
+    private fun applyAndroidAutoComponentState(enabled: Boolean) {
+        runCatching {
+            val state = if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            val pm = context.packageManager
+            pm.setComponentEnabledSetting(
+                ComponentName(context, "com.libre.metabolic.car.MetabolicCarAppService"),
+                state,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                ComponentName(context, "com.libre.metabolic.car.CarVoiceReplyReceiver"),
+                state,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+    }
+
     suspend fun setCarConfig(notificationsEnabled: Boolean, quickCarbGrams: Double, showIob: Boolean) {
         context.dataStore.edit {
             it[CAR_NOTIFICATIONS_ENABLED_KEY] = notificationsEnabled
             it[CAR_QUICK_CARB_GRAMS_KEY] = quickCarbGrams.coerceIn(5.0, 100.0)
             it[CAR_SHOW_IOB_KEY] = showIob
         }
+    }
+
+    suspend fun updateUiCustomization(config: UiCustomizationConfig) {
+        val safeHiddenNav = config.hiddenNavRoutes - setOf("home", "settings")
+        context.dataStore.edit {
+            it[NAV_ORDER_KEY] = normalizeOrder(config.navOrder.joinToString(","), UiCustomizationConfig.DEFAULT_NAV_ORDER)
+                .joinToString(",")
+            it[HIDDEN_NAV_ROUTES_KEY] = safeHiddenNav.joinToString(",")
+            it[HOME_SECTIONS_ORDER_KEY] = normalizeOrder(
+                config.homeSectionsOrder.joinToString(","),
+                UiCustomizationConfig.DEFAULT_HOME_SECTIONS
+            ).joinToString(",")
+            it[HIDDEN_HOME_SECTIONS_KEY] = config.hiddenHomeSections.joinToString(",")
+            it[AI_MODULE_ENABLED_KEY] = config.aiModuleEnabled
+            it[PATTERN_MODULE_ENABLED_KEY] = config.patternInsightsModuleEnabled
+            it[BARCODE_MODULE_ENABLED_KEY] = config.barcodeModuleEnabled
+            it[OPENFDA_MODULE_ENABLED_KEY] = config.openFdaModuleEnabled
+            it[CAR_MODULE_ENABLED_KEY] = config.carModuleEnabled
+        }
+        applyAndroidAutoComponentState(config.carModuleEnabled)
+    }
+
+    suspend fun resetUiCustomization() {
+        updateUiCustomization(UiCustomizationConfig())
     }
 
     suspend fun setAlertAndCalcConfig(

@@ -15,13 +15,15 @@ datastore = "1.1.1"
 okhttp = "4.12.0"
 kotlinxSerializationJson = "1.7.3"
 workManager = "2.10.0"
-healthConnect = "1.1.0-beta02"
+healthConnect = "1.1.0-rc01"
 glance = "1.1.1"
 coroutines = "1.9.0"
 junit = "4.13.2"
 camerax = "1.4.0"
 mlkitBarcode = "17.3.0"
 carApp = "1.4.0"
+concurrentFutures = "1.2.0"
+guava = "33.3.1-android"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -71,6 +73,8 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 androidx-camera-mlkit-vision = { group = "androidx.camera", name = "camera-mlkit-vision", version.ref = "camerax" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
+androidx-concurrent-futures = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
+google-guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

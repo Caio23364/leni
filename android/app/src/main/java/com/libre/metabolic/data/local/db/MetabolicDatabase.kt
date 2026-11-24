@@ -56,7 +56,8 @@ data class ContextEventEntity(
     val timestampEpochMs: Long,
     val insightId: Long?,
     val eventType: String,
-    val description: String?
+    val description: String?,
+    val alertPrompt: String? = null
 )
 
 @Entity(tableName = "metabolic_profiles")
@@ -65,7 +66,8 @@ data class MetabolicProfileEntity(
     val targetMin: Double = 70.0,
     val targetMax: Double = 180.0,
     val age: Int? = null,
-    val weight: Double? = null
+    val weight: Double? = null,
+    val heightCm: Double? = null
 )
 
 @Entity(tableName = "taco_chunks")
@@ -198,7 +200,7 @@ interface TacoDao {
         TacoChunkEntity::class,
         TacoChunkFtsEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MetabolicDatabase : RoomDatabase() {

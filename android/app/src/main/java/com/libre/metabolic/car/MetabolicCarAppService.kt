@@ -118,6 +118,13 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
 
         if (isLoading && latestReading == null) {
             paneBuilder.setLoading(true)
+        } else if (!carConfig.moduleEnabled) {
+            paneBuilder.addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.car_module_disabled_title))
+                    .addText(carContext.getString(R.string.car_module_disabled_sub))
+                    .build()
+            )
         } else {
             val latest = latestReading
             val line1Title = if (latest != null) {

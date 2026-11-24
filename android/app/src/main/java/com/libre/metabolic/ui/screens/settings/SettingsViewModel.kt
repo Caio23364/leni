@@ -4,12 +4,14 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.health.HealthConnectManager
+import com.libre.metabolic.data.health.HealthConnectStatus
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
 import com.libre.metabolic.data.local.LibreViewImportResult
 import com.libre.metabolic.data.local.LibreViewImporter
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.SettingsBackupManager
+import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,12 +27,15 @@ import javax.inject.Inject
 
 data class SettingsUiState(
     val selectedTab: Int = 0,
-    val isHealthConnectAvailable: Boolean = false,
+    val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
     val hasHealthConnectPermissions: Boolean = false,
+    val grantedHealthConnectCount: Int = 0,
+    val totalHealthConnectCount: Int = 6,
     val targetMinInput: String = "70",
     val targetMaxInput: String = "180",
     val ageInput: String = "",
     val weightInput: String = "",
+    val heightInput: String = "",
     val statusMessage: String? = null,
     val isImportingLibreView: Boolean = false,
     val libreViewImportResult: LibreViewImportResult? = null
@@ -83,6 +88,9 @@ class SettingsViewModel @Inject constructor(
     val carConfig: StateFlow<CarConfig> = preferencesManager.carConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CarConfig())
 
+    val uiCustomization: StateFlow<UiCustomizationConfig> = preferencesManager.uiCustomizationFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
+
     val alertAndCalcConfig: StateFlow<AlertAndCalcConfig> = preferencesManager.alertAndCalcConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertAndCalcConfig())
 
@@ -101,15 +109,25 @@ class SettingsViewModel @Inject constructor(
 
     fun checkHealthConnectStatus() {
         viewModelScope.launch {
-            val available = healthConnectManager.isAvailable()
-            val granted = if (available) healthConnectManager.hasAllPermissions() else false
+            val status = healthConnectManager.getAvailabilityStatus()
+            val grantedSet = if (status == HealthConnectStatus.AVAILABLE) {
+                healthConnectManager.getGrantedPermissions()
+            } else emptySet()
+            val grantedCount = healthConnectPermissions.count { it in grantedSet }
+            val allGranted = grantedCount == healthConnectPermissions.size
             _uiState.update {
                 it.copy(
-                    isHealthConnectAvailable = available,
-                    hasHealthConnectPermissions = granted
+                    healthConnectStatus = status,
+                    hasHealthConnectPermissions = allGranted,
+                    grantedHealthConnectCount = grantedCount,
+                    totalHealthConnectCount = healthConnectPermissions.size
                 )
             }
         }
+    }
+
+    fun openHealthConnectSettingsOrStore() {
+        healthConnectManager.openHealthConnectSettingsOrStore()
     }
 
     private fun loadProfile() {
@@ -120,7 +138,10 @@ class SettingsViewModel @Inject constructor(
                         targetMinInput = profile.targetMin.toInt().toString(),
                         targetMaxInput = profile.targetMax.toInt().toString(),
                         ageInput = profile.age?.toString() ?: "",
-                        weightInput = profile.weight?.toString() ?: ""
+                        weightInput = profile.weight?.toString() ?: "",
+                        heightInput = profile.heightCm?.let { h ->
+                            if (h % 1.0 == 0.0) h.toInt().toString() else h.toString()
+                        } ?: ""
                     )
                 }
             }
@@ -178,10 +199,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.syncHealthConnectToBackend()
                 .onSuccess { count ->
-                    _uiState.update { it.copy(statusMessage = "$count leituras importadas do Health Connect.") }
+                    loadProfile()
+                    checkHealthConnectStatus()
+                    _uiState.update {
+                        it.copy(statusMessage = "$count leituras sincronizadas do Health Connect (perfil e métricas atualizados).")
+                    }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(statusMessage = "Erro Health Connect: ${err.message}") }
+                    _uiState.update { it.copy(statusMessage = "Health Connect: ${err.message}") }
                 }
         }
     }
@@ -195,7 +220,8 @@ class SettingsViewModel @Inject constructor(
         fsiStr: String,
         calcTargetStr: String,
         ageStr: String,
-        weightStr: String
+        weightStr: String,
+        heightStr: String
     ) {
         viewModelScope.launch {
             val rawMin = targetMinStr.toDoubleOrNull() ?: 70.0
@@ -207,7 +233,10 @@ class SettingsViewModel @Inject constructor(
             val fsi = fsiStr.toDoubleOrNull() ?: 50.0
             val cTarget = calcTargetStr.toDoubleOrNull() ?: 110.0
             val age = ageStr.toIntOrNull()
-            val weight = weightStr.toDoubleOrNull()
+            val weight = weightStr.replace(',', '.').toDoubleOrNull()
+            val rawHeight = heightStr.replace(',', '.').toDoubleOrNull()
+            // Auto-normalize if user typed height in meters (e.g. 1.75 -> 175 cm)
+            val heightCm = rawHeight?.let { if (it in 0.5..3.0) it * 100.0 else it }
 
             preferencesManager.setAlertAndCalcConfig(
                 alertsEnabled = alertsEnabled,
@@ -216,14 +245,21 @@ class SettingsViewModel @Inject constructor(
                 defaultFsi = fsi,
                 defaultTargetGlucose = cTarget
             )
-            repository.updateProfile(age, weight, safeMin, safeMax)
+            repository.updateProfile(age, weight, heightCm, safeMin, safeMax)
+            loadProfile()
             _uiState.update {
                 it.copy(
                     targetMinInput = safeMin.toInt().toString(),
                     targetMaxInput = safeMax.toInt().toString(),
-                    statusMessage = "Metas, Calculadora e Perfil atualizados!"
+                    statusMessage = "Metas, Calculadora, Altura/IMC e Perfil atualizados!"
                 )
             }
+        }
+    }
+
+    fun setCarModuleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setCarModuleEnabled(enabled)
         }
     }
 
@@ -232,6 +268,73 @@ class SettingsViewModel @Inject constructor(
             val grams = quickCarbStr.toDoubleOrNull() ?: 15.0
             preferencesManager.setCarConfig(notificationsEnabled, grams, showIob)
             _uiState.update { it.copy(statusMessage = "Configurações do Android Auto salvas!") }
+        }
+    }
+
+    fun moveNavRoute(route: String, direction: Int) {
+        viewModelScope.launch {
+            val current = uiCustomization.value
+            val list = current.navOrder.toMutableList()
+            val idx = list.indexOf(route)
+            val targetIdx = idx + direction
+            if (idx >= 0 && targetIdx in list.indices) {
+                val item = list.removeAt(idx)
+                list.add(targetIdx, item)
+                preferencesManager.updateUiCustomization(current.copy(navOrder = list))
+            }
+        }
+    }
+
+    fun toggleNavRouteVisibility(route: String, visible: Boolean) {
+        if (route == "home" || route == "settings") return
+        viewModelScope.launch {
+            val current = uiCustomization.value
+            val nextHidden = if (visible) current.hiddenNavRoutes - route else current.hiddenNavRoutes + route
+            preferencesManager.updateUiCustomization(current.copy(hiddenNavRoutes = nextHidden))
+        }
+    }
+
+    fun moveHomeSection(sectionId: String, direction: Int) {
+        viewModelScope.launch {
+            val current = uiCustomization.value
+            val list = current.homeSectionsOrder.toMutableList()
+            val idx = list.indexOf(sectionId)
+            val targetIdx = idx + direction
+            if (idx >= 0 && targetIdx in list.indices) {
+                val item = list.removeAt(idx)
+                list.add(targetIdx, item)
+                preferencesManager.updateUiCustomization(current.copy(homeSectionsOrder = list))
+            }
+        }
+    }
+
+    fun toggleHomeSectionVisibility(sectionId: String, visible: Boolean) {
+        viewModelScope.launch {
+            val current = uiCustomization.value
+            val nextHidden = if (visible) current.hiddenHomeSections - sectionId else current.hiddenHomeSections + sectionId
+            preferencesManager.updateUiCustomization(current.copy(hiddenHomeSections = nextHidden))
+        }
+    }
+
+    fun updateModuleToggle(moduleKey: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val current = uiCustomization.value
+            val updated = when (moduleKey) {
+                "ai" -> current.copy(aiModuleEnabled = enabled)
+                "patterns" -> current.copy(patternInsightsModuleEnabled = enabled)
+                "barcode" -> current.copy(barcodeModuleEnabled = enabled)
+                "openfda" -> current.copy(openFdaModuleEnabled = enabled)
+                "car" -> current.copy(carModuleEnabled = enabled)
+                else -> current
+            }
+            preferencesManager.updateUiCustomization(updated)
+        }
+    }
+
+    fun resetCustomization() {
+        viewModelScope.launch {
+            preferencesManager.resetUiCustomization()
+            _uiState.update { it.copy(statusMessage = "Menus e módulos restaurados para o padrão!") }
         }
     }
 

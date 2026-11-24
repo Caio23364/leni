@@ -3,8 +3,10 @@ package com.libre.metabolic.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.DashboardState
+import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.TimeRangeFilter
 import com.libre.metabolic.domain.model.TimelineEvent
@@ -21,7 +23,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
-import com.libre.metabolic.domain.model.GlucoseReading
 
 data class HomeUiState(
     val isLoading: Boolean = false,
@@ -46,6 +47,9 @@ class HomeViewModel @Inject constructor(
     val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
         .map { expires -> expires > System.currentTimeMillis() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val uiCustomization: StateFlow<UiCustomizationConfig> = preferencesManager.uiCustomizationFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
 
     init {
         refreshAll()
@@ -105,11 +109,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun answerInsight(insightId: Long, option: String) {
+    fun answerInsight(insight: InsightItem, option: String) {
         viewModelScope.launch {
-            repository.recordContextEvent(insightId, option, "Respondido via App Android")
+            repository.recordContextEvent(
+                insightId = insight.id,
+                answer = option,
+                description = "Resposta registrada no Leni",
+                alertPrompt = insight.text
+            )
             _uiState.update { state ->
-                state.copy(insights = state.insights.filterNot { it.id == insightId })
+                state.copy(insights = state.insights.filterNot { it.id == insight.id })
             }
             repository.getTimeline().onSuccess { list ->
                 _uiState.update { it.copy(timeline = list) }
