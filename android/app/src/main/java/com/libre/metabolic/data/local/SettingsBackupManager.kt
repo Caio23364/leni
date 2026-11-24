@@ -1,0 +1,125 @@
+package com.libre.metabolic.data.local
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.libre.metabolic.data.local.db.MetabolicProfileEntity
+import com.libre.metabolic.data.local.db.ProfileDao
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Serializable
+data class LeniSettingsBackup(
+    val version: Int = 1,
+    val geminiApiKey: String = "",
+    val geminiModel: String = "gemini-2.5-flash",
+    val libreEnabled: Boolean = true,
+    val libreEmail: String = "",
+    val libreRegion: String = "la",
+    val nightscoutEnabled: Boolean = false,
+    val nightscoutUrl: String = "",
+    val healthConnectEnabled: Boolean = true,
+    val alertsEnabled: Boolean = true,
+    val hyperAlertThreshold: Double = 250.0,
+    val defaultIcr: Double = 15.0,
+    val defaultFsi: Double = 50.0,
+    val defaultTargetGlucose: Double = 110.0,
+    val carNotificationsEnabled: Boolean = true,
+    val carQuickCarbGrams: Double = 15.0,
+    val carShowIob: Boolean = true,
+    val targetMin: Double = 70.0,
+    val targetMax: Double = 180.0,
+    val age: Int? = null,
+    val weight: Double? = null
+)
+
+@Singleton
+class SettingsBackupManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val preferencesManager: PreferencesManager,
+    private val profileDao: ProfileDao,
+    private val json: Json
+) {
+    suspend fun exportAndShare(): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val alertCalc = preferencesManager.getAlertAndCalcConfig()
+            val car = preferencesManager.getCarConfig()
+            val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
+
+            val backup = LeniSettingsBackup(
+                geminiApiKey = preferencesManager.getGeminiApiKey(),
+                geminiModel = preferencesManager.getGeminiModel(),
+                libreEnabled = preferencesManager.isLibreEnabled(),
+                libreEmail = preferencesManager.getLibreEmail(),
+                libreRegion = preferencesManager.getLibreRegion(),
+                nightscoutEnabled = preferencesManager.isNightscoutEnabled(),
+                nightscoutUrl = preferencesManager.getNightscoutUrl(),
+                healthConnectEnabled = preferencesManager.healthConnectEnabledFlow.first(),
+                alertsEnabled = alertCalc.alertsEnabled,
+                hyperAlertThreshold = alertCalc.hyperAlertThreshold,
+                defaultIcr = alertCalc.defaultIcr,
+                defaultFsi = alertCalc.defaultFsi,
+                defaultTargetGlucose = alertCalc.defaultTargetGlucose,
+                carNotificationsEnabled = car.notificationsEnabled,
+                carQuickCarbGrams = car.quickCarbGrams,
+                carShowIob = car.showIob,
+                targetMin = profile.targetMin,
+                targetMax = profile.targetMax,
+                age = profile.age,
+                weight = profile.weight
+            )
+
+            val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val file = File(reportsDir, "leni_settings_backup.json")
+            file.writeText(json.encodeToString(backup))
+
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Exportar Configurações do Leni").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            file
+        }
+    }
+
+    suspend fun importFromJson(rawJson: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val b = json.decodeFromString<LeniSettingsBackup>(rawJson)
+            preferencesManager.setGeminiConfig(b.geminiApiKey, b.geminiModel)
+            preferencesManager.setLibreEnabled(b.libreEnabled)
+            preferencesManager.setLibreCredentials(b.libreEmail, preferencesManager.getLibrePassword(), b.libreRegion)
+            preferencesManager.setNightscoutEnabled(b.nightscoutEnabled)
+            preferencesManager.setNightscoutCredentials(b.nightscoutUrl, preferencesManager.getNightscoutSecret())
+            preferencesManager.setHealthConnectEnabled(b.healthConnectEnabled)
+            preferencesManager.setAlertAndCalcConfig(
+                b.alertsEnabled,
+                b.hyperAlertThreshold,
+                b.defaultIcr,
+                b.defaultFsi,
+                b.defaultTargetGlucose
+            )
+            preferencesManager.setCarConfig(b.carNotificationsEnabled, b.carQuickCarbGrams, b.carShowIob)
+            profileDao.upsert(
+                MetabolicProfileEntity(
+                    id = 1,
+                    targetMin = b.targetMin,
+                    targetMax = b.targetMax,
+                    age = b.age,
+                    weight = b.weight
+                )
+            )
+        }
+    }
+}

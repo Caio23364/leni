@@ -41,9 +41,55 @@ class OpenFdaClient @Inject constructor(
     private val client: OkHttpClient,
     private val json: Json
 ) {
+    private val ptToEnActiveIngredient = mapOf(
+        "metformina" to "metformin",
+        "glifage" to "metformin",
+        "prednisona" to "prednisone",
+        "prednisolona" to "prednisolone",
+        "dexametasona" to "dexamethasone",
+        "hidrocortisona" to "hydrocortisone",
+        "glibenclamida" to "glyburide",
+        "gliclazida" to "gliclazide",
+        "glimepirida" to "glimepiride",
+        "empagliflozina" to "empagliflozin",
+        "jardiance" to "empagliflozin",
+        "dapagliflozina" to "dapagliflozin",
+        "forxiga" to "dapagliflozin",
+        "semaglutida" to "semaglutide",
+        "ozempic" to "semaglutide",
+        "liraglutida" to "liraglutide",
+        "saxenda" to "liraglutide",
+        "sitagliptina" to "sitagliptin",
+        "vildagliptina" to "vildagliptin",
+        "insulina" to "insulin",
+        "glargina" to "insulin glargine",
+        "lantus" to "insulin glargine",
+        "asparte" to "insulin aspart",
+        "novorapid" to "insulin aspart",
+        "lispro" to "insulin lispro",
+        "humalog" to "insulin lispro",
+        "degludeca" to "insulin degludec",
+        "tresiba" to "insulin degludec",
+        "dipirona" to "metamizole",
+        "paracetamol" to "acetaminophen",
+        "ibuprofeno" to "ibuprofen",
+        "losartana" to "losartan",
+        "atorvastatina" to "atorvastatin",
+        "sinvastatina" to "simvastatin",
+        "rosuvastatina" to "rosuvastatin",
+        "omeprazol" to "omeprazole",
+        "pantoprazol" to "pantoprazole",
+        "levotiroxina" to "levothyroxine",
+        "hidroclorotiazida" to "hydrochlorothiazide",
+        "amoxicilina" to "amoxicillin",
+        "azitromicina" to "azithromycin"
+    )
+
     suspend fun lookupMedication(query: String): Result<MedicationLabelInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+            val clean = query.trim().lowercase()
+            val mappedQuery = ptToEnActiveIngredient[clean] ?: query.trim()
+            val encoded = URLEncoder.encode(mappedQuery, "UTF-8")
             val url = "https://api.fda.gov/drug/label.json?search=openfda.generic_name:$encoded+openfda.brand_name:$encoded&limit=1"
             val req = Request.Builder().url(url).get().build()
 

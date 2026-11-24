@@ -6,6 +6,7 @@ import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.SettingsBackupManager
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val preferencesManager: PreferencesManager,
     private val healthConnectManager: HealthConnectManager,
-    private val repository: MetabolicRepository
+    private val repository: MetabolicRepository,
+    private val backupManager: SettingsBackupManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -225,6 +227,27 @@ class SettingsViewModel @Inject constructor(
                 preferencesManager.activateSickDay24h()
                 _uiState.update { it.copy(statusMessage = "Modo Atenção (24h) ativado.") }
             }
+        }
+    }
+
+    fun exportSettingsBackup() {
+        viewModelScope.launch {
+            backupManager.exportAndShare()
+                .onSuccess { _uiState.update { it.copy(statusMessage = "Backup JSON gerado!") } }
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Erro ao exportar: ${err.message}") } }
+        }
+    }
+
+    fun importSettingsBackup(rawJson: String) {
+        viewModelScope.launch {
+            backupManager.importFromJson(rawJson)
+                .onSuccess {
+                    loadProfile()
+                    _uiState.update { it.copy(statusMessage = "Configurações importadas com sucesso!") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro ao importar: ${err.message}") }
+                }
         }
     }
 }

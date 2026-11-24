@@ -49,11 +49,29 @@ class AgpPdfExporter @Inject constructor(
         val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 
         var y = 60f
-        canvas.drawText("Relatório Clínico AGP — Metabolic Intelligence", 40f, y, titlePaint)
+        canvas.drawText("Relatório Clínico AGP — Leni Inteligência Metabólica", 40f, y, titlePaint)
         y += 22f
         canvas.drawText("Gerado em: $nowStr • Janela: Últimos 14 dias (${m.totalReadings} leituras)", 40f, y, subtitlePaint)
 
-        y += 38f
+        // Visual TIR / TBR / TAR Stacked Bar
+        y += 24f
+        val barWidth = 515f
+        val barHeight = 22f
+        val hypoW = (m.hypo.toFloat() / 100f) * barWidth
+        val tirW = (m.tir.toFloat() / 100f) * barWidth
+        val hyperW = (barWidth - hypoW - tirW).coerceAtLeast(0f)
+
+        val hypoPaint = Paint().apply { color = Color.parseColor("#EF4444") }
+        val tirPaint = Paint().apply { color = Color.parseColor("#10B981") }
+        val hyperPaint = Paint().apply { color = Color.parseColor("#F5A623") }
+
+        canvas.drawRect(40f, y, 40f + hypoW, y + barHeight, hypoPaint)
+        canvas.drawRect(40f + hypoW, y, 40f + hypoW + tirW, y + barHeight, tirPaint)
+        canvas.drawRect(40f + hypoW + tirW, y, 40f + hypoW + tirW + hyperW, y + barHeight, hyperPaint)
+        y += barHeight + 16f
+        canvas.drawText("TBR <70: ${m.hypo}%   |   TIR 70–180: ${m.tir}% (Meta >70%)   |   TAR >180: ${m.hyper}% (Meta <25%)", 40f, y, subtitlePaint)
+
+        y += 32f
         canvas.drawText("1. Métricas Padrão AGP (Ambulatory Glucose Profile)", 40f, y, sectionPaint)
         y += 24f
         canvas.drawText("• Tempo no Alvo (TIR 70–180 mg/dL): ${m.tir}%  (Meta > 70%)", 48f, y, bodyPaint)

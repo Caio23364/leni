@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -265,6 +266,25 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                            Text("Exportar JSON")
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
+                            Text("Importar JSON")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -467,6 +487,25 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                            Text("Exportar JSON")
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
+                            Text("Importar JSON")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -545,6 +584,25 @@ private fun CarSettingsTab(viewModel: SettingsViewModel) {
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                            Text("Exportar JSON")
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
+                            Text("Importar JSON")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -554,6 +612,25 @@ private fun CarSettingsTab(viewModel: SettingsViewModel) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                            Text("Exportar JSON")
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
+                            Text("Importar JSON")
+                        }
+                    }
                 }
             }
         }
@@ -585,6 +662,16 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     var modelText by remember(savedModel) { mutableStateOf(savedModel) }
 
     val context = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            val content = context.contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() }
+            if (!content.isNullOrBlank()) {
+                viewModel.importSettingsBackup(content)
+            }
+        }
+    }
     val powerManager = remember { context.getSystemService(PowerManager::class.java) }
     val isIgnoringBattery = remember {
         powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
@@ -652,6 +739,25 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                             }
                         }) {
                             Text(stringResource(R.string.settings_battery_btn))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Migração & Backup de Configurações", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                            Text("Exportar JSON")
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
+                            Text("Importar JSON")
                         }
                     }
                 }

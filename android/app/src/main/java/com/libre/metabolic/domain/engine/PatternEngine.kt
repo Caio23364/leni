@@ -5,6 +5,7 @@ import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
+import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -19,6 +20,22 @@ object PatternEngine {
         insulins: List<InsulinMarker>,
         physio: PhysiologicalContext = PhysiologicalContext()
     ): List<InsightItem> {
+        val sorted = glucose.sortedBy { it.timestamp }
+        val observationHours = if (sorted.size >= 2) {
+            Duration.between(sorted.first().timestamp, sorted.last().timestamp).toHours()
+        } else 0L
+
+        if (observationHours < 48L) {
+            return listOf(
+                InsightItem(
+                    id = 0L,
+                    type = "info",
+                    text = "🧠 Aprendendo seu metabolismo (primeiras 24–72h): Estou observando seus padrões de glicose, sono e refeições antes de gerar insights.",
+                    options = listOf("👍 Entendi")
+                )
+            )
+        }
+
         val insights = mutableListOf<InsightItem>()
         insights += detectUnexpectedPeaks(glucose, meals)
         insights += detectPostprandialHypo(glucose, insulins)
