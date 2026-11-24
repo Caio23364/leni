@@ -155,4 +155,24 @@ class LibreViewCsvParserTest {
         val reimportedSummary = summary.copy(timestampEpochMs = baseMs + 3_600_000L)
         assertEquals(0, LibreViewReconciler.reconcileContextEvents(listOf(summary), listOf(reimportedSummary)).size)
     }
+
+    @Test
+    fun `deduplicates identical insulin rows within CSV and ignores missing optional columns`() {
+        val csv = """
+            Dados de glicose;Gerado em;24-11-2026 05:56 UTC;Gerado por;Test User
+            Dispositivo;Número de série;Carimbo de data/hora do dispositivo;Tipo de registro;Histórico de glicose mg/dL;Analisar glicose mg/dL;Insulina de ação rápida não numérica;Insulina de ação rápida (unidades);Alimento não numérico;Carboidratos (gramas);Carboidratos (porções);Insulina de ação prolongada não numérica;Insulina de ação prolongada (unidades);Observações;Tira de glicose mg/dL
+            FreeStyle LibreLink;s1;20-11-2026 12:00;4;;;;6,0;;;;;24,0;;
+            FreeStyle LibreLink;s2;20-11-2026 12:00;4;;;;6,0;;;;;24,0;;
+        """.trimIndent()
+
+        val parsed = LibreViewCsvParser.parse(
+            ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)),
+            ZoneId.of("UTC")
+        )
+        assertEquals(2, parsed.insulins.size)
+        assertEquals(6.0, parsed.insulins[0].units ?: 0.0, 0.01)
+        assertEquals("Rápida", parsed.insulins[0].type)
+        assertEquals(24.0, parsed.insulins[1].units ?: 0.0, 0.01)
+        assertEquals("Basal", parsed.insulins[1].type)
+    }
 }

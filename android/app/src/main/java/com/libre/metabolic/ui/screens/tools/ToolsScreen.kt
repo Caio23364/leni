@@ -1393,6 +1393,18 @@ private fun InsulinConsumptionSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (item.doseCount > 0) {
+            Text(
+                text = stringResource(
+                    R.string.insulin_consumption_details,
+                    item.doseCount,
+                    item.loggedDays,
+                    item.totalPeriodUnits.toString()
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (item.estimatedDaysPerContainer != null && item.estimatedContainersPerMonth != null) {
             Surface(
                 shape = RoundedCornerShape(12.dp),

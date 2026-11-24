@@ -313,6 +313,7 @@
     <string name="insulin_consumption_window">Estimated from the last %1$d day(s) of usage</string>
     <string name="insulin_duration_estimate">1 pen/vial lasts approximately %1$s days</string>
     <string name="insulin_monthly_estimate">Estimated monthly use: %1$s pen(s)/month (%2$d U/month)</string>
+    <string name="insulin_consumption_details">%1$d dose(s) across %2$d logged day(s) • Total: %3$s U</string>
     <string name="insulin_no_consumption_data">Log insulin doses (or enter your fixed daily basal dose) to estimate lifespan and monthly supply.</string>
     <string name="insulin_remaining_estimate">Current: ~%1$sU left (%2$sU used) • ~%3$s days remaining</string>
     <string name="insulin_open_new_container">Opened a new pen / vial now</string>

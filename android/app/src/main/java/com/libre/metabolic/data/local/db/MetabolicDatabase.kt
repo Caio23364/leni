@@ -140,6 +140,9 @@ interface MealDao {
 
     @Query("DELETE FROM meal_events WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM meal_events WHERE source = :source AND timestampEpochMs BETWEEN :startMs AND :endMs")
+    suspend fun deleteBySourceInWindow(source: String, startMs: Long, endMs: Long)
 }
 
 @Dao
@@ -167,6 +170,9 @@ interface InsulinDao {
 
     @Query("DELETE FROM insulin_events WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM insulin_events WHERE source = :source AND timestampEpochMs BETWEEN :startMs AND :endMs")
+    suspend fun deleteBySourceInWindow(source: String, startMs: Long, endMs: Long)
 }
 
 @Dao

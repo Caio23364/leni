@@ -105,7 +105,10 @@ data class InsulinConsumptionItem(
     val openedAtEpochMs: Long? = null,
     val unitsUsedSinceOpened: Double = 0.0,
     val remainingUnitsInCurrentContainer: Double? = null,
-    val estimatedDaysLeftInCurrentContainer: Double? = null
+    val estimatedDaysLeftInCurrentContainer: Double? = null,
+    val loggedDays: Int = 0,
+    val doseCount: Int = 0,
+    val totalPeriodUnits: Double = 0.0
 )
 
 data class InsulinConsumptionReport(

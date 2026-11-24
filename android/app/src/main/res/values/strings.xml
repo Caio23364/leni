@@ -313,6 +313,7 @@
     <string name="insulin_consumption_window">Estimativa baseada nos últimos %1$d dia(s) de uso</string>
     <string name="insulin_duration_estimate">1 caneta/ampola dura cerca de %1$s dias</string>
     <string name="insulin_monthly_estimate">Consumo estimado: %1$s caneta(s)/mês (%2$d U/mês)</string>
+    <string name="insulin_consumption_details">%1$d dose(s) em %2$d dia(s) com registro • Total: %3$s U</string>
     <string name="insulin_no_consumption_data">Registre doses de insulina (ou informe a dose diária basal) para calcular a duração e o consumo mensal.</string>
     <string name="insulin_remaining_estimate">Atual: restam ~%1$sU (%2$sU usadas) • ~%3$s dias restantes</string>
     <string name="insulin_open_new_container">Abri nova caneta / ampola agora</string>

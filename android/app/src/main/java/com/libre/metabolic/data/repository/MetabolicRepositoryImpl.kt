@@ -157,8 +157,18 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getInsulinConsumption(): Result<InsulinConsumptionReport> = withContext(Dispatchers.IO) {
         runCatching {
             val regimen = preferencesManager.getInsulinRegimen()
-            val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
-            val insulins = insulinDao.getInsulinsSince(thirtyDaysAgo).map { it.toDomain() }
+            val now = Instant.now()
+            val thirtyDaysAgo = now.minus(30, ChronoUnit.DAYS).toEpochMilli()
+            val openedCandidates = listOf(regimen.rapidContainerOpenedAtMs, regimen.basalContainerOpenedAtMs)
+                .filter { it > 0L }
+            val querySince = (openedCandidates + thirtyDaysAgo).minOrNull() ?: thirtyDaysAgo
+            var insulins = insulinDao.getInsulinsSince(querySince).map { it.toDomain() }
+            if (insulins.none { it.timestamp.toEpochMilli() >= thirtyDaysAgo }) {
+                val ninetyDaysAgo = now.minus(90, ChronoUnit.DAYS).toEpochMilli()
+                if (ninetyDaysAgo < querySince) {
+                    insulins = insulinDao.getInsulinsSince(ninetyDaysAgo).map { it.toDomain() }
+                }
+            }
             AnalyticsEngine.calculateInsulinConsumption(insulins = insulins, regimen = regimen)
         }
     }

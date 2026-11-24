@@ -425,4 +425,88 @@ class AnalyticsAndToolsTest {
         assertEquals("https://openrouter.ai/api/v1/chat/completions", GeminiDirectService.resolveChatCompletionsUrl("https://openrouter.ai/api/v1/"))
         assertEquals("gemini-2.5-flash", GeminiDirectService.normalizeModelForEndpoint("google/gemini-2.5-flash", AiProviderPreset.GEMINI.defaultBaseUrl))
     }
+
+    @Test
+    fun `insulin consumption uses calendar days, deduplicates exact duplicates, and ignores incomplete today`() {
+        val zone = java.time.ZoneId.of("UTC")
+        // Two calendar days spanning < 24h (yesterday 20:00 + today 14:00) must divide by 2 days, not 1
+        val yesterdayEvening = java.time.ZonedDateTime.of(2026, 11, 23, 20, 0, 0, 0, zone).toInstant()
+        val todayAfternoon = java.time.ZonedDateTime.of(2026, 11, 24, 14, 0, 0, 0, zone).toInstant()
+        val twoDayInsulins = listOf(
+            InsulinMarker(1L, yesterdayEvening, 40.0, "Basal"),
+            InsulinMarker(2L, todayAfternoon, 40.0, "Basal"),
+            // Exact duplicate timestamp+type+units should be ignored
+            InsulinMarker(3L, todayAfternoon, 40.0, "Basal")
+        )
+        val regimen = InsulinRegimenConfig(basalUnitsPerContainer = 300.0)
+        val twoDayReport = AnalyticsEngine.calculateInsulinConsumption(
+            insulins = twoDayInsulins,
+            regimen = regimen,
+            nowMs = todayAfternoon.toEpochMilli(),
+            zoneId = zone
+        )
+        assertEquals(2, twoDayReport.observedDays)
+        assertEquals(40.0, twoDayReport.basal.avgDailyUnits, 0.1)
+        assertEquals(1200.0, twoDayReport.basal.estimatedMonthlyUnits, 0.1)
+        assertEquals(4.0, twoDayReport.basal.estimatedContainersPerMonth ?: 0.0, 0.1)
+
+        // Incomplete today (only 5U morning bolus when prior 5 days averaged 20U/day) should not dilute average
+        val priorAndPartialToday = (1..5).map { d ->
+            InsulinMarker(
+                id = 10L + d,
+                timestamp = java.time.ZonedDateTime.of(2026, 11, 24 - d, 12, 0, 0, 0, zone).toInstant(),
+                units = 20.0,
+                type = "Rápida"
+            )
+        } + InsulinMarker(
+            id = 99L,
+            timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 8, 0, 0, 0, zone).toInstant(),
+            units = 5.0,
+            type = "Rápida"
+        )
+        val rapidReport = AnalyticsEngine.calculateInsulinConsumption(
+            insulins = priorAndPartialToday,
+            regimen = regimen,
+            nowMs = todayAfternoon.toEpochMilli(),
+            zoneId = zone
+        )
+        assertEquals(20.0, rapidReport.rapid.avgDailyUnits, 0.1)
+        assertEquals(600.0, rapidReport.rapid.estimatedMonthlyUnits, 0.1)
+        assertEquals(6, rapidReport.rapid.doseCount)
+        assertEquals(6, rapidReport.rapid.loggedDays)
+        assertEquals(105.0, rapidReport.rapid.totalPeriodUnits, 0.1)
+    }
+
+    @Test
+    fun `insulin consumption handles missing days without diluting basal and supports premixed`() {
+        val zone = java.time.ZoneId.of("UTC")
+        val nowMs = java.time.ZonedDateTime.of(2026, 11, 24, 18, 0, 0, 0, zone).toInstant().toEpochMilli()
+        // 20 logged days out of a 30-day span at 49U basal each + 10 days of premix 15U
+        val basalEvents = (0 until 20).map { idx ->
+            InsulinMarker(
+                id = idx.toLong() + 1L,
+                timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 9, 0, 0, 0, zone).minusDays(idx.toLong()).toInstant(),
+                units = 49.0,
+                type = "Basal"
+            )
+        }
+        val premixEvents = (0 until 10).map { idx ->
+            InsulinMarker(
+                id = 100L + idx,
+                timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 12, 0, 0, 0, zone).minusDays(idx.toLong()).toInstant(),
+                units = 15.0,
+                type = "Pré-mistura"
+            )
+        }
+        val regimen = InsulinRegimenConfig(isPremixed = true, rapidName = "Ryzodeg")
+        val report = AnalyticsEngine.calculateInsulinConsumption(
+            insulins = basalEvents + premixEvents,
+            regimen = regimen,
+            nowMs = nowMs,
+            zoneId = zone
+        )
+        assertEquals(49.0, report.basal.avgDailyUnits, 0.1)
+        assertEquals("Pré-mistura", report.rapid.category)
+        assertEquals(7.5, report.rapid.avgDailyUnits, 0.1)
+    }
 }

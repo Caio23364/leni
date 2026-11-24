@@ -12,6 +12,7 @@ import com.libre.metabolic.domain.model.LagTimeStatus
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.PredictionPoint
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -245,33 +246,91 @@ object AnalyticsEngine {
     fun calculateInsulinConsumption(
         insulins: List<InsulinMarker>,
         regimen: InsulinRegimenConfig,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): InsulinConsumptionReport {
-        val thirtyDaysAgoMs = nowMs - 30L * 24L * 60L * 60L * 1000L
-        val recent = insulins.filter {
-            val t = it.timestamp.toEpochMilli()
-            t in thirtyDaysAgoMs..nowMs && (it.units ?: 0.0) > 0.0
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+
+        fun normalizeCategory(rawType: String): String? = when {
+            rawType.equals("Basal", ignoreCase = true) -> "Basal"
+            rawType.equals("Rápida", ignoreCase = true) ||
+                rawType.equals("Rapid", ignoreCase = true) ||
+                rawType.contains("mist", ignoreCase = true) ||
+                rawType.contains("premix", ignoreCase = true) -> "Rápida"
+            else -> null
         }
 
-        val oldestMs = recent.minOfOrNull { it.timestamp.toEpochMilli() }
-        val observedDays = if (oldestMs != null) {
-            val rawDays = ((nowMs - oldestMs) / (24.0 * 60.0 * 60.0 * 1000.0)).toInt() + 1
-            rawDays.coerceIn(1, 30)
+        // Filter valid positive doses up to nowMs and defensively remove exact timestamp+type+units duplicates
+        val seenKeys = HashSet<String>()
+        val validAll = insulins
+            .filter { it.timestamp.toEpochMilli() <= nowMs && (it.units ?: 0.0) > 0.0 }
+            .sortedBy { it.timestamp.toEpochMilli() }
+            .filter { marker ->
+                val cat = normalizeCategory(marker.type) ?: return@filter false
+                val unitsKey = ((marker.units ?: 0.0) * 100.0).roundToInt()
+                seenKeys.add("${marker.timestamp.toEpochMilli()}|$cat|$unitsKey")
+            }
+
+        val currentWindowStartMs = nowMs - thirtyDaysMs
+        val hasCurrentWindow = validAll.any { it.timestamp.toEpochMilli() >= currentWindowStartMs }
+        val windowEndMs = if (hasCurrentWindow || validAll.isEmpty()) {
+            nowMs
+        } else {
+            validAll.maxOf { it.timestamp.toEpochMilli() }
+        }
+        val windowStartMs = windowEndMs - thirtyDaysMs
+        val windowEvents = validAll.filter { it.timestamp.toEpochMilli() in windowStartMs..windowEndMs }
+
+        val rapidWindowEvents = windowEvents.filter { normalizeCategory(it.type) == "Rápida" }
+        val basalWindowEvents = windowEvents.filter { normalizeCategory(it.type) == "Basal" }
+
+        val rapidAllEvents = validAll.filter { normalizeCategory(it.type) == "Rápida" }
+        val basalAllEvents = validAll.filter { normalizeCategory(it.type) == "Basal" }
+
+        fun toDailyTotals(events: List<InsulinMarker>): Map<LocalDate, Double> {
+            val map = LinkedHashMap<LocalDate, Double>()
+            for (ev in events) {
+                val date = Instant.ofEpochMilli(ev.timestamp.toEpochMilli()).atZone(zoneId).toLocalDate()
+                map[date] = (map[date] ?: 0.0) + (ev.units ?: 0.0)
+            }
+            return map
+        }
+
+        val rapidDailyMap = toDailyTotals(rapidWindowEvents)
+        val basalDailyMap = toDailyTotals(basalWindowEvents)
+        val allLoggedDates = (rapidDailyMap.keys + basalDailyMap.keys).sorted()
+
+        val observedDays = if (allLoggedDates.isNotEmpty()) {
+            (ChronoUnit.DAYS.between(allLoggedDates.first(), allLoggedDates.last()).toInt() + 1).coerceIn(1, 30)
         } else 1
 
-        val rapidEvents = recent.filter {
-            it.type.equals("Rápida", ignoreCase = true) || it.type.equals("Rapid", ignoreCase = true)
-        }
-        val basalEvents = recent.filter {
-            it.type.equals("Basal", ignoreCase = true)
+        val todayDate = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+        val isLiveWindow = windowEndMs == nowMs
+
+        fun excludeIncompleteToday(dailyMap: Map<LocalDate, Double>): Map<LocalDate, Double> {
+            if (!isLiveWindow || todayDate !in dailyMap) return dailyMap
+            val prior = dailyMap.filterKeys { it.isBefore(todayDate) }
+            if (prior.size < 2) return dailyMap
+            val priorAvg = prior.values.sum() / prior.size.toDouble()
+            val todayTotal = dailyMap[todayDate] ?: 0.0
+            return if (todayTotal < priorAvg * 0.75) prior else dailyMap
         }
 
-        val rapidAvgDaily = if (rapidEvents.isNotEmpty()) {
-            rapidEvents.sumOf { it.units ?: 0.0 } / observedDays.toDouble()
+        val effectiveRapidMap = excludeIncompleteToday(rapidDailyMap)
+        val effectiveBasalMap = excludeIncompleteToday(basalDailyMap)
+        val effectiveAnyDates = effectiveRapidMap.keys + effectiveBasalMap.keys
+
+        val rapidAvgDaily = if (effectiveRapidMap.isNotEmpty()) {
+            val denomDays = if (effectiveAnyDates.isNotEmpty() && effectiveRapidMap.size >= effectiveAnyDates.size * 0.5) {
+                effectiveAnyDates.size.toDouble()
+            } else {
+                effectiveRapidMap.size.toDouble()
+            }
+            effectiveRapidMap.values.sum() / denomDays
         } else 0.0
 
-        val basalLoggedAvg = if (basalEvents.isNotEmpty()) {
-            basalEvents.sumOf { it.units ?: 0.0 } / observedDays.toDouble()
+        val basalLoggedAvg = if (effectiveBasalMap.isNotEmpty()) {
+            effectiveBasalMap.values.sum() / effectiveBasalMap.size.toDouble()
         } else 0.0
         val basalAvgDaily = if (basalLoggedAvg > 0.0) basalLoggedAvg else regimen.basalDailyScheduledUnits.coerceAtLeast(0.0)
 
@@ -282,7 +341,9 @@ object AnalyticsEngine {
             unitsPerContainer: Double,
             avgDaily: Double,
             openedAtMs: Long,
-            matchingEvents: List<InsulinMarker>
+            windowCategoryEvents: List<InsulinMarker>,
+            allCategoryEvents: List<InsulinMarker>,
+            dailyMap: Map<LocalDate, Double>
         ): InsulinConsumptionItem {
             val safeContainer = unitsPerContainer.coerceAtLeast(10.0)
             val safeAvg = round1(avgDaily)
@@ -292,7 +353,7 @@ object AnalyticsEngine {
 
             val validOpened = openedAtMs.takeIf { it > 0L && it <= nowMs }
             val usedSinceOpened = if (validOpened != null) {
-                round1(matchingEvents.filter { it.timestamp.toEpochMilli() >= validOpened }.sumOf { it.units ?: 0.0 })
+                round1(allCategoryEvents.filter { it.timestamp.toEpochMilli() >= validOpened }.sumOf { it.units ?: 0.0 })
             } else 0.0
             val remaining = if (validOpened != null) round1((safeContainer - usedSinceOpened).coerceAtLeast(0.0)) else null
             val daysLeft = if (remaining != null && avgDaily > 0.05) round1(remaining / avgDaily) else null
@@ -309,19 +370,24 @@ object AnalyticsEngine {
                 openedAtEpochMs = validOpened,
                 unitsUsedSinceOpened = usedSinceOpened,
                 remainingUnitsInCurrentContainer = remaining,
-                estimatedDaysLeftInCurrentContainer = daysLeft
+                estimatedDaysLeftInCurrentContainer = daysLeft,
+                loggedDays = dailyMap.size,
+                doseCount = windowCategoryEvents.size,
+                totalPeriodUnits = round1(windowCategoryEvents.sumOf { it.units ?: 0.0 })
             )
         }
 
         return InsulinConsumptionReport(
             rapid = buildItem(
                 name = regimen.rapidName,
-                category = "Rápida",
+                category = if (regimen.isPremixed) "Pré-mistura" else "Rápida",
                 containerLabel = regimen.rapidContainerType,
                 unitsPerContainer = regimen.rapidUnitsPerContainer,
                 avgDaily = rapidAvgDaily,
                 openedAtMs = regimen.rapidContainerOpenedAtMs,
-                matchingEvents = rapidEvents
+                windowCategoryEvents = rapidWindowEvents,
+                allCategoryEvents = rapidAllEvents,
+                dailyMap = rapidDailyMap
             ),
             basal = buildItem(
                 name = regimen.basalName,
@@ -330,7 +396,9 @@ object AnalyticsEngine {
                 unitsPerContainer = regimen.basalUnitsPerContainer,
                 avgDaily = basalAvgDaily,
                 openedAtMs = regimen.basalContainerOpenedAtMs,
-                matchingEvents = basalEvents
+                windowCategoryEvents = basalWindowEvents,
+                allCategoryEvents = basalAllEvents,
+                dailyMap = basalDailyMap
             ),
             observedDays = observedDays
         )

@@ -218,14 +218,26 @@ data class ParsedCsvData(
  */
 object LibreViewCsvParser {
 
-    private val dateTimeFormatters = listOf(
+    private val dayFirstFormatters = listOf(
         DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"),
         DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"),
         DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm"),
         DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm"),
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
-        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"),
-        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
+        DateTimeFormatter.ISO_LOCAL_DATE_TIME
+    )
+
+    private val monthFirstFormatters = listOf(
+        DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm"),
+        DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm"),
+        DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss"),
+        DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss"),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"),
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
         DateTimeFormatter.ISO_LOCAL_DATE_TIME
     )
@@ -254,11 +266,14 @@ object LibreViewCsvParser {
         val glucoseByTs = LinkedHashMap<Long, GlucoseEntity>()
         val meals = mutableListOf<MealEntity>()
         val insulins = mutableListOf<InsulinEntity>()
+        val seenInsulinKeys = HashSet<String>()
         val notes = mutableListOf<ContextEventEntity>()
         var calibrationCount = 0
         var minTs: Long? = null
         var maxTs: Long? = null
         var cols: ColumnMap? = null
+        var delimiter = ','
+        var preferDayFirst = true
 
         var rawLine = reader.readLine()
         var lineIndex = 0
@@ -270,24 +285,38 @@ object LibreViewCsvParser {
                 continue
             }
 
-            val fields = parseCsvLine(line)
+            if (lineIndex == 1 && line.lowercase(Locale.ROOT).let { it.contains("generated on") || it.contains("glucose data") }) {
+                preferDayFirst = false
+            }
+
+            var fields = parseCsvLine(line, delimiter)
+            if (cols == null && delimiter == ',' && fields.size < 5) {
+                val semiFields = parseCsvLine(line, ';')
+                if (semiFields.size >= 10) {
+                    delimiter = ';'
+                    fields = semiFields
+                }
+            }
+
             if (cols == null) {
                 if (looksLikeHeader(fields)) {
+                    val joined = fields.joinToString("|").lowercase(Locale.ROOT)
+                    if (joined.contains("carimbo de data")) {
+                        preferDayFirst = true
+                    }
                     cols = resolveColumns(fields)
-                } else if (lineIndex > 3 && fields.size >= 6 && parseTimestamp(fields.getOrNull(2), zoneId) != null) {
+                    rawLine = reader.readLine()
+                    continue
+                } else if (lineIndex > 3 && fields.size >= 6 && parseTimestamp(fields.getOrNull(2), zoneId, preferDayFirst) != null) {
                     // Headerless LibreView fallback
                     cols = ColumnMap()
                 } else {
                     rawLine = reader.readLine()
                     continue
                 }
-                if (looksLikeHeader(fields)) {
-                    rawLine = reader.readLine()
-                    continue
-                }
             }
 
-            val tsMs = parseTimestamp(fields.getOrNull(cols.timestamp), zoneId)
+            val tsMs = parseTimestamp(fields.getOrNull(cols.timestamp), zoneId, preferDayFirst)
             if (tsMs == null) {
                 rawLine = reader.readLine()
                 continue
@@ -355,23 +384,29 @@ object LibreViewCsvParser {
                     parseDecimal(fields.getOrNull(cols.userChangeInsulin))
                 ).takeIf { it.isNotEmpty() }?.sum()
             if (rapidUnits != null && rapidUnits > 0.0) {
-                insulins += InsulinEntity(
-                    timestampEpochMs = tsMs,
-                    units = rapidUnits,
-                    type = "Rápida",
-                    source = "LibreView CSV"
-                )
+                val key = "$tsMs|Rápida|${(rapidUnits * 100.0).roundToInt()}"
+                if (seenInsulinKeys.add(key)) {
+                    insulins += InsulinEntity(
+                        timestampEpochMs = tsMs,
+                        units = rapidUnits,
+                        type = "Rápida",
+                        source = "LibreView CSV"
+                    )
+                }
             }
 
             // Long/basal insulin
             val longUnits = parseDecimal(fields.getOrNull(cols.longInsulin))
             if (longUnits != null && longUnits > 0.0) {
-                insulins += InsulinEntity(
-                    timestampEpochMs = tsMs,
-                    units = longUnits,
-                    type = "Basal",
-                    source = "LibreView CSV"
-                )
+                val key = "$tsMs|Basal|${(longUnits * 100.0).roundToInt()}"
+                if (seenInsulinKeys.add(key)) {
+                    insulins += InsulinEntity(
+                        timestampEpochMs = tsMs,
+                        units = longUnits,
+                        type = "Basal",
+                        source = "LibreView CSV"
+                    )
+                }
             }
 
             // Free-text observations
@@ -410,36 +445,49 @@ object LibreViewCsvParser {
 
     private fun resolveColumns(headers: List<String>): ColumnMap {
         val norm = headers.map { it.trim().lowercase(Locale.ROOT) }
-        fun findCol(defaultIdx: Int, vararg keywords: String): Int {
-            val idx = norm.indexOfFirst { h -> keywords.any { k -> h.contains(k) } }
-            return if (idx >= 0) idx else defaultIdx
+        fun findCol(vararg keywords: String, exclude: List<String> = emptyList()): Int {
+            return norm.indexOfFirst { h ->
+                keywords.any { k -> h.contains(k) } && exclude.none { ex -> h.contains(ex) }
+            }
         }
 
-        val histIdx = findCol(4, "histórico de glicose", "historic glucose")
-        val scanIdx = findCol(5, "analisar glicose", "scan glucose")
-        val stripIdx = findCol(14, "tira de glicose", "strip glucose")
+        val histIdx = findCol("histórico de glicose", "historico de glicose", "historic glucose")
+        val scanIdx = findCol("analisar glicose", "escanear glicose", "scan glucose")
+        val stripIdx = findCol("tira de glicose", "strip glucose")
 
         return ColumnMap(
-            timestamp = findCol(2, "carimbo de data", "device timestamp"),
-            recordType = findCol(3, "tipo de registro", "record type"),
+            timestamp = findCol("carimbo de data", "device timestamp"),
+            recordType = findCol("tipo de registro", "record type"),
             historicGlucose = histIdx,
             historicIsMmol = norm.getOrNull(histIdx)?.contains("mmol") == true,
             scanGlucose = scanIdx,
             scanIsMmol = norm.getOrNull(scanIdx)?.contains("mmol") == true,
-            rapidInsulin = findCol(7, "insulina de ação rápida (unidades)", "rapid-acting insulin (units)"),
-            carbsGrams = findCol(9, "carboidratos (gramas)", "carbohydrates (grams)"),
-            carbsServings = findCol(10, "carboidratos (porções)", "carbohydrates (servings)"),
-            longInsulin = findCol(12, "insulina de ação prolongada (unidades)", "long-acting insulin (units)"),
-            notes = findCol(13, "observações", "notes"),
+            rapidInsulin = findCol(
+                "insulina de ação rápida (unidades)",
+                "insulina de acao rapida (unidades)",
+                "rapid-acting insulin (units)",
+                "rapid acting insulin (units)",
+                exclude = listOf("não numérica", "nao numerica", "non-numeric")
+            ),
+            carbsGrams = findCol("carboidratos (gramas)", "carbohydrates (grams)"),
+            carbsServings = findCol("carboidratos (porções)", "carboidratos (porcoes)", "carbohydrates (servings)"),
+            longInsulin = findCol(
+                "insulina de ação prolongada (unidades)",
+                "insulina de acao prolongada (unidades)",
+                "long-acting insulin (units)",
+                "long acting insulin (units)",
+                exclude = listOf("não numérica", "nao numerica", "non-numeric")
+            ),
+            notes = findCol("observações", "observacoes", "notes"),
             stripGlucose = stripIdx,
             stripIsMmol = norm.getOrNull(stripIdx)?.contains("mmol") == true,
-            mealInsulin = findCol(16, "insulina de refeição", "meal insulin"),
-            correctionInsulin = findCol(17, "insulina de correção", "correction insulin"),
-            userChangeInsulin = findCol(18, "alteração do usuário", "user change insulin")
+            mealInsulin = findCol("insulina de refeição", "insulina de refeicao", "meal insulin"),
+            correctionInsulin = findCol("insulina de correção", "insulina de correcao", "correction insulin"),
+            userChangeInsulin = findCol("alteração do usuário", "alteracao do usuario", "user change insulin")
         )
     }
 
-    internal fun parseCsvLine(line: String): List<String> {
+    internal fun parseCsvLine(line: String, delimiter: Char = ','): List<String> {
         val out = ArrayList<String>(21)
         val current = StringBuilder()
         var inQuotes = false
@@ -455,7 +503,7 @@ object LibreViewCsvParser {
                         inQuotes = !inQuotes
                     }
                 }
-                ch == ',' && !inQuotes -> {
+                ch == delimiter && !inQuotes -> {
                     out.add(current.toString())
                     current.setLength(0)
                 }
@@ -467,9 +515,10 @@ object LibreViewCsvParser {
         return out
     }
 
-    private fun parseTimestamp(raw: String?, zoneId: ZoneId): Long? {
+    private fun parseTimestamp(raw: String?, zoneId: ZoneId, preferDayFirst: Boolean = true): Long? {
         val text = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        for (formatter in dateTimeFormatters) {
+        val formatters = if (preferDayFirst) dayFirstFormatters else monthFirstFormatters
+        for (formatter in formatters) {
             val parsed = runCatching { LocalDateTime.parse(text, formatter) }.getOrNull()
             if (parsed != null) {
                 return parsed.atZone(zoneId).toInstant().toEpochMilli()
@@ -540,9 +589,23 @@ class LibreViewImporter @Inject constructor(
         var insertedNotes = 0
 
         database.withTransaction {
+            val minTs = parsed.minTimestampMs
+            val maxTs = parsed.maxTimestampMs
+            if (minTs != null && maxTs != null) {
+                val pdfGraceMs = 12L * 60L * 60_000L
+                val windowStart = minTs - pdfGraceMs
+                val windowEnd = maxTs + pdfGraceMs
+                if (parsed.meals.isNotEmpty()) {
+                    mealDao.deleteBySourceInWindow("LibreView PDF", windowStart, windowEnd)
+                }
+                if (parsed.insulins.isNotEmpty()) {
+                    insulinDao.deleteBySourceInWindow("LibreView PDF", windowStart, windowEnd)
+                }
+            }
+
             if (parsed.glucoseReadings.isNotEmpty()) {
-                val minWindow = (parsed.minTimestampMs ?: 0L) - 5 * 60_000L
-                val maxWindow = (parsed.maxTimestampMs ?: Long.MAX_VALUE) + 5 * 60_000L
+                val minWindow = (minTs ?: 0L) - 5 * 60_000L
+                val maxWindow = (maxTs ?: Long.MAX_VALUE) + 5 * 60_000L
                 val existingGlucose = glucoseDao.getReadingsBetween(minWindow, maxWindow)
                 val newGlucose = LibreViewReconciler.reconcileGlucose(existingGlucose, parsed.glucoseReadings)
                 insertedGlucose = newGlucose.size

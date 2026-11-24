@@ -40,7 +40,7 @@ data class OpenAiFunctionDef(
 
 @Serializable
 data class OpenAiTool(
-    val type: String = "function",
+    val type: String,
     val function: OpenAiFunctionDef
 )
 
@@ -53,7 +53,7 @@ data class OpenAiToolCallFunction(
 @Serializable
 data class OpenAiToolCall(
     val id: String,
-    val type: String = "function",
+    val type: String,
     val function: OpenAiToolCallFunction
 )
 
