@@ -16,11 +16,13 @@ import com.libre.metabolic.data.local.db.ProfileDao
 import com.libre.metabolic.data.remote.GeminiDirectService
 import com.libre.metabolic.data.remote.LibreDirectClient
 import com.libre.metabolic.data.remote.NightscoutDirectClient
+import com.libre.metabolic.data.remote.ToolExecutionResult
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
+import com.libre.metabolic.domain.model.ChatReply
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
@@ -37,6 +39,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -376,13 +384,16 @@ class MetabolicRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String> =
+    override suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<ChatReply> =
         withContext(Dispatchers.IO) {
             coroutineScope {
                 val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
                 val modelDeferred = async { preferencesManager.getGeminiModel() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+                val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
                 val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val insulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
+                val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity() }
                 val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
                 val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
                 val tacoDeferred = async { tacoKnowledgeBase.search(lastUserQuery) }
@@ -390,40 +401,177 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val apiKey = apiKeyDeferred.await()
                 val model = modelDeferred.await()
                 val readings = readingsDeferred.await()
+                val recentInsulins = insulinsDeferred.await()
+                val profile = profileDeferred.await()
                 val physio = physioDeferred.await()
                 val tacoContext = tacoDeferred.await()
 
-                val metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value })
+                val metrics = AnalyticsEngine.calculateMetrics(
+                    glucoseValues = readings.map { it.value },
+                    targetMin = profile.targetMin,
+                    targetMax = profile.targetMax
+                )
+                val iob = AnalyticsEngine.calculateActiveInsulin(recentInsulins)
                 val latest = readings.lastOrNull()
                 val photoGuidance = if (attachment != null) {
-                    "O usuário enviou uma FOTO do prato. Estime os gramas de cada alimento visível, cruze com a Tabela TACO e calcule carboidratos líquidos e carga glicêmica estimada."
+                    "O usuário enviou uma FOTO do prato. Estime os gramas de cada alimento visível, consulte `search_taco` se necessário e calcule carboidratos líquidos e carga glicêmica estimada."
                 } else ""
 
                 val systemPrompt = """
-                    Você é a "Metabolic Intelligence", uma IA especialista em estabilidade glicêmica conversando com o paciente.
-                    Seja MUITO conciso, calmo e educativo (como mensagem de WhatsApp).
+                    Você é Leni, uma IA especialista em inteligência metabólica e estabilidade glicêmica conversando com o paciente.
+                    Responda no mesmo idioma da mensagem do usuário (Português ou Inglês).
+                    Seja conciso, calmo, claro e bem estruturado (use listas curtas com `-` e **negrito** apenas em números ou pontos-chave).
+                    Você possui ferramentas (tools) para registrar ações reais no diário do usuário:
+                    - Use `record_meal` quando o usuário pedir para registrar/anotar uma refeição ou carboidratos.
+                    - Use `record_insulin` quando pedir para registrar/aplicar uma dose de insulina ('Rápida' ou 'Basal').
+                    - Use `calibrate_glucose` quando informar uma glicemia capilar/ponta de dedo para calibrar.
+                    - Use `record_context_event` para registrar exercício, estresse, sintomas ou notas.
+                    - Use `search_taco` para consultar alimentos na Tabela TACO brasileira quando não estiverem no contexto abaixo.
+                    - Use `get_metabolic_summary` para ver detalhes completos do perfil, histórico recente e métricas de 14 dias.
+                    Nunca afirme ter registrado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
+
                     Estado atual (24h):
                     - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
-                    - TIR (alvo 70-180): ${metrics.tir}% | CV: ${metrics.cv}%
+                    - Faixa-alvo: ${profile.targetMin.toInt()}–${profile.targetMax.toInt()} mg/dL
+                    - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes)
+                    - TIR 24h: ${metrics.tir}% | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     $photoGuidance
                     $tacoContext
                 """.trimIndent()
 
-                val conversationText = history.takeLast(6).joinToString("\n") { msg ->
-                    val prefix = if (msg.role == "model") "Assistente" else "Usuário"
-                    "$prefix: ${msg.content}"
-                }
-
-                geminiDirectService.generateReply(
+                geminiDirectService.generateReplyWithTools(
                     apiKey = apiKey,
                     model = model,
                     systemPrompt = systemPrompt,
-                    userPrompt = conversationText,
-                    attachment = attachment
+                    history = history,
+                    attachment = attachment,
+                    toolExecutor = { name, args -> executeChatTool(name, args) }
                 )
             }
         }
+
+    private suspend fun executeChatTool(name: String, args: JsonObject?): ToolExecutionResult {
+        return when (name) {
+            "record_meal" -> {
+                val carbs = args?.get("carbs_grams")?.jsonPrimitive?.doubleOrNull
+                val desc = args?.get("description")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (carbs == null || carbs < 0.0) {
+                    ToolExecutionResult(buildJsonObject { put("error", "carbs_grams inválido") })
+                } else {
+                    mealDao.insert(
+                        MealEntity(
+                            timestampEpochMs = System.currentTimeMillis(),
+                            carbsGrams = carbs,
+                            description = desc.ifBlank { "Via Copiloto IA" },
+                            source = "IA Copiloto"
+                        )
+                    )
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("status", "saved")
+                            put("carbs_grams", carbs)
+                            put("description", desc)
+                        },
+                        label = "🍽️ ${carbs.toInt()}g ${desc.take(24)}".trim()
+                    )
+                }
+            }
+            "record_insulin" -> {
+                val units = args?.get("units")?.jsonPrimitive?.doubleOrNull
+                val rawType = args?.get("type")?.jsonPrimitive?.contentOrNull ?: "Rápida"
+                val type = if (rawType.equals("Basal", ignoreCase = true)) "Basal" else "Rápida"
+                if (units == null || units <= 0.0) {
+                    ToolExecutionResult(buildJsonObject { put("error", "units inválido") })
+                } else {
+                    insulinDao.insert(
+                        InsulinEntity(
+                            timestampEpochMs = System.currentTimeMillis(),
+                            units = units,
+                            type = type,
+                            source = "IA Copiloto"
+                        )
+                    )
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("status", "saved")
+                            put("units", units)
+                            put("type", type)
+                        },
+                        label = "💉 ${units}U ($type)"
+                    )
+                }
+            }
+            "calibrate_glucose" -> {
+                val value = args?.get("value_mg_dl")?.jsonPrimitive?.doubleOrNull
+                if (value == null || value !in 20.0..600.0) {
+                    ToolExecutionResult(buildJsonObject { put("error", "value_mg_dl inválido (20-600)") })
+                } else {
+                    calibrateGlucose(value)
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("status", "saved")
+                            put("value_mg_dl", value)
+                        },
+                        label = "🩸 Calibração ${value.toInt()} mg/dL"
+                    )
+                }
+            }
+            "record_context_event" -> {
+                val eventType = args?.get("event_type")?.jsonPrimitive?.contentOrNull?.ifBlank { "Nota" } ?: "Nota"
+                val desc = args?.get("description")?.jsonPrimitive?.contentOrNull.orEmpty()
+                contextEventDao.insert(
+                    ContextEventEntity(
+                        timestampEpochMs = System.currentTimeMillis(),
+                        insightId = null,
+                        eventType = eventType,
+                        description = desc
+                    )
+                )
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("status", "saved")
+                        put("event_type", eventType)
+                        put("description", desc)
+                    },
+                    label = "📝 $eventType"
+                )
+            }
+            "search_taco" -> {
+                val query = args?.get("query")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val hits = tacoKnowledgeBase.search(query)
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("query", query)
+                        put("results", hits.ifBlank { "Nenhum alimento encontrado na Tabela TACO para '$query'." })
+                    },
+                    label = "🥗 TACO: $query"
+                )
+            }
+            "get_metabolic_summary" -> {
+                val dash = getDashboard().getOrNull()
+                val recentMeals = mealDao.getRecentMeals().take(3)
+                    .joinToString("; ") { "${it.carbsGrams ?: 0.0}g (${it.description.orEmpty()})" }
+                val recentInsulins = insulinDao.getRecentInsulins().take(3)
+                    .joinToString("; ") { "${it.units ?: 0.0}U ${it.type}" }
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("tir_14d_percent", dash?.metrics?.tir ?: 0.0)
+                        put("cv_14d_percent", dash?.metrics?.cv ?: 0.0)
+                        put("gmi_14d_percent", dash?.metrics?.gmi ?: 0.0)
+                        put("mean_14d_mg_dl", dash?.metrics?.mean ?: 0.0)
+                        put("active_insulin_u", dash?.activeInsulin?.activeUnits ?: 0.0)
+                        put("target_min", dash?.profile?.targetMin ?: 70.0)
+                        put("target_max", dash?.profile?.targetMax ?: 180.0)
+                        put("recent_meals", recentMeals.ifBlank { "Nenhuma" })
+                        put("recent_insulins", recentInsulins.ifBlank { "Nenhuma" })
+                    },
+                    label = "📊 Resumo 14d"
+                )
+            }
+            else -> ToolExecutionResult(buildJsonObject { put("error", "Tool desconhecida: $name") })
+        }
+    }
 
     override suspend fun getProfile(): Result<MetabolicProfile> = withContext(Dispatchers.IO) {
         runCatching {

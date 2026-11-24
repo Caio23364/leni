@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +34,7 @@ import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -142,6 +146,54 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
         }
     }
 
+    val libreViewFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { viewModel.importLibreViewFile(it) }
+    }
+
+    state.libreViewImportResult?.let { summary ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLibreViewImportResult,
+            title = { Text(stringResource(R.string.settings_libreview_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${summary.fileName} (${summary.format})", style = MaterialTheme.typography.labelLarge)
+                    summary.dateRange?.let {
+                        Text(stringResource(R.string.settings_libreview_period, it))
+                    }
+                    if (summary.glucoseReadingsImported > 0) {
+                        Text(stringResource(R.string.settings_libreview_glucose_count, summary.glucoseReadingsImported))
+                    }
+                    if (summary.calibrationReadingsImported > 0) {
+                        Text(stringResource(R.string.settings_libreview_strip_count, summary.calibrationReadingsImported))
+                    }
+                    if (summary.mealsImported > 0) {
+                        Text(stringResource(R.string.settings_libreview_meals_count, summary.mealsImported))
+                    }
+                    if (summary.insulinsImported > 0) {
+                        Text(stringResource(R.string.settings_libreview_insulin_count, summary.insulinsImported))
+                    }
+                    if (summary.notesImported > 0) {
+                        Text(stringResource(R.string.settings_libreview_notes_count, summary.notesImported))
+                    }
+                    summary.targetsUpdated?.let {
+                        Text(stringResource(R.string.settings_libreview_targets_updated, it))
+                    }
+                    summary.reportSummary?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissLibreViewImportResult) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -191,6 +243,55 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                     )
                     Button(onClick = { viewModel.saveAndSyncLibre(libreEmailText, librePasswordText, libreRegionText) }) {
                         Text(stringResource(R.string.settings_libre_save_sync))
+                    }
+                }
+            }
+        }
+
+        // LibreView File Import (.csv / .pdf)
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_libreview_import_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_libreview_import_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            enabled = !state.isImportingLibreView,
+                            onClick = {
+                                libreViewFileLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "text/plain",
+                                        "application/pdf",
+                                        "*/*"
+                                    )
+                                )
+                            }
+                        ) {
+                            if (state.isImportingLibreView) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp).padding(end = 4.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text(stringResource(R.string.settings_libreview_importing))
+                            } else {
+                                Text(stringResource(R.string.settings_libreview_import_btn))
+                            }
+                        }
                     }
                 }
             }

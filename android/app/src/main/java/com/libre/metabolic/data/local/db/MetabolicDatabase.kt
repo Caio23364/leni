@@ -108,8 +108,14 @@ interface MealDao {
     @Query("SELECT * FROM meal_events ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentMeals(): List<MealEntity>
 
+    @Query("SELECT timestampEpochMs FROM meal_events")
+    suspend fun getAllTimestamps(): List<Long>
+
     @Insert
     suspend fun insert(meal: MealEntity): Long
+
+    @Insert
+    suspend fun insertAll(meals: List<MealEntity>)
 
     @Query("DELETE FROM meal_events WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -123,8 +129,14 @@ interface InsulinDao {
     @Query("SELECT * FROM insulin_events ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentInsulins(): List<InsulinEntity>
 
+    @Query("SELECT timestampEpochMs || '|' || type FROM insulin_events")
+    suspend fun getExistingKeys(): List<String>
+
     @Insert
     suspend fun insert(insulin: InsulinEntity): Long
+
+    @Insert
+    suspend fun insertAll(insulins: List<InsulinEntity>)
 
     @Query("DELETE FROM insulin_events WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -135,8 +147,14 @@ interface ContextEventDao {
     @Query("SELECT * FROM context_events ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentEvents(): List<ContextEventEntity>
 
+    @Query("SELECT timestampEpochMs || '|' || eventType FROM context_events")
+    suspend fun getExistingKeys(): List<String>
+
     @Insert
     suspend fun insert(event: ContextEventEntity): Long
+
+    @Insert
+    suspend fun insertAll(events: List<ContextEventEntity>)
 
     @Query("DELETE FROM context_events WHERE id = :id")
     suspend fun deleteById(id: Long)

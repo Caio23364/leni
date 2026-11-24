@@ -149,7 +149,12 @@ class AnalyticsAndToolsTest {
 
         val insights = PatternEngine.getAllInsights(readings, meals, insulins)
         assertTrue(insights.isNotEmpty())
-        assertTrue(insights.none { it.text.contains("Aprendendo seu metabolismo") })
-        assertTrue(insights.any { it.text.contains("caiu muito") || it.text.contains("subiu rápido") || it.text.contains("refeição") })
+        assertTrue(insights.none {
+            it.text.contains("Aprendendo seu metabolismo") || it.text.contains("Learning your metabolism")
+        })
+        assertTrue(insights.any {
+            it.text.contains("caiu muito") || it.text.contains("subiu rápido") || it.text.contains("refeição") ||
+                it.text.contains("dropped low") || it.text.contains("rose rapidly") || it.text.contains("meal")
+        })
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,6 +42,17 @@ class OpenFdaClient @Inject constructor(
     private val client: OkHttpClient,
     private val json: Json
 ) {
+    private fun isPt(): Boolean = Locale.getDefault().language.equals("pt", ignoreCase = true)
+
+    private fun truncateAtWordBoundary(text: String, maxChars: Int = 360): String {
+        val normalized = text.trim().replace(Regex("\\s+"), " ")
+        if (normalized.length <= maxChars) return normalized
+        val slice = normalized.substring(0, maxChars)
+        val lastSpace = slice.lastIndexOf(' ')
+        val cut = if (lastSpace > maxChars / 2) slice.substring(0, lastSpace) else slice
+        return "${cut.trimEnd('.', ',', ';', ':')}..."
+    }
+
     private val ptToEnActiveIngredient = mapOf(
         "metformina" to "metformin",
         "glifage" to "metformin",
@@ -87,6 +99,7 @@ class OpenFdaClient @Inject constructor(
 
     suspend fun lookupMedication(query: String): Result<MedicationLabelInfo> = withContext(Dispatchers.IO) {
         runCatching {
+            val pt = isPt()
             val clean = query.trim().lowercase()
             val mappedQuery = ptToEnActiveIngredient[clean] ?: query.trim()
             val encoded = URLEncoder.encode("\"$mappedQuery\"", "UTF-8")
@@ -95,33 +108,47 @@ class OpenFdaClient @Inject constructor(
 
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Medicamento \"$query\" não encontrado na OpenFDA.")
+                    throw IllegalStateException(
+                        if (pt) "Medicamento \"$query\" não encontrado na OpenFDA."
+                        else "Medication \"$query\" not found in OpenFDA."
+                    )
                 }
                 val raw = resp.body?.string().orEmpty()
                 val dto = json.decodeFromString<OpenFdaResponseDto>(raw)
                 val first = dto.results.firstOrNull()
-                    ?: throw IllegalStateException("Nenhuma bula encontrada para \"$query\".")
+                    ?: throw IllegalStateException(
+                        if (pt) "Nenhuma bula encontrada para \"$query\"."
+                        else "No label found for \"$query\"."
+                    )
 
                 val title = first.openFda?.brandName?.firstOrNull()
                     ?: first.openFda?.genericName?.firstOrNull()
                     ?: query
 
-                val warningText = (first.warnings.firstOrNull() ?: first.drugInteractions.firstOrNull() ?: first.indications.firstOrNull() ?: "")
-                    .take(360)
+                val rawSummary = first.warnings.firstOrNull()
+                    ?: first.drugInteractions.firstOrNull()
+                    ?: first.indications.firstOrNull()
+                    ?: ""
+                val warningText = truncateAtWordBoundary(rawSummary, 360)
 
                 val lower = (first.warnings + first.drugInteractions).joinToString(" ").lowercase()
                 val glycemicNote = when {
                     "hypoglycemia" in lower || "blood glucose" in lower ->
-                        "⚠️ A bula menciona risco de alteração na glicemia (hipo ou hiperglicemia). Monitore mais vezes ao iniciar ou ajustar."
+                        if (pt) "⚠️ A bula menciona risco de alteração na glicemia (hipo ou hiperglicemia). Monitore mais vezes ao iniciar ou ajustar."
+                        else "⚠️ Label mentions blood glucose impact (hypoglycemia or hyperglycemia). Monitor more closely when starting or adjusting."
                     "corticosteroid" in lower || "prednisone" in lower ->
-                        "⚠️ Corticoides costumam elevar a resistência à insulina e a glicemia pós-prandial."
+                        if (pt) "⚠️ Corticoides costumam elevar a resistência à insulina e a glicemia pós-prandial."
+                        else "⚠️ Corticosteroids often increase insulin resistance and post-meal glucose."
                     else ->
-                        "ℹ️ Consulte seu médico ou farmacêutico sobre ajustes de dose ou horários."
+                        if (pt) "ℹ️ Consulte seu médico ou farmacêutico sobre ajustes de dose ou horários."
+                        else "ℹ️ Consult your doctor or pharmacist regarding dosing and timing."
                 }
 
                 MedicationLabelInfo(
                     name = title,
-                    summary = warningText.ifBlank { "Sem resumo de advertências disponível." },
+                    summary = warningText.ifBlank {
+                        if (pt) "Sem resumo de advertências disponível." else "No warning summary available."
+                    },
                     glycemicNote = glycemicNote
                 )
             }

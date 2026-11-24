@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,21 +41,109 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
+private fun formatMarkdownToAnnotatedString(raw: String, codeBg: Color): AnnotatedString {
+    return buildAnnotatedString {
+        val lines = raw.replace("\r\n", "\n").split('\n')
+        lines.forEachIndexed { lineIdx, rawLine ->
+            val trimmed = rawLine.trimStart()
+            val headingMatch = Regex("^#{1,4}\\s+(.*)$").matchEntire(trimmed)
+            when {
+                trimmed == "---" || trimmed == "***" -> {
+                    withStyle(SpanStyle(color = Color.Gray.copy(alpha = 0.5f))) {
+                        append("──────────")
+                    }
+                }
+                headingMatch != null -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        appendInlineMarkdown(headingMatch.groupValues[1], codeBg)
+                    }
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                    append("• ")
+                    appendInlineMarkdown(trimmed.drop(2), codeBg)
+                }
+                else -> appendInlineMarkdown(rawLine, codeBg)
+            }
+            if (lineIdx < lines.lastIndex) append('\n')
+        }
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBg: Color) {
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        appendInlineMarkdown(text.substring(i + 2, end), codeBg)
+                    }
+                    i = end + 2
+                } else {
+                    append("**")
+                    i += 2
+                }
+            }
+            text.startsWith("`", i) -> {
+                val end = text.indexOf('`', i + 1)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('`')
+                    i += 1
+                }
+            }
+            text.startsWith("*", i) && !text.startsWith("**", i) -> {
+                val end = text.indexOf('*', i + 1)
+                if (end != -1 && end > i + 1) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('*')
+                    i += 1
+                }
+            }
+            else -> {
+                append(text[i])
+                i += 1
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiChatScreen(viewModel: AiChatViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var inputText by remember { mutableStateOf("") }
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val codeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -60,24 +151,27 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         }
     }
 
-    val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let { selectedUri ->
-            val textToSend = inputText
+            val currentPrompt = inputText
             inputText = ""
-            scope.launch(Dispatchers.IO) {
-                val oneHourAgo = System.currentTimeMillis() - 3600_000L
-                context.cacheDir.listFiles { file ->
-                    file.name.startsWith("meal_") && file.name.endsWith(".jpg") && file.lastModified() < oneHourAgo
-                }?.forEach { it.delete() }
+            scope.launch {
+                val tempFile = withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val oneHourMs = 60 * 60 * 1000L
+                    context.cacheDir.listFiles { _, name -> name.startsWith("meal_") && name.endsWith(".jpg") }
+                        ?.filter { now - it.lastModified() > oneHourMs }
+                        ?.forEach { it.delete() }
 
-                val tempFile = File(context.cacheDir, "meal_${System.currentTimeMillis()}.jpg")
-                context.contentResolver.openInputStream(selectedUri)?.use { input ->
-                    tempFile.outputStream().use { output -> input.copyTo(output) }
+                    val targetFile = File(context.cacheDir, "meal_$now.jpg")
+                    context.contentResolver.openInputStream(selectedUri)?.use { input ->
+                        targetFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    targetFile
                 }
-                viewModel.sendMessage(textToSend, tempFile)
+                viewModel.sendMessage(currentPrompt, tempFile)
             }
         }
     }
@@ -93,26 +187,69 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         ) {
             items(state.messages, key = { it.id }) { msg ->
                 val isUser = msg.role == "user"
+                val formattedText = remember(msg.content, isUser) {
+                    if (isUser) AnnotatedString(msg.content)
+                    else formatMarkdownToAnnotatedString(msg.content, codeBg)
+                }
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(
-                            topStart = 18.dp,
-                            topEnd = 18.dp,
-                            bottomStart = if (isUser) 18.dp else 4.dp,
-                            bottomEnd = if (isUser) 4.dp else 18.dp
-                        ),
-                        color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.widthIn(max = 300.dp)
+                    Column(
+                        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = msg.content,
-                            modifier = Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        )
+                        if (!isUser && msg.executedTools.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.widthIn(max = 310.dp)
+                            ) {
+                                msg.executedTools.forEach { toolLabel ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = toolLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(
+                                topStart = 18.dp,
+                                topEnd = 18.dp,
+                                bottomStart = if (isUser) 18.dp else 4.dp,
+                                bottomEnd = if (isUser) 4.dp else 18.dp
+                            ),
+                            color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.widthIn(max = 310.dp)
+                        ) {
+                            Text(
+                                text = formattedText,
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }

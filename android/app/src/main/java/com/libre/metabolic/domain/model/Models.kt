@@ -134,5 +134,11 @@ data class ChatMessage(
     val role: String, // "user" or "model"
     val content: String,
     val timestamp: Instant = Instant.now(),
-    val imageUri: String? = null
+    val imageUri: String? = null,
+    val executedTools: List<String> = emptyList()
+)
+
+data class ChatReply(
+    val text: String,
+    val executedTools: List<String> = emptyList()
 )

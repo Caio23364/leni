@@ -29,8 +29,8 @@ class GlucoseSyncWorker @AssistedInject constructor(
         return try {
             repository.syncLibre()
 
-            // Retain 30 days of local readings to prevent unbounded DB growth
-            val cutoffMs = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
+            // Retain 365 days of local readings to preserve imported LibreView CSV history
+            val cutoffMs = Instant.now().minus(365, ChronoUnit.DAYS).toEpochMilli()
             glucoseDao.deleteOlderThan(cutoffMs)
 
             val chartResult = repository.getChartData()

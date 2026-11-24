@@ -108,6 +108,12 @@
     <string name="ai_analyzing">Analisando contexto metabólico...</string>
     <string name="ai_cd_photo">Enviar foto do prato</string>
     <string name="ai_cd_send">Enviar</string>
+    <string name="scanner_title">Escanear Código de Barras</string>
+    <string name="scanner_permission_hint">Permita o acesso à câmera para ler códigos EAN-13 offline.</string>
+    <string name="scanner_allow_camera">Permitir Câmera</string>
+    <string name="scanner_aim_hint">Aponte para o código de barras do alimento (Open Food Facts).</string>
+    <string name="scanner_manual_hint">Código (ex: 7891000100103)</string>
+    <string name="scanner_manual_lookup">Buscar Código</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Configurações</string>
@@ -174,6 +180,18 @@
     <string name="settings_backup_title">Migração &amp; Backup de Configurações</string>
     <string name="settings_backup_export">Exportar JSON</string>
     <string name="settings_backup_import">Importar JSON</string>
+    <string name="settings_libreview_import_title">Importar Dados LibreView (.csv / .pdf)</string>
+    <string name="settings_libreview_import_desc">Importe exportações CSV (100% offline: histórico, scans, tiras, carboidratos, insulina e notas) ou relatórios PDF AGP do LibreView (extração inteligente de metas, métricas e registros diários).</string>
+    <string name="settings_libreview_import_btn">Selecionar .csv ou .pdf</string>
+    <string name="settings_libreview_importing">Importando…</string>
+    <string name="settings_libreview_dialog_title">Importação LibreView concluída</string>
+    <string name="settings_libreview_period">Período: %1$s</string>
+    <string name="settings_libreview_glucose_count">• Leituras de glicose (CGM/Scan): %1$d</string>
+    <string name="settings_libreview_strip_count">• Tiras capilares (calibração): %1$d</string>
+    <string name="settings_libreview_meals_count">• Refeições / Carboidratos: %1$d</string>
+    <string name="settings_libreview_insulin_count">• Doses de insulina: %1$d</string>
+    <string name="settings_libreview_notes_count">• Notas e resumo de contexto: %1$d</string>
+    <string name="settings_libreview_targets_updated">• Faixa-alvo atualizada: %1$s</string>
 
     <!-- Android Auto Car Screen & Alerts -->
     <string name="car_no_reading">-- mg/dL • Sem leitura recente</string>

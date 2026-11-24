@@ -11,15 +11,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+
+private fun isPortugueseLocale(): Boolean =
+    Locale.getDefault().language.equals("pt", ignoreCase = true)
+
+private fun defaultWelcomeMessage(): String = if (isPortugueseLocale()) {
+    "Olá! Sou o **Leni**, seu copiloto metabólico.\n- Analiso sua glicemia e insulina ativa (IOB)\n- Consulto a **Tabela TACO** e fotos de pratos\n- Registro refeições, insulina, calibrações e notas para você"
+} else {
+    "Hi! I'm **Leni**, your metabolic copilot.\n- I analyze your glucose and active insulin (IOB)\n- I look up nutrition values and meal photos\n- I can log meals, insulin, calibrations, and notes for you"
+}
 
 data class AiChatUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             id = "welcome",
             role = "model",
-            content = "Olá! Sou seu copiloto metabólico. Posso analisar sua glicemia das últimas 24h, estimar carboidratos pela tabela TACO e analisar fotos de pratos."
+            content = defaultWelcomeMessage()
         )
     ),
     val isSending: Boolean = false,
@@ -37,10 +47,16 @@ class AiChatViewModel @Inject constructor(
     fun sendMessage(text: String, attachmentFile: File? = null) {
         if (text.isBlank() && attachmentFile == null) return
 
+        val photoLabel = if (isPortugueseLocale()) {
+            "📷 Foto enviada para análise nutricional"
+        } else {
+            "📷 Meal photo sent for nutrition analysis"
+        }
+
         val userMsg = ChatMessage(
             id = UUID.randomUUID().toString(),
             role = "user",
-            content = text.ifBlank { "📷 Foto enviada para análise nutricional" },
+            content = text.ifBlank { photoLabel },
             imageUri = attachmentFile?.absolutePath
         )
 
@@ -53,15 +69,21 @@ class AiChatViewModel @Inject constructor(
                     val botMsg = ChatMessage(
                         id = UUID.randomUUID().toString(),
                         role = "model",
-                        content = reply
+                        content = reply.text,
+                        executedTools = reply.executedTools
                     )
                     _uiState.update { it.copy(messages = it.messages + botMsg, isSending = false) }
                 }
                 .onFailure { err ->
+                    val prefix = if (isPortugueseLocale()) {
+                        "Erro ao conectar com o copiloto"
+                    } else {
+                        "Copilot connection error"
+                    }
                     _uiState.update {
                         it.copy(
                             isSending = false,
-                            error = "Erro ao conectar com o copiloto: ${err.message}"
+                            error = "$prefix: ${err.message}"
                         )
                     }
                 }

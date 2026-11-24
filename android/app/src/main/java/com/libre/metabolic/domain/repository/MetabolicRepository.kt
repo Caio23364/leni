@@ -3,6 +3,7 @@ package com.libre.metabolic.domain.repository
 import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
+import com.libre.metabolic.domain.model.ChatReply
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
@@ -25,7 +26,7 @@ interface MetabolicRepository {
     suspend fun recordInsulin(units: Double?, type: String): Result<Unit>
     suspend fun recordContextEvent(insightId: Long, answer: String, description: String?): Result<Unit>
     suspend fun deleteEvent(category: String, id: Long): Result<Unit>
-    suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<String>
+    suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<ChatReply>
     suspend fun getProfile(): Result<MetabolicProfile>
     suspend fun updateProfile(
         age: Int?,

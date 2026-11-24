@@ -1,10 +1,13 @@
 package com.libre.metabolic.ui.screens.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
+import com.libre.metabolic.data.local.LibreViewImportResult
+import com.libre.metabolic.data.local.LibreViewImporter
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.SettingsBackupManager
 import com.libre.metabolic.domain.repository.MetabolicRepository
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -27,7 +31,9 @@ data class SettingsUiState(
     val targetMaxInput: String = "180",
     val ageInput: String = "",
     val weightInput: String = "",
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val isImportingLibreView: Boolean = false,
+    val libreViewImportResult: LibreViewImportResult? = null
 )
 
 @HiltViewModel
@@ -35,7 +41,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesManager: PreferencesManager,
     private val healthConnectManager: HealthConnectManager,
     private val repository: MetabolicRepository,
-    private val backupManager: SettingsBackupManager
+    private val backupManager: SettingsBackupManager,
+    private val libreViewImporter: LibreViewImporter
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -259,5 +266,51 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update { it.copy(statusMessage = "Erro ao importar: ${err.message}") }
                 }
         }
+    }
+
+    fun importLibreViewFile(uri: Uri) {
+        val isPt = Locale.getDefault().language.startsWith("pt", ignoreCase = true)
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isImportingLibreView = true,
+                    libreViewImportResult = null,
+                    statusMessage = if (isPt) "Processando arquivo LibreView..." else "Processing LibreView file..."
+                )
+            }
+            libreViewImporter.importFromUri(uri)
+                .onSuccess { result ->
+                    if (result.targetsUpdated != null) {
+                        loadProfile()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isImportingLibreView = false,
+                            libreViewImportResult = result,
+                            statusMessage = if (isPt) {
+                                "Importação LibreView (${result.format}) concluída: ${result.fileName}"
+                            } else {
+                                "LibreView (${result.format}) import complete: ${result.fileName}"
+                            }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isImportingLibreView = false,
+                            statusMessage = if (isPt) {
+                                "Erro ao importar LibreView: ${err.message}"
+                            } else {
+                                "LibreView import error: ${err.message}"
+                            }
+                        )
+                    }
+                }
+        }
+    }
+
+    fun dismissLibreViewImportResult() {
+        _uiState.update { it.copy(libreViewImportResult = null) }
     }
 }

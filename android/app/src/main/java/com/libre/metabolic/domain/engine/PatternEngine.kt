@@ -8,11 +8,14 @@ import com.libre.metabolic.domain.model.MealMarker
 import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 object PatternEngine {
 
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         .withZone(ZoneId.systemDefault())
+
+    private fun isPt(): Boolean = Locale.getDefault().language.equals("pt", ignoreCase = true)
 
     fun getAllInsights(
         glucose: List<GlucoseReading>,
@@ -30,8 +33,12 @@ object PatternEngine {
                 InsightItem(
                     id = 0L,
                     type = "info",
-                    text = "🧠 Aprendendo seu metabolismo (primeiras 24–72h): Estou observando seus padrões de glicose, sono e refeições antes de gerar insights.",
-                    options = listOf("👍 Entendi")
+                    text = if (isPt()) {
+                        "🧠 Aprendendo seu metabolismo (primeiras 24–72h): Estou observando seus padrões de glicose, sono e refeições antes de gerar insights."
+                    } else {
+                        "🧠 Learning your metabolism (first 24–72h): Observing your glucose, sleep, and meal patterns before surfacing insights."
+                    },
+                    options = if (isPt()) listOf("👍 Entendi") else listOf("👍 Got it")
                 )
             )
         }
@@ -49,8 +56,16 @@ object PatternEngine {
                 InsightItem(
                     id = 1L,
                     type = "question",
-                    text = "Tudo parece tranquilo nas últimas horas! Alguma nota extra?",
-                    options = listOf("🍽️ Comida", "💉 Insulina", "🧠 Estresse", "🤒 Doente", "🤷 Não sei")
+                    text = if (isPt()) {
+                        "Tudo parece tranquilo nas últimas horas! Alguma nota extra?"
+                    } else {
+                        "Everything looks steady over the last few hours! Any extra note?"
+                    },
+                    options = if (isPt()) {
+                        listOf("🍽️ Comida", "💉 Insulina", "🧠 Estresse", "🤒 Doente", "🤷 Não sei")
+                    } else {
+                        listOf("🍽️ Food", "💉 Insulin", "🧠 Stress", "🤒 Sick", "🤷 Not sure")
+                    }
                 )
             )
         }
@@ -85,13 +100,21 @@ object PatternEngine {
                 }
                 if (!hasRecentMeal) {
                     val timeStr = timeFormatter.format(r.timestamp)
-                    val text = "Sua glicemia subiu rápido (${r.value.toInt()} mg/dL) às $timeStr. Mudou alguma coisa?"
+                    val text = if (isPt()) {
+                        "Sua glicemia subiu rápido (${r.value.toInt()} mg/dL) às $timeStr. Mudou alguma coisa?"
+                    } else {
+                        "Your glucose rose rapidly (${r.value.toInt()} mg/dL) at $timeStr. Did something change?"
+                    }
                     if (insights.none { it.text == text }) {
                         insights += InsightItem(
                             id = currentMs / 1000L,
                             type = "question",
                             text = text,
-                            options = listOf("🍽️ Comida", "🧠 Estresse", "🏃 Exercício", "🤷 Não sei")
+                            options = if (isPt()) {
+                                listOf("🍽️ Comida", "🧠 Estresse", "🏃 Exercício", "🤷 Não sei")
+                            } else {
+                                listOf("🍽️ Food", "🧠 Stress", "🏃 Exercise", "🤷 Not sure")
+                            }
                         )
                     }
                 }
@@ -106,20 +129,24 @@ object PatternEngine {
         val insights = mutableListOf<InsightItem>()
 
         for (ins in insulins) {
-            if (!ins.type.equals("Rápida", ignoreCase = true)) continue
+            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
             val startMs = ins.timestamp.toEpochMilli()
             if (latestMs - startMs > 6 * 60 * 60 * 1000L) continue
 
             val windowData = g.filter { it.timestamp.toEpochMilli() in startMs..(startMs + 3 * 60 * 60 * 1000L) }
             if (windowData.isNotEmpty() && windowData.minOf { it.value } < 70.0) {
                 val timeStr = timeFormatter.format(ins.timestamp)
-                val text = "Sua glicose caiu muito após a insulina rápida das $timeStr. Considere rever o fator de sensibilidade."
+                val text = if (isPt()) {
+                    "Sua glicose caiu muito após a insulina rápida das $timeStr. Considere rever o fator de sensibilidade."
+                } else {
+                    "Your glucose dropped low after the rapid insulin at $timeStr. Consider reviewing your sensitivity factor with your doctor."
+                }
                 if (insights.none { it.text == text }) {
                     insights += InsightItem(
                         id = (startMs / 1000L) + 1L,
                         type = "warning",
                         text = text,
-                        options = listOf("👍 Entendi", "📝 Anotar detalhe")
+                        options = if (isPt()) listOf("👍 Entendi", "📝 Anotar detalhe") else listOf("👍 Got it", "📝 Add note")
                     )
                 }
             }
@@ -133,7 +160,7 @@ object PatternEngine {
         val insights = mutableListOf<InsightItem>()
 
         for (ins in insulins) {
-            if (!ins.type.equals("Rápida", ignoreCase = true)) continue
+            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
             val startMs = ins.timestamp.toEpochMilli()
             if (latestMs - startMs > 4 * 60 * 60 * 1000L) continue
 
@@ -142,13 +169,21 @@ object PatternEngine {
                 val valAtBolus = windowData.last().value
                 if (valAtBolus > 180.0) {
                     val timeStr = timeFormatter.format(ins.timestamp)
-                    val text = "Às $timeStr, você aplicou insulina com a glicose já alta (${valAtBolus.toInt()} mg/dL). Foi correção ou esqueceu de aplicar antes de comer?"
+                    val text = if (isPt()) {
+                        "Às $timeStr, você aplicou insulina com a glicose já alta (${valAtBolus.toInt()} mg/dL). Foi correção ou esqueceu de aplicar antes de comer?"
+                    } else {
+                        "At $timeStr, you logged insulin while glucose was already high (${valAtBolus.toInt()} mg/dL). Was it a correction or a delayed meal bolus?"
+                    }
                     if (insights.none { it.text == text }) {
                         insights += InsightItem(
                             id = (startMs / 1000L) + 2L,
                             type = "warning",
                             text = text,
-                            options = listOf("⚖️ Correção", "🍽️ Esqueci de aplicar", "🤷 Não sei")
+                            options = if (isPt()) {
+                                listOf("⚖️ Correção", "🍽️ Esqueci de aplicar", "🤷 Não sei")
+                            } else {
+                                listOf("⚖️ Correction", "🍽️ Delayed bolus", "🤷 Not sure")
+                            }
                         )
                     }
                 }
@@ -159,7 +194,9 @@ object PatternEngine {
 
     private fun detectMissedBolus(meals: List<MealMarker>, insulins: List<InsulinMarker>): List<InsightItem> {
         if (meals.isEmpty()) return emptyList()
-        val rapidInsulins = insulins.filter { it.type.equals("Rápida", ignoreCase = true) }
+        val rapidInsulins = insulins.filter {
+            it.type.equals("Rápida", ignoreCase = true) || it.type.equals("Rapid", ignoreCase = true)
+        }
         val nowMs = System.currentTimeMillis()
         val insights = mutableListOf<InsightItem>()
 
@@ -173,13 +210,21 @@ object PatternEngine {
                 }
                 if (windowIns.isEmpty()) {
                     val timeStr = timeFormatter.format(m.timestamp)
-                    val text = "Notei uma refeição de ${m.carbsGrams?.toInt()}g às $timeStr, mas nenhum registro de insulina rápida próximo. Você aplicou e não anotou?"
+                    val text = if (isPt()) {
+                        "Notei uma refeição de ${m.carbsGrams?.toInt()}g às $timeStr, mas nenhum registro de insulina rápida próximo. Você aplicou e não anotou?"
+                    } else {
+                        "I noticed a ${m.carbsGrams?.toInt()}g carb meal at $timeStr with no rapid insulin logged nearby. Did you dose without logging?"
+                    }
                     if (insights.none { it.text == text }) {
                         insights += InsightItem(
                             id = (startMs / 1000L) + 3L,
                             type = "question",
                             text = text,
-                            options = listOf("💉 Sim, apliquei", "❌ Não apliquei", "🔄 Omitido intencional")
+                            options = if (isPt()) {
+                                listOf("💉 Sim, apliquei", "❌ Não apliquei", "🔄 Omitido intencional")
+                            } else {
+                                listOf("💉 Yes, dosed", "❌ Didn't dose", "🔄 Intentionally skipped")
+                            }
                         )
                     }
                 }
@@ -201,7 +246,11 @@ object PatternEngine {
             InsightItem(
                 id = 999999L,
                 type = "info",
-                text = "Sua tendência noturna recente (00h-06h) tem média de ${metrics.mean} mg/dL e CV de ${metrics.cv}%.",
+                text = if (isPt()) {
+                    "Sua tendência noturna recente (00h-06h) tem média de ${metrics.mean} mg/dL e CV de ${metrics.cv}%."
+                } else {
+                    "Your recent overnight trend (00:00–06:00) averages ${metrics.mean} mg/dL with a CV of ${metrics.cv}%."
+                },
                 options = listOf("🌙 Ok")
             )
         )
@@ -217,16 +266,24 @@ object PatternEngine {
             insights += InsightItem(
                 id = 888001L,
                 type = "info",
-                text = "Você dormiu cerca de ${"%.1f".format(sleep)}h na última noite. Sono curto pode elevar o cortisol e acentuar picos matinais.",
-                options = listOf("😴 Entendi", "📝 Registrar estresse")
+                text = if (isPt()) {
+                    "Você dormiu cerca de ${"%.1f".format(sleep)}h na última noite. Sono curto pode elevar o cortisol e acentuar picos matinais."
+                } else {
+                    "You slept around ${"%.1f".format(sleep)}h last night. Short sleep can raise cortisol and amplify morning spikes."
+                },
+                options = if (isPt()) listOf("😴 Entendi", "📝 Registrar estresse") else listOf("😴 Got it", "📝 Log stress")
             )
         }
         if (physio.recentExerciseMinutes >= 30 && glucose.lastOrNull()?.value?.let { it < 95.0 } == true) {
             insights += InsightItem(
                 id = 888002L,
                 type = "warning",
-                text = "Detectei ${physio.recentExerciseMinutes} min de treino nas últimas 24h e sua glicose está abaixo de 95 mg/dL. Atenção à hipoglicemia tardia.",
-                options = listOf("🏃 Vou monitorar", "🍎 Fiz lanche")
+                text = if (isPt()) {
+                    "Detectei ${physio.recentExerciseMinutes} min de treino nas últimas 24h e sua glicose está abaixo de 95 mg/dL. Atenção à hipoglicemia tardia."
+                } else {
+                    "Detected ${physio.recentExerciseMinutes} min of exercise in the last 24h and glucose is below 95 mg/dL. Watch for delayed hypoglycemia."
+                },
+                options = if (isPt()) listOf("🏃 Vou monitorar", "🍎 Fiz lanche") else listOf("🏃 Will monitor", "🍎 Had a snack")
             )
         }
         val hrv = physio.avgHrvMs
@@ -234,8 +291,12 @@ object PatternEngine {
             insights += InsightItem(
                 id = 888003L,
                 type = "info",
-                text = "Sua HRV média está baixa (${hrv.toInt()} ms), indicando possível estresse fisiológico ou cansaço.",
-                options = listOf("🧠 Estou estressado", "👍 Ok")
+                text = if (isPt()) {
+                    "Sua HRV média está baixa (${hrv.toInt()} ms), indicando possível estresse fisiológico ou cansaço."
+                } else {
+                    "Your average HRV is low (${hrv.toInt()} ms), suggesting possible physiological stress or fatigue."
+                },
+                options = if (isPt()) listOf("🧠 Estou estressado", "👍 Ok") else listOf("🧠 Feeling stressed", "👍 Ok")
             )
         }
         return insights

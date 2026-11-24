@@ -108,6 +108,12 @@
     <string name="ai_analyzing">Analyzing metabolic context...</string>
     <string name="ai_cd_photo">Upload meal photo</string>
     <string name="ai_cd_send">Send</string>
+    <string name="scanner_title">Scan Barcode</string>
+    <string name="scanner_permission_hint">Allow camera access to scan EAN-13 barcodes offline.</string>
+    <string name="scanner_allow_camera">Allow Camera</string>
+    <string name="scanner_aim_hint">Point the camera at the food barcode (Open Food Facts).</string>
+    <string name="scanner_manual_hint">Barcode (e.g. 3017620422003)</string>
+    <string name="scanner_manual_lookup">Lookup Code</string>
 
     <!-- Settings Categories & Labels -->
     <string name="settings_title">Settings</string>
@@ -174,6 +180,18 @@
     <string name="settings_backup_title">Config Migration &amp; Backup</string>
     <string name="settings_backup_export">Export JSON</string>
     <string name="settings_backup_import">Import JSON</string>
+    <string name="settings_libreview_import_title">Import LibreView Data (.csv / .pdf)</string>
+    <string name="settings_libreview_import_desc">Import CSV exports (100% offline: sensor history, scans, strips, carbs, insulin, and notes) or AGP PDF reports from LibreView (smart extraction of targets, metrics, and daily log entries).</string>
+    <string name="settings_libreview_import_btn">Select .csv or .pdf</string>
+    <string name="settings_libreview_importing">Importing…</string>
+    <string name="settings_libreview_dialog_title">LibreView Import Complete</string>
+    <string name="settings_libreview_period">Period: %1$s</string>
+    <string name="settings_libreview_glucose_count">• Glucose readings (CGM/Scan): %1$d</string>
+    <string name="settings_libreview_strip_count">• Blood glucose strips (calibration): %1$d</string>
+    <string name="settings_libreview_meals_count">• Meals / Carbs: %1$d</string>
+    <string name="settings_libreview_insulin_count">• Insulin doses: %1$d</string>
+    <string name="settings_libreview_notes_count">• Notes &amp; context summaries: %1$d</string>
+    <string name="settings_libreview_targets_updated">• Target range updated: %1$s</string>
 
     <!-- Android Auto Car Screen & Alerts -->
     <string name="car_no_reading">-- mg/dL • No recent reading</string>
