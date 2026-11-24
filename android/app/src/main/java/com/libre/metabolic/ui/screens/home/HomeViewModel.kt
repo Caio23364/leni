@@ -3,6 +3,7 @@ package com.libre.metabolic.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.AlertAndCalcConfig
+import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import kotlinx.coroutines.flow.combine
@@ -55,6 +56,9 @@ class HomeViewModel @Inject constructor(
 
     val alertConfig: StateFlow<AlertAndCalcConfig> = preferencesManager.alertAndCalcConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertAndCalcConfig())
+
+    val insulinRegimen: StateFlow<InsulinRegimenConfig> = preferencesManager.insulinRegimenFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsulinRegimenConfig())
 
     val hasRemoteSensorsEnabled: StateFlow<Boolean> = combine(
         preferencesManager.libreEnabledFlow,

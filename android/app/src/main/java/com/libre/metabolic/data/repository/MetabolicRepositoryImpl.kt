@@ -29,6 +29,7 @@ import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
 import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
@@ -84,13 +85,15 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getDashboard(): Result<DashboardState> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
+                val regimen = preferencesManager.getInsulinRegimen()
+                val diaHours = ((regimen.rapidDurationMinutes / 60) + 1).coerceAtLeast(4).toLong()
                 val fourteenDaysAgo = Instant.now().minus(14, ChronoUnit.DAYS).toEpochMilli()
-                val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
+                val diaWindowAgo = Instant.now().minus(diaHours, ChronoUnit.HOURS).toEpochMilli()
                 val startOfDayMs = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
                 val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
                 val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
-                val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
+                val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(diaWindowAgo).map { it.toDomain() } }
                 val todayMealsDeferred = async { mealDao.getMealsSince(startOfDayMs).map { it.toDomain() } }
                 val todayInsulinsDeferred = async { insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) } }
@@ -118,7 +121,11 @@ class MetabolicRepositoryImpl @Inject constructor(
                         targetMax = profileEntity.targetMax
                     ),
                     lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2)),
-                    activeInsulin = AnalyticsEngine.calculateActiveInsulin(recentInsulins),
+                    activeInsulin = AnalyticsEngine.calculateActiveInsulin(
+                        insulins = recentInsulins,
+                        diaMinutes = regimen.rapidDurationMinutes.toDouble(),
+                        insulinName = regimen.rapidName
+                    ),
                     profile = MetabolicProfile(
                         targetMin = profileEntity.targetMin,
                         targetMax = profileEntity.targetMax,
@@ -133,15 +140,31 @@ class MetabolicRepositoryImpl @Inject constructor(
 
     override suspend fun getActiveInsulin(): Result<ActiveInsulin> = withContext(Dispatchers.IO) {
         runCatching {
-            val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
-            val recentInsulins = insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() }
-            AnalyticsEngine.calculateActiveInsulin(recentInsulins)
+            val regimen = preferencesManager.getInsulinRegimen()
+            val diaHours = ((regimen.rapidDurationMinutes / 60) + 1).coerceAtLeast(4).toLong()
+            val diaWindowAgo = Instant.now().minus(diaHours, ChronoUnit.HOURS).toEpochMilli()
+            val recentInsulins = insulinDao.getInsulinsSince(diaWindowAgo).map { it.toDomain() }
+            AnalyticsEngine.calculateActiveInsulin(
+                insulins = recentInsulins,
+                diaMinutes = regimen.rapidDurationMinutes.toDouble(),
+                insulinName = regimen.rapidName
+            )
+        }
+    }
+
+    override suspend fun getInsulinConsumption(): Result<InsulinConsumptionReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val regimen = preferencesManager.getInsulinRegimen()
+            val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
+            val insulins = insulinDao.getInsulinsSince(thirtyDaysAgo).map { it.toDomain() }
+            AnalyticsEngine.calculateInsulinConsumption(insulins = insulins, regimen = regimen)
         }
     }
 
     override suspend fun getChartData(): Result<ChartData> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
+                val regimen = preferencesManager.getInsulinRegimen()
                 val since7d = Instant.now().minus(7, ChronoUnit.DAYS).toEpochMilli()
                 val readingsDeferred = async { glucoseDao.getAllValidReadingsSince(since7d).map { it.toDomain() } }
                 val insulinsDeferred = async { insulinDao.getInsulinsSince(since7d).map { it.toDomain() } }
@@ -169,7 +192,11 @@ class MetabolicRepositoryImpl @Inject constructor(
                     history = readings,
                     prediction = prediction,
                     insulins = insulins,
-                    meals = meals
+                    meals = meals,
+                    rapidDurationMinutes = regimen.rapidDurationMinutes,
+                    basalDurationHours = regimen.basalDurationHours,
+                    rapidInsulinName = regimen.rapidName,
+                    basalInsulinName = regimen.basalName
                 )
             }
         }
@@ -440,10 +467,11 @@ class MetabolicRepositoryImpl @Inject constructor(
             coroutineScope {
                 val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
                 val modelDeferred = async { preferencesManager.getGeminiModel() }
+                val regimenDeferred = async { preferencesManager.getInsulinRegimen() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-                val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
+                val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
                 val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
-                val insulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
+                val insulins30dDeferred = async { insulinDao.getInsulinsSince(thirtyDaysAgo).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity() }
                 val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
                 val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
@@ -451,8 +479,11 @@ class MetabolicRepositoryImpl @Inject constructor(
 
                 val apiKey = apiKeyDeferred.await()
                 val model = modelDeferred.await()
+                val regimen = regimenDeferred.await()
                 val readings = readingsDeferred.await()
-                val recentInsulins = insulinsDeferred.await()
+                val insulins30d = insulins30dDeferred.await()
+                val diaWindowMs = Instant.now().minus(((regimen.rapidDurationMinutes / 60) + 1).coerceAtLeast(4).toLong(), ChronoUnit.HOURS)
+                val recentInsulins = insulins30d.filter { !it.timestamp.isBefore(diaWindowMs) }
                 val profile = profileDeferred.await()
                 val physio = physioDeferred.await()
                 val tacoContext = tacoDeferred.await()
@@ -462,11 +493,35 @@ class MetabolicRepositoryImpl @Inject constructor(
                     targetMin = profile.targetMin,
                     targetMax = profile.targetMax
                 )
-                val iob = AnalyticsEngine.calculateActiveInsulin(recentInsulins)
+                val iob = AnalyticsEngine.calculateActiveInsulin(
+                    insulins = recentInsulins,
+                    diaMinutes = regimen.rapidDurationMinutes.toDouble(),
+                    insulinName = regimen.rapidName
+                )
+                val consumption = AnalyticsEngine.calculateInsulinConsumption(insulins30d, regimen)
                 val latest = readings.lastOrNull()
                 val photoGuidance = if (attachment != null) {
                     "O usuário enviou uma FOTO do prato. Estime os gramas de cada alimento visível, consulte `search_taco` se necessário e calcule carboidratos líquidos e carga glicêmica estimada."
                 } else ""
+
+                val rapidSummary = buildString {
+                    append("${regimen.rapidName} (Início ~${regimen.rapidOnsetMinutes} min, Pico ~${regimen.rapidPeakMinutes} min, Duração/DIA ${regimen.rapidDurationMinutes} min, ${regimen.rapidContainerType})")
+                    consumption.rapid.estimatedContainersPerMonth?.let {
+                        append(" | Média ${consumption.rapid.avgDailyUnits}U/dia, ~${consumption.rapid.estimatedDaysPerContainer} dias/caneta (${it}/mês)")
+                    }
+                    consumption.rapid.remainingUnitsInCurrentContainer?.let {
+                        append(" | Frasco/caneta atual: restam ${it}U (~${consumption.rapid.estimatedDaysLeftInCurrentContainer ?: "--"} dias)")
+                    }
+                }
+                val basalSummary = buildString {
+                    append("${regimen.basalName} (Duração ~${regimen.basalDurationHours}h, ${regimen.basalContainerType})")
+                    consumption.basal.estimatedContainersPerMonth?.let {
+                        append(" | Média ${consumption.basal.avgDailyUnits}U/dia, ~${consumption.basal.estimatedDaysPerContainer} dias/caneta (${it}/mês)")
+                    }
+                    consumption.basal.remainingUnitsInCurrentContainer?.let {
+                        append(" | Frasco/caneta atual: restam ${it}U (~${consumption.basal.estimatedDaysLeftInCurrentContainer ?: "--"} dias)")
+                    }
+                }
 
                 val systemPrompt = """
                     Você é Leni, uma IA especialista em inteligência metabólica e estabilidade glicêmica conversando com o paciente.
@@ -478,13 +533,15 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Use `calibrate_glucose` quando informar uma glicemia capilar/ponta de dedo para calibrar.
                     - Use `record_context_event` para registrar exercício, estresse, sintomas ou notas.
                     - Use `search_taco` para consultar alimentos na Tabela TACO brasileira quando não estiverem no contexto abaixo.
-                    - Use `get_metabolic_summary` para ver detalhes completos do perfil, histórico recente e métricas de 14 dias.
+                    - Use `get_metabolic_summary` para ver detalhes completos do perfil, histórico recente, insulinas em uso, consumo mensal e métricas de 14 dias.
                     Nunca afirme ter registrado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
 
                     Estado atual (24h):
                     - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
                     - Faixa-alvo: ${profile.targetMin.toInt()}–${profile.targetMax.toInt()} mg/dL
-                    - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes)
+                    - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes, DIA ${regimen.rapidDurationMinutes} min)
+                    - Insulina Rápida do usuário: $rapidSummary
+                    - Insulina Basal do usuário: $basalSummary
                     - TIR 24h: ${metrics.tir}% | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
@@ -602,6 +659,8 @@ class MetabolicRepositoryImpl @Inject constructor(
             }
             "get_metabolic_summary" -> {
                 val dash = getDashboard().getOrNull()
+                val consumption = getInsulinConsumption().getOrNull()
+                val regimen = preferencesManager.getInsulinRegimen()
                 val recentMeals = mealDao.getRecentMeals().take(3)
                     .joinToString("; ") { "${it.carbsGrams ?: 0.0}g (${it.description.orEmpty()})" }
                 val recentInsulins = insulinDao.getRecentInsulins().take(3)
@@ -613,6 +672,13 @@ class MetabolicRepositoryImpl @Inject constructor(
                         put("gmi_14d_percent", dash?.metrics?.gmi ?: 0.0)
                         put("mean_14d_mg_dl", dash?.metrics?.mean ?: 0.0)
                         put("active_insulin_u", dash?.activeInsulin?.activeUnits ?: 0.0)
+                        put("rapid_insulin_name", regimen.rapidName)
+                        put("rapid_duration_minutes", regimen.rapidDurationMinutes)
+                        put("rapid_containers_per_month", consumption?.rapid?.estimatedContainersPerMonth ?: 0.0)
+                        put("rapid_days_per_container", consumption?.rapid?.estimatedDaysPerContainer ?: 0.0)
+                        put("basal_insulin_name", regimen.basalName)
+                        put("basal_duration_hours", regimen.basalDurationHours)
+                        put("basal_containers_per_month", consumption?.basal?.estimatedContainersPerMonth ?: 0.0)
                         put("target_min", dash?.profile?.targetMin ?: 70.0)
                         put("target_max", dash?.profile?.targetMax ?: 180.0)
                         put("recent_meals", recentMeals.ifBlank { "Nenhuma" })

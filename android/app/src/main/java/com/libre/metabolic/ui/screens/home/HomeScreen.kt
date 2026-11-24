@@ -66,6 +66,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
     val isSickDay by viewModel.isSickDayActive.collectAsStateWithLifecycle()
     val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val alertConfig by viewModel.alertConfig.collectAsStateWithLifecycle()
+    val insulinRegimen by viewModel.insulinRegimen.collectAsStateWithLifecycle()
     val hasRemoteSensorsEnabled by viewModel.hasRemoteSensorsEnabled.collectAsStateWithLifecycle()
 
     var showCalibrateDialog by remember { mutableStateOf(false) }
@@ -229,7 +230,11 @@ fun HomeScreen(viewModel: HomeViewModel) {
                                         meals = state.chartData.meals,
                                         insulins = state.chartData.insulins,
                                         targetMin = state.dashboard.profile.targetMin,
-                                        targetMax = state.dashboard.profile.targetMax
+                                        targetMax = state.dashboard.profile.targetMax,
+                                        rapidDurationMinutes = state.chartData.rapidDurationMinutes,
+                                        basalDurationHours = state.chartData.basalDurationHours,
+                                        rapidInsulinName = state.chartData.rapidInsulinName,
+                                        basalInsulinName = state.chartData.basalInsulinName
                                     )
                                 }
                             }
@@ -363,6 +368,8 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
     if (showInsulinDialog) {
         InsulinDialog(
+            rapidLabel = insulinRegimen.rapidName.substringBefore(" (").ifBlank { "Rápida" },
+            basalLabel = insulinRegimen.basalName.substringBefore(" (").ifBlank { "Basal" },
             onDismiss = { showInsulinDialog = false },
             onConfirm = { units, type ->
                 viewModel.recordInsulin(units, type)

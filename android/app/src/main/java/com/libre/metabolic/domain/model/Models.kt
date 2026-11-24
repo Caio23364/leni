@@ -85,7 +85,30 @@ data class AdvancedMetrics(
 
 data class ActiveInsulin(
     val activeUnits: Double = 0.0,
-    val durationLeftMinutes: Int = 0
+    val durationLeftMinutes: Int = 0,
+    val insulinName: String = "",
+    val configuredDiaMinutes: Int = 240
+)
+
+data class InsulinConsumptionItem(
+    val name: String,
+    val category: String,
+    val containerLabel: String,
+    val unitsPerContainer: Double,
+    val avgDailyUnits: Double,
+    val estimatedDaysPerContainer: Double? = null,
+    val estimatedContainersPerMonth: Double? = null,
+    val estimatedMonthlyUnits: Double = 0.0,
+    val openedAtEpochMs: Long? = null,
+    val unitsUsedSinceOpened: Double = 0.0,
+    val remainingUnitsInCurrentContainer: Double? = null,
+    val estimatedDaysLeftInCurrentContainer: Double? = null
+)
+
+data class InsulinConsumptionReport(
+    val rapid: InsulinConsumptionItem,
+    val basal: InsulinConsumptionItem,
+    val observedDays: Int = 1
 )
 
 data class LagTimeStatus(
@@ -123,7 +146,11 @@ data class ChartData(
     val history: List<GlucoseReading> = emptyList(),
     val prediction: List<PredictionPoint> = emptyList(),
     val insulins: List<InsulinMarker> = emptyList(),
-    val meals: List<MealMarker> = emptyList()
+    val meals: List<MealMarker> = emptyList(),
+    val rapidDurationMinutes: Int = 240,
+    val basalDurationHours: Int = 24,
+    val rapidInsulinName: String = "",
+    val basalInsulinName: String = ""
 )
 
 data class InsightItem(

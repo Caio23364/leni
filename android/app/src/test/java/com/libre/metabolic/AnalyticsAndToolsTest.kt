@@ -2,7 +2,9 @@ package com.libre.metabolic
 
 import com.libre.metabolic.data.health.PhysiologicalContext
 import com.libre.metabolic.data.local.AlertAndCalcConfig
+import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.UiCustomizationConfig
+import com.libre.metabolic.data.remote.FoodProductInfo
 import com.libre.metabolic.data.remote.FoodQueryCorrector
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
@@ -12,6 +14,7 @@ import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.ui.components.downsampleReadings
+import com.libre.metabolic.ui.screens.tools.PortionBasis
 import com.libre.metabolic.ui.screens.tools.ToolsViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -261,5 +264,80 @@ class AnalyticsAndToolsTest {
         val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList(), physio)
         assertTrue(insights.size >= 2)
         assertTrue(insights.any { it.id == 888001L || it.id == 888002L || it.id == 888003L })
+    }
+
+    @Test
+    fun `active insulin respects custom user DIA duration`() {
+        val nowMs = 1_700_000_000_000L
+        val dose90MinAgo = InsulinMarker(
+            id = 1L,
+            timestamp = Instant.ofEpochMilli(nowMs - 90L * 60_000L),
+            units = 6.0,
+            type = "Rápida"
+        )
+        // With 180 min DIA (e.g. Fiasp): 90 min left -> 50% = 3.0 U
+        val fiaspIob = AnalyticsEngine.calculateActiveInsulin(
+            insulins = listOf(dose90MinAgo),
+            diaMinutes = 180.0,
+            insulinName = "Fiasp",
+            nowMs = nowMs
+        )
+        assertEquals(3.0, fiaspIob.activeUnits, 0.05)
+        assertEquals(90, fiaspIob.durationLeftMinutes)
+        assertEquals(180, fiaspIob.configuredDiaMinutes)
+        assertEquals("Fiasp", fiaspIob.insulinName)
+    }
+
+    @Test
+    fun `insulin consumption estimates pen lifespan monthly pens and remaining units`() {
+        val nowMs = 1_700_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val insulins = (0 until 10).map { d ->
+            InsulinMarker(
+                id = d.toLong() + 1L,
+                timestamp = Instant.ofEpochMilli(nowMs - d * dayMs),
+                units = 30.0,
+                type = "Rápida"
+            )
+        }
+        val regimen = InsulinRegimenConfig(
+            rapidName = "NovoRapid",
+            rapidUnitsPerContainer = 300.0,
+            rapidContainerOpenedAtMs = nowMs - 3L * dayMs,
+            basalName = "Lantus",
+            basalDailyScheduledUnits = 20.0,
+            basalUnitsPerContainer = 300.0
+        )
+        val report = AnalyticsEngine.calculateInsulinConsumption(insulins, regimen, nowMs = nowMs)
+        assertEquals(10, report.observedDays)
+        assertEquals(30.0, report.rapid.avgDailyUnits, 0.1)
+        assertEquals(10.0, report.rapid.estimatedDaysPerContainer ?: 0.0, 0.1)
+        assertEquals(3.0, report.rapid.estimatedContainersPerMonth ?: 0.0, 0.1)
+        // Opened 3 days ago (inclusive of days 0,1,2,3 = 4 doses * 30U = 120U used -> 180U left, 6 days)
+        assertEquals(120.0, report.rapid.unitsUsedSinceOpened, 0.1)
+        assertEquals(180.0, report.rapid.remainingUnitsInCurrentContainer ?: 0.0, 0.1)
+        assertEquals(6.0, report.rapid.estimatedDaysLeftInCurrentContainer ?: 0.0, 0.1)
+
+        // Basal fallback uses basalDailyScheduledUnits = 20 U/day -> 15 days/pen -> 2.0 pens/month
+        assertEquals(20.0, report.basal.avgDailyUnits, 0.1)
+        assertEquals(15.0, report.basal.estimatedDaysPerContainer ?: 0.0, 0.1)
+        assertEquals(2.0, report.basal.estimatedContainersPerMonth ?: 0.0, 0.1)
+    }
+
+    @Test
+    fun `scaled product portions calculate serving and 100g carbs accurately`() {
+        val product = FoodProductInfo(
+            barcode = "7891000",
+            name = "Iogurte Natural",
+            brand = "Marca",
+            servingSize = "170 g",
+            carbsPer100g = 6.0,
+            carbsPerServing = 10.2,
+            sugarsPer100g = 5.0,
+            fiberPer100g = 1.0,
+            proteinsPer100g = 4.0
+        )
+        assertEquals(15.3, ToolsViewModel.calculateScaledCarbs(product, PortionBasis.SERVING, 1.5), 0.05)
+        assertEquals(10.0, ToolsViewModel.calculateScaledCarbs(product, PortionBasis.PER_100G, 2.0), 0.05)
     }
 }

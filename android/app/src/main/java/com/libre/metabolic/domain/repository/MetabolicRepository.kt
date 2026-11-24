@@ -8,6 +8,7 @@ import com.libre.metabolic.domain.model.ChatReply
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.model.TimelineEvent
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,7 @@ interface MetabolicRepository {
     fun observeLatestReadings(): Flow<List<GlucoseReading>>
     suspend fun getDashboard(): Result<DashboardState>
     suspend fun getActiveInsulin(): Result<ActiveInsulin>
+    suspend fun getInsulinConsumption(): Result<InsulinConsumptionReport>
     suspend fun getChartData(): Result<ChartData>
     suspend fun getInsights(): Result<List<InsightItem>>
     suspend fun getTimeline(): Result<List<TimelineEvent>>

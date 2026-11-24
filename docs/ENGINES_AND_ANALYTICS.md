@@ -47,9 +47,19 @@ Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java
   - `GlucoseDao.getReadingsSince(since)` excludes manual capillary entries (`isCalibration = 1`) and sensor errors (`isError = 1`) so fingerstick calibrations do not skew continuous CGM zone percentages.
   - **Capillary-Only Fallback:** If the user has no CGM readings in the 14-day window (`cgmReadings.ifEmpty`), `MetabolicRepositoryImpl` seamlessly switches to `getAllValidReadingsSince(since)` so fingerstick-only users still get TIR, TBR, TAR, CV, GMI, streaks, and AGP reports.
 - **Zone Formulas** (for $N$ valid readings $> 0$, non-NaN, with configurable user targets $T_{\min} = 70.0$, $T_{\max} = 180.0$):
-  $$\text{TIR (\%)} = \frac{|\{x_i : T_{\min} \le x_i \le T_{\max}\}|}{N} \times 100$$
-  $$\text{TBR (\%)} = \frac{|\{x_i : x_i < T_{\min}\}|}{N} \times 100, \qquad \text{Severe Hypo (\%)} = \frac{|\{x_i : x_i < 54.0\}|}{N} \times 100$$
-  $$\text{TAR (\%)} = \frac{|\{x_i : x_i > T_{\max}\}|}{N} \times 100, \qquad \text{Severe Hyper (\%)} = \frac{|\{x_i : x_i > 250.0\}|}{N} \times 100$$
+
+```math
+\text{TIR (\%)} = \frac{|\{x_i : T_{\min} \le x_i \le T_{\max}\}|}{N} \times 100
+```
+
+```math
+\text{TBR (\%)} = \frac{|\{x_i : x_i < T_{\min}\}|}{N} \times 100, \qquad \text{Severe Hypo (\%)} = \frac{|\{x_i : x_i < 54.0\}|}{N} \times 100
+```
+
+```math
+\text{TAR (\%)} = \frac{|\{x_i : x_i > T_{\max}\}|}{N} \times 100, \qquad \text{Severe Hyper (\%)} = \frac{|\{x_i : x_i > 250.0\}|}{N} \times 100
+```
+
 - **Clinical Consensus Targets (ATTD / ADA):** TIR $> 70\%$, TBR $< 4\%$ (`< 70 mg/dL`), Level 2 Hypo $< 1\%$ (`< 54 mg/dL`), TAR $< 25\%$ (`> 180 mg/dL`), Level 2 Hyper $< 5\%$ (`> 250 mg/dL`). Values are rounded to 1 decimal place (`(v * 10.0).roundToInt() / 10.0`).
 
 ---
@@ -65,34 +75,69 @@ Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java
 Computed in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
 
 - **Sample Mean ($\bar{x}$) & Sample Standard Deviation ($s$):**
-  $$\bar{x} = \frac{1}{N}\sum_{i=1}^{N} x_i, \qquad s = \begin{cases} \sqrt{\frac{1}{N-1}\sum_{i=1}^{N}(x_i - \bar{x})^2} & \text{if } N > 1 \\ 0 & \text{if } N = 1 \end{cases}$$
+
+```math
+\bar{x} = \frac{1}{N}\sum_{i=1}^{N} x_i, \qquad s = \begin{cases} \sqrt{\frac{1}{N-1}\sum_{i=1}^{N}(x_i - \bar{x})^2} & \text{if } N > 1 \\ 0 & \text{if } N = 1 \end{cases}
+```
+
 - **Coefficient of Variation (`CV%`):**
-  $$\text{CV (\%)} = \frac{s}{\bar{x}} \times 100$$
-  Clinical stability threshold per International Consensus: **$\text{CV} \le 36\%$** (`Estável` / `Stable` vs. high variability).
+
+```math
+\text{CV (\%)} = \frac{s}{\bar{x}} \times 100
+```
+
+Clinical stability threshold per International Consensus: $\text{CV} \le 36\%$ (`Estável` / `Stable` vs. high variability).
+
 - **Glucose Management Indicator (`GMI%`):** Exact empirical regression from Bergenstal et al. (*Diabetes Care*, 2018):
-  $$\text{GMI (\%)} = 3.31 + (0.02392 \times \bar{x}_{\text{mg/dL}})$$
+
+```math
+\text{GMI (\%)} = 3.31 + (0.02392 \times \bar{x}_{\text{mg/dL}})
+```
 
 ---
 
 ## 3. Active Insulin (`IOB`) & Bolus Calculator
 
 ### 🟢 Layman's Explanation
-- **Active Insulin (IOB — Insulin on Board):** Rapid-acting insulin does not work instantly and vanish — it keeps lowering blood sugar for roughly **4 hours**. If you took 4 units an hour ago, most of it is still actively working in your body! Showing remaining IOB protects against **"insulin stacking"** (taking a second correction dose on top of insulin that hasn't finished working yet, which can trigger delayed hypoglycemia).
+- **Active Insulin (IOB — Insulin on Board):** Rapid-acting insulin does not work instantly and vanish — it keeps lowering blood sugar over its duration of action (commonly **3 to 5 hours**, configurable to your exact insulin in **Tools → Insulins**). If you took 4 units an hour ago, most of it is still actively working in your body! Showing remaining IOB protects against **"insulin stacking"** (taking a second correction dose on top of insulin that hasn't finished working yet, which can trigger delayed hypoglycemia).
 - **Bolus Calculator:** Combines two simple pieces — insulin to cover the **carbohydrates** you are about to eat (`Meal Bolus`) plus any extra insulin needed to bring high blood sugar down to your target (`Correction Bolus`) — **minus your remaining Active Insulin** so you don't double-dose!
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **4-Hour Linear IOB Decay Model** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L168-L188)):
-  - Queries `insulin_events` over the last 4 hours (`DIA = 240.0 minutes`).
+- **Configurable Linear IOB Decay Model** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  - Queries `insulin_events` over the user's configured rapid insulin duration (`DIA`, default `240.0 minutes`, clamped `60..480` min).
   - Filters strictly for rapid/bolus entries (`type.equals("Rápida", ignoreCase = true)`) — long-acting/basal doses are excluded from bolus IOB.
-  - For each bolus dose $U_k$ administered $\Delta t_k \in [0, 240]$ minutes ago:
-    $$\text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{240.0}\right), \qquad \text{Duration Left} = \max_k (240.0 - \Delta t_k)$$
+  - For each bolus dose $U_k$ administered $\Delta t_k \in [0, \text{DIA}]$ minutes ago:
+
+```math
+\text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{\text{DIA}}\right), \qquad \text{Duration Left} = \max_k (\text{DIA} - \Delta t_k)
+```
+
   - Rounded to 2 decimal places (`(active * 100.0).roundToInt() / 100.0`).
-- **Educational Bolus Estimator** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt#L259-L275)):
+- **Educational Bolus Estimator** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
   Given carbs $C$ (g), Insulin-to-Carb Ratio $\text{ICR} \ge 1.0$ (g/U), Insulin Sensitivity / Correction Factor $\text{FSI} \ge 1.0$ (mg/dL per U), current glucose $G$, target glucose $G_{\text{target}}$, and active insulin $\text{IOB}$:
-  $$B_{\text{meal}} = \frac{C}{\max(\text{ICR}, 1.0)}$$
-  $$B_{\text{raw\_corr}} = \begin{cases} \frac{G - G_{\text{target}}}{\max(\text{FSI}, 1.0)} & \text{if } G \neq \text{null and } G > G_{\text{target}} \\ 0 & \text{otherwise} \end{cases}$$
-  $$B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\text{total}} = B_{\text{meal}} + B_{\text{corr}}$$
-  Note: Notice IOB only offsets **correction** insulin and clamps at zero (`max(0.0, rawCorr - activeInsulin)`) so previously logged insulin never erases coverage for fresh meal carbohydrates, while flags `isHighDoseWarning = totalBolus >= 15.0` trigger a UI double-check banner.
+
+```math
+B_{\text{meal}} = \frac{C}{\max(\text{ICR}, 1.0)}
+```
+
+```math
+B_{\text{raw\_corr}} = \begin{cases} \frac{G - G_{\text{target}}}{\max(\text{FSI}, 1.0)} & \text{if } G \text{ is present and } G > G_{\text{target}} \\ 0 & \text{otherwise} \end{cases}
+```
+
+```math
+B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\text{total}} = B_{\text{meal}} + B_{\text{corr}}
+```
+
+  Note: IOB only offsets **correction** insulin and clamps at zero (`max(0.0, rawCorr - activeInsulin)`) so previously logged insulin never erases coverage for fresh meal carbohydrates, while `isHighDoseWarning = totalBolus >= 15.0` triggers a UI double-check banner.
+
+- **Pen / Vial Lifespan & Monthly Consumption Estimator** ([`AnalyticsEngine.calculateInsulinConsumption`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Over up to 30 observed days (`D` in `1..30`) with average daily dose `avgDailyUnits` and container size `U_pen` (e.g., `300U` pen or `1000U` vial):
+
+```math
+\text{Days per Pen} = \frac{U_{\text{pen}}}{\text{Avg Daily Units}}, \qquad \text{Containers / Month} = \frac{\text{Avg Daily Units} \times 30}{U_{\text{pen}}}
+```
+
+  If the user marks when a new pen/vial was opened (`openedAtEpochMs`), remaining units equal `max(0, U_pen - unitsUsedSinceOpened)` and remaining days equal `remainingUnits / avgDailyUnits`.
 
 ---
 
@@ -105,17 +150,21 @@ Computed in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/co
 ### 🔬 Detailed Technical & Mathematical Breakdown
 - **Lag Time Detection** ([`AnalyticsEngine.checkLagTime`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
   Uses the last two chronological readings $(t_{n-1}, x_{n-1})$ and $(t_n, x_n)$ where $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
-  $$\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min})$$
-  $$\text{Lag Warning} = \bigl(|\text{RoC}| \ge 2.0\bigr)$$
+
+```math
+\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Lag Warning} = \bigl(|\text{RoC}| \ge 2.0\bigr)
+```
+
 - **Exponentially Damped Trajectory & Uncertainty Cloud** ([`AnalyticsEngine.generatePredictionCloud`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
-  Invoked in `MetabolicRepositoryImpl.getChartData()` using the recent 12-reading $\text{CV\%}$ and current $\text{RoC}$. For horizon steps $i \in \{1..6\}$ at $m = 10i$ minutes ahead:
-  - Clamped rate of change: $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$
-  - Variance floor: $\sigma = \max(\text{CV}, 10.0) / 100.0$
-  - Damped delta (characteristic decay time $\tau = 30.0\text{ min}$):
-    $$\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right)$$
-    $$\hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)$$
-  - Linearly expanding confidence band:
-    $$\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad [\hat{y} - \text{spread},\; \hat{y} + \text{spread}] \quad (\text{floored at } 20.0\text{ mg/dL})$$
+  Invoked in `MetabolicRepositoryImpl.getChartData()` using the recent 12-reading $\text{CV\%}$ and current $\text{RoC}$. For horizon steps $i \in \{1..6\}$ at $m = 10i$ minutes ahead, clamped rate $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$, and variance floor $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
+
+```math
+\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)
+```
+
+```math
+\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad \text{Band}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \hat{y} + \text{spread}\bigr]
+```
 
 ---
 
@@ -166,7 +215,10 @@ Entering your **age, weight, and height** (or importing weight/height automatica
 ### 🔬 Detailed Technical & Mathematical Breakdown
 - **BMI Computation** ([`MetabolicProfile.bmi`](../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
   - Guards: `weight > 0.0` kg and `heightCm > 40.0` cm (with automatic meters → centimeters normalization during input/import if $h \le 3.0$).
-  $$\text{BMI} = \frac{\text{weight}_{\text{kg}}}{(\text{height}_{\text{cm}} / 100)^2} \quad (\text{rounded to 1 decimal place})$$
+
+```math
+\text{BMI} = \frac{\text{weight}_{\text{kg}}}{(\text{height}_{\text{cm}} / 100)^2} \quad (\text{rounded to 1 decimal place})
+```
   - **WHO Adult Classification Tiers** (`MetricsScreen.kt` / `SettingsScreen.kt`):
     - `< 18.5`: Underweight
     - `18.5 – 24.9`: Normal weight

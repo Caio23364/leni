@@ -291,4 +291,26 @@
     <string name="alert_mark_read">Marcar como lida</string>
     <string name="alert_voice_reply">Responder por Voz (Registrar Carbo)</string>
     <string name="alert_voice_hint">Ex: Comi 15g de carboidrato</string>
+    <string name="tools_portions_label">Quantas porções vai consumir?</string>
+    <string name="tools_portions_count_hint">Porções</string>
+    <string name="insulin_regimen_title">Minhas Insulinas em Uso</string>
+    <string name="insulin_regimen_subtitle">Define a duração real no gráfico glicêmico, cálculo de IOB, contexto do Copiloto IA e consumo mensal de canetas/ampolas.</string>
+    <string name="insulin_rapid_section">Insulina Rápida / Bolus</string>
+    <string name="insulin_rapid_name_label">Nome da rápida (ex: NovoRapid, Fiasp)</string>
+    <string name="insulin_onset_label">Início (min)</string>
+    <string name="insulin_dia_label">Duração/DIA (min)</string>
+    <string name="insulin_units_per_pen_label">Unidades / caneta ou frasco</string>
+    <string name="insulin_container_label">Apresentação (ex: Caneta 3 mL)</string>
+    <string name="insulin_basal_section">Insulina Basal / Lenta</string>
+    <string name="insulin_basal_name_label">Nome da basal (ex: Lantus, Tresiba)</string>
+    <string name="insulin_basal_duration_h">Duração (horas)</string>
+    <string name="insulin_basal_daily_u">Dose diária fixa (U/dia - opcional)</string>
+    <string name="insulin_save_regimen">Salvar Minhas Insulinas</string>
+    <string name="insulin_consumption_title">Consumo Mensal &amp; Duração da Caneta/Ampola</string>
+    <string name="insulin_consumption_window">Estimativa baseada nos últimos %1$d dia(s) de uso</string>
+    <string name="insulin_duration_estimate">1 caneta/ampola dura cerca de %1$s dias</string>
+    <string name="insulin_monthly_estimate">Consumo estimado: %1$s caneta(s)/mês (%2$d U/mês)</string>
+    <string name="insulin_no_consumption_data">Registre doses de insulina (ou informe a dose diária basal) para calcular a duração e o consumo mensal.</string>
+    <string name="insulin_remaining_estimate">Atual: restam ~%1$sU (%2$sU usadas) • ~%3$s dias restantes</string>
+    <string name="insulin_open_new_container">Abri nova caneta / ampola agora</string>
 </resources>

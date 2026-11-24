@@ -87,6 +87,10 @@ fun GlucoseChart(
     insulins: List<InsulinMarker>,
     targetMin: Double = 70.0,
     targetMax: Double = 180.0,
+    rapidDurationMinutes: Int = 240,
+    basalDurationHours: Int = 24,
+    rapidInsulinName: String = "",
+    basalInsulinName: String = "",
     modifier: Modifier = Modifier
 ) {
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -142,10 +146,14 @@ fun GlucoseChart(
             ms in startMs..endMs
         }
     }
-    val filteredInsulins = remember(insulins, startMs, endMs) {
+    val filteredInsulins = remember(insulins, startMs, endMs, rapidDurationMinutes, basalDurationHours) {
+        val maxWindowBackMs = maxOf(
+            rapidDurationMinutes.toLong() * 60_000L,
+            basalDurationHours.toLong() * 3_600_000L
+        )
         insulins.filter {
             val ms = it.timestamp.toEpochMilli()
-            ms in startMs..endMs
+            ms <= endMs && (ms + maxWindowBackMs) >= startMs
         }
     }
 
@@ -306,7 +314,43 @@ fun GlucoseChart(
             }
 
             filteredInsulins.forEach { ins ->
-                drawCircle(color = InsulinAccent, radius = 9f, center = Offset(xFor(ins.timestamp), 14f))
+                val insMs = ins.timestamp.toEpochMilli()
+                val isBasal = ins.type.equals("Basal", ignoreCase = true)
+                val durationMs = if (isBasal) {
+                    basalDurationHours.coerceIn(6, 72) * 3_600_000L
+                } else {
+                    rapidDurationMinutes.coerceIn(60, 480) * 60_000L
+                }
+                val actionStartRatio = ((insMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
+                val actionEndRatio = (((insMs + durationMs) - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
+                val startPx = actionStartRatio * width
+                val endPx = actionEndRatio * width
+
+                if (endPx > startPx) {
+                    if (isBasal) {
+                        drawLine(
+                            color = GlucosePrediction.copy(alpha = 0.45f),
+                            start = Offset(startPx, 28f),
+                            end = Offset(endPx, 28f),
+                            strokeWidth = 6f,
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawRect(
+                            color = InsulinAccent.copy(alpha = 0.22f),
+                            topLeft = Offset(startPx, 6f),
+                            size = Size((endPx - startPx).coerceAtLeast(4f), 14f)
+                        )
+                        val peakRatio = (((insMs + (durationMs * 0.35).toLong()) - startMs).toFloat() / (endMs - startMs).toFloat())
+                        if (peakRatio in 0f..1f) {
+                            drawCircle(color = InsulinAccent.copy(alpha = 0.7f), radius = 4f, center = Offset(peakRatio * width, 13f))
+                        }
+                    }
+                }
+                if (insMs in startMs..endMs) {
+                    val markerColor = if (isBasal) GlucosePrediction else InsulinAccent
+                    drawCircle(color = markerColor, radius = 9f, center = Offset(xFor(ins.timestamp), 14f))
+                }
             }
 
             val latest = sampledReadings.last()
@@ -349,7 +393,14 @@ fun GlucoseChart(
                     Text(stringResource(R.string.chart_legend_capillary), style = MaterialTheme.typography.labelMedium, color = GlucoseInRange)
                 }
                 Text(stringResource(R.string.chart_legend_meal), style = MaterialTheme.typography.labelMedium, color = MealAccent)
-                Text(stringResource(R.string.chart_legend_insulin), style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
+                val rapidLabel = rapidInsulinName.substringBefore(" (").ifBlank { "Rápida" }
+                val rapidHrs = ((rapidDurationMinutes / 60.0) * 10).toInt() / 10.0
+                val fmtRapidHrs = if (rapidHrs % 1.0 == 0.0) "${rapidHrs.toInt()}h" else "${rapidHrs}h"
+                Text("💉 $rapidLabel ($fmtRapidHrs)", style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
+                if (filteredInsulins.any { it.type.equals("Basal", ignoreCase = true) }) {
+                    val basalLabel = basalInsulinName.substringBefore(" (").ifBlank { "Basal" }
+                    Text("🛡️ $basalLabel (${basalDurationHours}h)", style = MaterialTheme.typography.labelMedium, color = GlucosePrediction)
+                }
             }
         }
     }

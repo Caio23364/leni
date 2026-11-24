@@ -1,7 +1,11 @@
 package com.libre.metabolic.ui.screens.tools
 
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.UiCustomizationConfig
@@ -10,8 +14,11 @@ import com.libre.metabolic.data.remote.FoodQueryCorrector
 import com.libre.metabolic.data.remote.MedicationLabelInfo
 import com.libre.metabolic.data.remote.OpenFdaClient
 import com.libre.metabolic.data.remote.OpenFoodFactsClient
+import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,9 +26,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+enum class PortionBasis {
+    SERVING,
+    PER_100G
+}
 
 data class ToolsUiState(
     val selectedTab: Int = 0,
@@ -42,12 +57,18 @@ data class ToolsUiState(
     val hasSearchedFood: Boolean = false,
     val isScanningLookup: Boolean = false,
     val scannedProduct: FoodProductInfo? = null,
+    val selectedProductImage: ImageBitmap? = null,
+    val isLoadingProductImage: Boolean = false,
+    val portionBasis: PortionBasis = PortionBasis.SERVING,
+    val portionsInput: String = "1",
     val scannerError: String? = null,
     val medicationQuery: String = "",
     val isLookingUpMedication: Boolean = false,
     val medicationInfo: MedicationLabelInfo? = null,
     val medicationError: String? = null,
-    val mealSavedMessage: String? = null
+    val mealSavedMessage: String? = null,
+    val consumptionReport: InsulinConsumptionReport? = null,
+    val insulinSavedMessage: String? = null
 )
 
 @HiltViewModel
@@ -56,7 +77,8 @@ class ToolsViewModel @Inject constructor(
     private val openFdaClient: OpenFdaClient,
     private val tacoKnowledgeBase: TacoKnowledgeBase,
     private val repository: MetabolicRepository,
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val okHttpClient: OkHttpClient
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ToolsUiState())
@@ -65,8 +87,14 @@ class ToolsViewModel @Inject constructor(
     val uiCustomization: StateFlow<UiCustomizationConfig> = preferencesManager.uiCustomizationFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
 
+    val insulinRegimen: StateFlow<InsulinRegimenConfig> = preferencesManager.insulinRegimenFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InsulinRegimenConfig())
+
+    private var imageLoadJob: Job? = null
+
     init {
         refreshDefaultsAndIob()
+        refreshInsulinConsumption()
     }
 
     fun refreshDefaultsAndIob() {
@@ -82,6 +110,43 @@ class ToolsViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun refreshInsulinConsumption() {
+        viewModelScope.launch {
+            repository.getInsulinConsumption().onSuccess { report ->
+                _uiState.update { it.copy(consumptionReport = report) }
+            }
+        }
+    }
+
+    fun saveInsulinRegimen(config: InsulinRegimenConfig) {
+        viewModelScope.launch {
+            preferencesManager.setInsulinRegimen(config)
+            refreshDefaultsAndIob()
+            refreshInsulinConsumption()
+            _uiState.update { it.copy(insulinSavedMessage = "Insulinas e duração atualizadas (IA, gráfico e consumo)!") }
+        }
+    }
+
+    fun markRapidContainerOpenedNow() {
+        viewModelScope.launch {
+            preferencesManager.markRapidContainerOpenedNow()
+            refreshInsulinConsumption()
+            _uiState.update { it.copy(insulinSavedMessage = "Nova caneta/ampola rápida iniciada agora!") }
+        }
+    }
+
+    fun markBasalContainerOpenedNow() {
+        viewModelScope.launch {
+            preferencesManager.markBasalContainerOpenedNow()
+            refreshInsulinConsumption()
+            _uiState.update { it.copy(insulinSavedMessage = "Nova caneta/ampola basal iniciada agora!") }
+        }
+    }
+
+    fun clearInsulinSavedMessage() {
+        _uiState.update { it.copy(insulinSavedMessage = null) }
     }
 
     fun selectTab(index: Int) {
@@ -169,15 +234,7 @@ class ToolsViewModel @Inject constructor(
     }
 
     fun selectSearchedProduct(product: FoodProductInfo) {
-        val suggestedCarbs = product.carbsPerServing ?: product.netCarbsPer100g
-        updateAndRecalculate {
-            copy(
-                scannedProduct = product,
-                searchResults = emptyList(),
-                mealSavedMessage = null,
-                carbsInput = suggestedCarbs.roundToInt().toString()
-            )
-        }
+        applySelectedProduct(product, clearSearchList = true)
     }
 
     fun lookupBarcode(barcode: String) {
@@ -192,14 +249,7 @@ class ToolsViewModel @Inject constructor(
             }
             openFoodFactsClient.fetchProduct(barcode)
                 .onSuccess { product ->
-                    val suggestedCarbs = product.carbsPerServing ?: product.netCarbsPer100g
-                    updateAndRecalculate {
-                        copy(
-                            isScanningLookup = false,
-                            scannedProduct = product,
-                            carbsInput = suggestedCarbs.roundToInt().toString()
-                        )
-                    }
+                    applySelectedProduct(product, clearSearchList = true)
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -209,13 +259,115 @@ class ToolsViewModel @Inject constructor(
         }
     }
 
-    fun registerScannedProductAsMeal() {
+    private fun applySelectedProduct(product: FoodProductInfo, clearSearchList: Boolean) {
+        val defaultBasis = if (product.carbsPerServing != null) PortionBasis.SERVING else PortionBasis.PER_100G
+        val baseCarbs = baseCarbsFor(product, defaultBasis)
+        updateAndRecalculate {
+            copy(
+                isScanningLookup = false,
+                scannedProduct = product,
+                selectedProductImage = null,
+                isLoadingProductImage = !product.imageUrl.isNullOrBlank(),
+                portionBasis = defaultBasis,
+                portionsInput = "1",
+                searchResults = if (clearSearchList) emptyList() else searchResults,
+                mealSavedMessage = null,
+                carbsInput = round1(baseCarbs).roundToInt().toString()
+            )
+        }
+        loadEphemeralProductImage(product.imageUrl)
+    }
+
+    fun clearSelectedProduct() {
+        imageLoadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                scannedProduct = null,
+                selectedProductImage = null,
+                isLoadingProductImage = false,
+                mealSavedMessage = null
+            )
+        }
+    }
+
+    fun selectPortionBasis(basis: PortionBasis) {
         val product = _uiState.value.scannedProduct ?: return
-        val carbs = _uiState.value.carbsInput.toDoubleOrNull() ?: product.carbsPer100g
+        val portions = (_uiState.value.portionsInput.replace(',', '.').toDoubleOrNull() ?: 1.0).coerceAtLeast(0.0)
+        val scaledCarbs = round1(baseCarbsFor(product, basis) * portions)
+        updateAndRecalculate {
+            copy(
+                portionBasis = basis,
+                carbsInput = scaledCarbs.roundToInt().toString(),
+                mealSavedMessage = null
+            )
+        }
+    }
+
+    fun updatePortions(value: String) {
+        val product = _uiState.value.scannedProduct ?: run {
+            _uiState.update { it.copy(portionsInput = value) }
+            return
+        }
+        val parsed = value.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 50.0)
+        val newCarbs = if (parsed != null) {
+            round1(baseCarbsFor(product, _uiState.value.portionBasis) * parsed).roundToInt().toString()
+        } else _uiState.value.carbsInput
+
+        updateAndRecalculate {
+            copy(
+                portionsInput = value,
+                carbsInput = newCarbs,
+                mealSavedMessage = null
+            )
+        }
+    }
+
+    fun stepPortions(delta: Double) {
+        val current = _uiState.value.portionsInput.replace(',', '.').toDoubleOrNull() ?: 1.0
+        val next = ((current + delta).coerceIn(0.5, 20.0) * 10.0).roundToInt() / 10.0
+        val formatted = if (next % 1.0 == 0.0) next.toInt().toString() else next.toString()
+        updatePortions(formatted)
+    }
+
+    private fun loadEphemeralProductImage(url: String?) {
+        imageLoadJob?.cancel()
+        if (url.isNullOrBlank()) return
+        imageLoadJob = viewModelScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url(url)
+                        .addHeader("User-Agent", "LeniMetabolicIntelligence-Android/1.0")
+                        .get()
+                        .build()
+                    okHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        resp.body?.byteStream()?.use { stream ->
+                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                        }
+                    }
+                }.getOrNull()
+            }
+            if (_uiState.value.scannedProduct?.imageUrl == url) {
+                _uiState.update { it.copy(selectedProductImage = bitmap, isLoadingProductImage = false) }
+            }
+        }
+    }
+
+    fun registerScannedProductAsMeal() {
+        val state = _uiState.value
+        val product = state.scannedProduct ?: return
+        val portions = state.portionsInput.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.1) ?: 1.0
+        val unitLabel = when (state.portionBasis) {
+            PortionBasis.SERVING -> product.servingSize?.let { "porção ($it)" } ?: "porção"
+            PortionBasis.PER_100G -> "100g"
+        }
+        val portionFmt = if (portions % 1.0 == 0.0) "${portions.toInt()}" else "$portions"
+        val carbs = state.carbsInput.toDoubleOrNull() ?: round1(baseCarbsFor(product, state.portionBasis) * portions)
         viewModelScope.launch {
-            repository.recordMeal(carbs, "${product.name} (${product.barcode})")
+            repository.recordMeal(carbs, "${product.name} (${portionFmt}x $unitLabel)")
                 .onSuccess {
-                    _uiState.update { it.copy(mealSavedMessage = "Refeição \"${product.name}\" registrada!") }
+                    _uiState.update { it.copy(mealSavedMessage = "Refeição \"${product.name}\" (${portionFmt}x $unitLabel) registrada!") }
                 }
         }
     }
@@ -256,6 +408,17 @@ class ToolsViewModel @Inject constructor(
     }
 
     companion object {
+        fun baseCarbsFor(product: FoodProductInfo, basis: PortionBasis): Double {
+            return when (basis) {
+                PortionBasis.SERVING -> product.carbsPerServing ?: product.netCarbsPer100g
+                PortionBasis.PER_100G -> product.netCarbsPer100g
+            }
+        }
+
+        fun calculateScaledCarbs(product: FoodProductInfo, basis: PortionBasis, portions: Double): Double {
+            return round1(baseCarbsFor(product, basis) * portions.coerceAtLeast(0.0))
+        }
+
         fun calculateBolusEstimate(
             carbs: Double,
             icr: Double,

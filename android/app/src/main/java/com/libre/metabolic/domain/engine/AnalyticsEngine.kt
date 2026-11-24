@@ -1,9 +1,12 @@
 package com.libre.metabolic.domain.engine
 
+import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.AdvancedMetrics
 import com.libre.metabolic.domain.model.DashboardMetrics
 import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.InsulinConsumptionItem
+import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.LagTimeStatus
 import com.libre.metabolic.domain.model.MealMarker
@@ -165,15 +168,19 @@ object AnalyticsEngine {
         }
     }
 
-    fun calculateActiveInsulin(insulins: List<InsulinMarker>): ActiveInsulin {
+    fun calculateActiveInsulin(
+        insulins: List<InsulinMarker>,
+        diaMinutes: Double = 240.0,
+        insulinName: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): ActiveInsulin {
         var active = 0.0
         var maxDurationLeft = 0.0
-        val nowMs = System.currentTimeMillis()
-        val durationMins = 240.0
+        val durationMins = diaMinutes.coerceIn(60.0, 480.0)
 
         for (ins in insulins) {
             val units = ins.units ?: continue
-            if (!ins.type.equals("Rápida", ignoreCase = true)) continue
+            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
             val elapsedMins = (nowMs - ins.timestamp.toEpochMilli()) / 60000.0
             if (elapsedMins in 0.0..durationMins) {
                 active += units * (1.0 - elapsedMins / durationMins)
@@ -183,7 +190,107 @@ object AnalyticsEngine {
 
         return ActiveInsulin(
             activeUnits = (active * 100.0).roundToInt() / 100.0,
-            durationLeftMinutes = maxDurationLeft.roundToInt()
+            durationLeftMinutes = maxDurationLeft.roundToInt(),
+            insulinName = insulinName,
+            configuredDiaMinutes = durationMins.roundToInt()
+        )
+    }
+
+    /**
+     * Estimates pen/vial duration and monthly container consumption for Rapid and Basal insulins
+     * over up to 30 days of logged doses (or configured daily basal schedule fallback).
+     */
+    fun calculateInsulinConsumption(
+        insulins: List<InsulinMarker>,
+        regimen: InsulinRegimenConfig,
+        nowMs: Long = System.currentTimeMillis()
+    ): InsulinConsumptionReport {
+        val thirtyDaysAgoMs = nowMs - 30L * 24L * 60L * 60L * 1000L
+        val recent = insulins.filter {
+            val t = it.timestamp.toEpochMilli()
+            t in thirtyDaysAgoMs..nowMs && (it.units ?: 0.0) > 0.0
+        }
+
+        val oldestMs = recent.minOfOrNull { it.timestamp.toEpochMilli() }
+        val observedDays = if (oldestMs != null) {
+            val rawDays = ((nowMs - oldestMs) / (24.0 * 60.0 * 60.0 * 1000.0)).toInt() + 1
+            rawDays.coerceIn(1, 30)
+        } else 1
+
+        val rapidEvents = recent.filter {
+            it.type.equals("Rápida", ignoreCase = true) || it.type.equals("Rapid", ignoreCase = true)
+        }
+        val basalEvents = recent.filter {
+            it.type.equals("Basal", ignoreCase = true)
+        }
+
+        val rapidAvgDaily = if (rapidEvents.isNotEmpty()) {
+            rapidEvents.sumOf { it.units ?: 0.0 } / observedDays.toDouble()
+        } else 0.0
+
+        val basalLoggedAvg = if (basalEvents.isNotEmpty()) {
+            basalEvents.sumOf { it.units ?: 0.0 } / observedDays.toDouble()
+        } else 0.0
+        val basalAvgDaily = if (basalLoggedAvg > 0.0) basalLoggedAvg else regimen.basalDailyScheduledUnits.coerceAtLeast(0.0)
+
+        fun buildItem(
+            name: String,
+            category: String,
+            containerLabel: String,
+            unitsPerContainer: Double,
+            avgDaily: Double,
+            openedAtMs: Long,
+            matchingEvents: List<InsulinMarker>
+        ): InsulinConsumptionItem {
+            val safeContainer = unitsPerContainer.coerceAtLeast(10.0)
+            val safeAvg = round1(avgDaily)
+            val daysPerContainer = if (avgDaily > 0.05) round1(safeContainer / avgDaily) else null
+            val containersPerMonth = if (avgDaily > 0.05) round1((avgDaily * 30.0) / safeContainer) else null
+            val monthlyUnits = round1(avgDaily * 30.0)
+
+            val validOpened = openedAtMs.takeIf { it > 0L && it <= nowMs }
+            val usedSinceOpened = if (validOpened != null) {
+                round1(matchingEvents.filter { it.timestamp.toEpochMilli() >= validOpened }.sumOf { it.units ?: 0.0 })
+            } else 0.0
+            val remaining = if (validOpened != null) round1((safeContainer - usedSinceOpened).coerceAtLeast(0.0)) else null
+            val daysLeft = if (remaining != null && avgDaily > 0.05) round1(remaining / avgDaily) else null
+
+            return InsulinConsumptionItem(
+                name = name,
+                category = category,
+                containerLabel = containerLabel,
+                unitsPerContainer = safeContainer,
+                avgDailyUnits = safeAvg,
+                estimatedDaysPerContainer = daysPerContainer,
+                estimatedContainersPerMonth = containersPerMonth,
+                estimatedMonthlyUnits = monthlyUnits,
+                openedAtEpochMs = validOpened,
+                unitsUsedSinceOpened = usedSinceOpened,
+                remainingUnitsInCurrentContainer = remaining,
+                estimatedDaysLeftInCurrentContainer = daysLeft
+            )
+        }
+
+        return InsulinConsumptionReport(
+            rapid = buildItem(
+                name = regimen.rapidName,
+                category = "Rápida",
+                containerLabel = regimen.rapidContainerType,
+                unitsPerContainer = regimen.rapidUnitsPerContainer,
+                avgDaily = rapidAvgDaily,
+                openedAtMs = regimen.rapidContainerOpenedAtMs,
+                matchingEvents = rapidEvents
+            ),
+            basal = buildItem(
+                name = regimen.basalName,
+                category = "Basal",
+                containerLabel = regimen.basalContainerType,
+                unitsPerContainer = regimen.basalUnitsPerContainer,
+                avgDaily = basalAvgDaily,
+                openedAtMs = regimen.basalContainerOpenedAtMs,
+                matchingEvents = basalEvents
+            ),
+            observedDays = observedDays
         )
     }
 

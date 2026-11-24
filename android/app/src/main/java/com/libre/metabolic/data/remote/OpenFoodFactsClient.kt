@@ -37,6 +37,8 @@ private data class OffProductDto(
     @SerialName("quantity") val quantity: String? = null,
     @SerialName("serving_size") val servingSize: String? = null,
     @SerialName("nutriscore_grade") val nutriscoreGrade: String? = null,
+    @SerialName("image_front_small_url") val imageFrontSmallUrl: String? = null,
+    @SerialName("image_front_url") val imageFrontUrl: String? = null,
     val nutriments: OffNutrimentsDto? = null
 )
 
@@ -65,7 +67,8 @@ data class FoodProductInfo(
     val sugarsPer100g: Double,
     val fiberPer100g: Double,
     val proteinsPer100g: Double,
-    val fatPer100g: Double = 0.0
+    val fatPer100g: Double = 0.0,
+    val imageUrl: String? = null
 ) {
     val netCarbsPer100g: Double
         get() = round(((carbsPer100g - fiberPer100g).coerceAtLeast(0.0)) * 10.0) / 10.0
@@ -348,7 +351,7 @@ class OpenFoodFactsClient @Inject constructor(
 
     private fun querySearchEndpoint(baseUrl: String, cleanQuery: String): List<FoodProductInfo> {
         val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-        val fields = "code,product_name,product_name_pt,generic_name,brands,quantity,serving_size,nutriscore_grade,nutriments"
+        val fields = "code,product_name,product_name_pt,generic_name,brands,quantity,serving_size,nutriscore_grade,image_front_small_url,image_front_url,nutriments"
         val url = "$baseUrl?search_terms=$encoded&search_simple=1&action=process&json=1&page=1&page_size=12&fields=$fields"
         val req = Request.Builder()
             .url(url)
@@ -393,7 +396,9 @@ class OpenFoodFactsClient @Inject constructor(
             sugarsPer100g = round1(n?.sugars100g ?: 0.0),
             fiberPer100g = round1(n?.fiber100g ?: 0.0),
             proteinsPer100g = round1(n?.proteins100g ?: 0.0),
-            fatPer100g = round1(n?.fat100g ?: 0.0)
+            fatPer100g = round1(n?.fat100g ?: 0.0),
+            imageUrl = product.imageFrontSmallUrl?.trim()?.takeIf { it.startsWith("https://") }
+                ?: product.imageFrontUrl?.trim()?.takeIf { it.startsWith("https://") }
         )
     }
 

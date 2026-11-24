@@ -50,7 +50,8 @@ data class LeniSettingsBackup(
     val patternInsightsModuleEnabled: Boolean = true,
     val barcodeModuleEnabled: Boolean = true,
     val foodSearchModuleEnabled: Boolean = true,
-    val openFdaModuleEnabled: Boolean = true
+    val openFdaModuleEnabled: Boolean = true,
+    val insulinRegimen: InsulinRegimenConfig = InsulinRegimenConfig()
 )
 
 @Singleton
@@ -99,7 +100,8 @@ class SettingsBackupManager @Inject constructor(
                 patternInsightsModuleEnabled = uiCustom.patternInsightsModuleEnabled,
                 barcodeModuleEnabled = uiCustom.barcodeModuleEnabled,
                 foodSearchModuleEnabled = uiCustom.foodSearchModuleEnabled,
-                openFdaModuleEnabled = uiCustom.openFdaModuleEnabled
+                openFdaModuleEnabled = uiCustom.openFdaModuleEnabled,
+                insulinRegimen = preferencesManager.getInsulinRegimen()
             )
 
             val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -138,6 +140,7 @@ class SettingsBackupManager @Inject constructor(
                 b.defaultTargetGlucose
             )
             preferencesManager.setCarConfig(b.carNotificationsEnabled, b.carQuickCarbGrams, b.carShowIob)
+            preferencesManager.setInsulinRegimen(b.insulinRegimen)
             preferencesManager.updateUiCustomization(
                 UiCustomizationConfig(
                     navOrder = b.navOrder,

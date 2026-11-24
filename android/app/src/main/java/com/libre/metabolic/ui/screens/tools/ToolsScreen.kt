@@ -9,8 +9,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,8 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -39,8 +44,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SuggestionChip
@@ -55,6 +65,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +75,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
+import com.libre.metabolic.data.local.InsulinRegimenConfig
+import com.libre.metabolic.domain.model.InsulinConsumptionItem
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
 import kotlin.math.roundToInt
 
@@ -73,9 +87,11 @@ private data class ToolsTabItem(val id: String, val label: String)
 fun ToolsScreen(viewModel: ToolsViewModel) {
     LaunchedEffect(Unit) {
         viewModel.refreshDefaultsAndIob()
+        viewModel.refreshInsulinConsumption()
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val insulinRegimen by viewModel.insulinRegimen.collectAsStateWithLifecycle()
 
     val availableTabs = buildList {
         add(ToolsTabItem("calc", stringResource(R.string.tools_tab_calc)))
@@ -105,7 +121,11 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
                 foodSearchEnabled = uiConfig.foodSearchModuleEnabled,
                 viewModel = viewModel
             )
-            "insulins" -> InsulinsInfoTab()
+            "insulins" -> InsulinsInfoTab(
+                state = state,
+                regimen = insulinRegimen,
+                viewModel = viewModel
+            )
             "sensors" -> SensorsInfoTab()
             "labels" -> MedicationsInfoTab(state = state, viewModel = viewModel)
         }
@@ -376,19 +396,68 @@ private fun MealCalculatorTab(
 
         state.scannedProduct?.let { prod ->
             item {
+                val portionsNumeric = state.portionsInput.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
+                val baseCarbs = ToolsViewModel.baseCarbsFor(prod, state.portionBasis)
+                val scaledCarbs = ToolsViewModel.calculateScaledCarbs(prod, state.portionBasis, portionsNumeric)
+                val scaledKcal = if (prod.kcalPer100g > 0.0 && state.portionBasis == PortionBasis.PER_100G) {
+                    (prod.kcalPer100g * portionsNumeric).roundToInt()
+                } else null
+
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(prod.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            AnimatedVisibility(visible = state.isLoadingProductImage || state.selectedProductImage != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(84.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                        val bmp = state.selectedProductImage
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = prod.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                        }
+                                    }
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = prod.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = viewModel::clearSelectedProduct,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), modifier = Modifier.size(18.dp))
+                                    }
+                                }
                                 val metaParts = listOfNotNull(
                                     prod.brand.takeIf { it.isNotBlank() },
                                     prod.quantity,
@@ -399,38 +468,98 @@ private fun MealCalculatorTab(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            prod.nutriscoreGrade?.let { grade ->
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = "Nutri-Score $grade",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                prod.nutriscoreGrade?.let { grade ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "Nutri-Score $grade",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
 
+                        // Base choice: Serving vs 100g
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            AssistChip(
-                                onClick = { viewModel.updateCarbs(prod.netCarbsPer100g.toInt().toString()) },
-                                label = { Text("100g: ${prod.carbsPer100g}g carbs (${prod.netCarbsPer100g}g líq.)") }
-                            )
                             prod.carbsPerServing?.let { srvCarbs ->
                                 val srvLabel = prod.servingSize?.let { "Porção ($it): ${srvCarbs}g" } ?: "Porção: ${srvCarbs}g"
-                                AssistChip(
-                                    onClick = { viewModel.updateCarbs(srvCarbs.toInt().toString()) },
+                                FilterChip(
+                                    selected = state.portionBasis == PortionBasis.SERVING,
+                                    onClick = { viewModel.selectPortionBasis(PortionBasis.SERVING) },
                                     label = { Text(srvLabel) }
                                 )
                             }
+                            FilterChip(
+                                selected = state.portionBasis == PortionBasis.PER_100G,
+                                onClick = { viewModel.selectPortionBasis(PortionBasis.PER_100G) },
+                                label = { Text("100g: ${prod.netCarbsPer100g}g líq. (${prod.carbsPer100g}g total)") }
+                            )
+                        }
+
+                        // Portions Multiplier Stepper + Quick Chips
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.tools_portions_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = { viewModel.stepPortions(-0.5) },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Remove, contentDescription = "-0.5")
+                                }
+                                OutlinedTextField(
+                                    value = state.portionsInput,
+                                    onValueChange = viewModel::updatePortions,
+                                    label = { Text(stringResource(R.string.tools_portions_count_hint)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalIconButton(
+                                    onClick = { viewModel.stepPortions(0.5) },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "+0.5")
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf("0.5", "1", "1.5", "2", "3").forEach { qty ->
+                                    AssistChip(
+                                        onClick = { viewModel.updatePortions(qty) },
+                                        label = { Text("${qty}x") }
+                                    )
+                                }
+                            }
+                            val unitSummary = if (state.portionBasis == PortionBasis.SERVING) {
+                                prod.servingSize?.let { "porção ($it)" } ?: "porção"
+                            } else "100g"
+                            Text(
+                                text = "${state.portionsInput}x $unitSummary (${baseCarbs}g base) = ${scaledCarbs}g carbs" +
+                                    (scaledKcal?.let { " • $it kcal" } ?: ""),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
 
                         Text(
@@ -617,10 +746,71 @@ private fun MedicationsInfoTab(state: ToolsUiState, viewModel: ToolsViewModel) {
     }
 }
 
+private data class RapidPreset(
+    val label: String,
+    val fullName: String,
+    val onsetMin: Int,
+    val peakMin: Int,
+    val diaMin: Int,
+    val containerUnits: Double
+)
+
+private data class BasalPreset(
+    val label: String,
+    val fullName: String,
+    val durationHours: Int,
+    val containerUnits: Double,
+    val containerType: String
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InsulinsInfoTab() {
+private fun InsulinsInfoTab(
+    state: ToolsUiState,
+    regimen: InsulinRegimenConfig,
+    viewModel: ToolsViewModel
+) {
+    LaunchedEffect(Unit) {
+        viewModel.refreshInsulinConsumption()
+    }
+
+    var rapidName by remember(regimen) { mutableStateOf(regimen.rapidName) }
+    var rapidOnset by remember(regimen) { mutableStateOf(regimen.rapidOnsetMinutes.toString()) }
+    var rapidPeak by remember(regimen) { mutableStateOf(regimen.rapidPeakMinutes.toString()) }
+    var rapidDuration by remember(regimen) { mutableStateOf(regimen.rapidDurationMinutes.toString()) }
+    var rapidUnitsPerCont by remember(regimen) { mutableStateOf(regimen.rapidUnitsPerContainer.toInt().toString()) }
+    var rapidContType by remember(regimen) { mutableStateOf(regimen.rapidContainerType) }
+
+    var basalName by remember(regimen) { mutableStateOf(regimen.basalName) }
+    var basalDurationHours by remember(regimen) { mutableStateOf(regimen.basalDurationHours.toString()) }
+    var basalDailyUnits by remember(regimen) {
+        mutableStateOf(if (regimen.basalDailyScheduledUnits > 0.0) regimen.basalDailyScheduledUnits.toInt().toString() else "")
+    }
+    var basalUnitsPerCont by remember(regimen) { mutableStateOf(regimen.basalUnitsPerContainer.toInt().toString()) }
+    var basalContType by remember(regimen) { mutableStateOf(regimen.basalContainerType) }
+
+    val rapidPresets = remember {
+        listOf(
+            RapidPreset("NovoRapid", "NovoRapid (Asparte)", 15, 75, 240, 300.0),
+            RapidPreset("Fiasp", "Fiasp (Asparte Rápida)", 5, 60, 180, 300.0),
+            RapidPreset("Humalog", "Humalog (Lispro)", 15, 75, 240, 300.0),
+            RapidPreset("Apidra", "Apidra (Glulisina)", 15, 65, 240, 300.0),
+            RapidPreset("Regular", "Regular (Humulin R / Novolin R)", 30, 150, 360, 1000.0)
+        )
+    }
+
+    val basalPresets = remember {
+        listOf(
+            BasalPreset("Lantus", "Lantus / Basaglar (Glargina)", 24, 300.0, "Caneta 3 mL (300U)"),
+            BasalPreset("Tresiba", "Tresiba (Degludeca)", 42, 300.0, "Caneta 3 mL (300U)"),
+            BasalPreset("Toujeo", "Toujeo (Glargina U300)", 36, 450.0, "Caneta 1,5 mL (450U)"),
+            BasalPreset("Levemir", "Levemir (Detemir)", 20, 300.0, "Caneta 3 mL (300U)"),
+            BasalPreset("NPH", "NPH (Humulin N / Novolin N)", 14, 1000.0, "Frasco/Ampola 10 mL (1000U)")
+        )
+    }
+
     val insulins = listOf(
-        Triple("Ultrarrápida (Lispro, Asparte, Glulisina)", "Início: 10–15 min • Pico: 1–2h • Duração: 3–5h", "Indicada para cobertura imediata de refeições e correções rápidas de hiperglicemia."),
+        Triple("Ultrarrápida (Lispro, Asparte, Glulisina, Fiasp)", "Início: 5–15 min • Pico: 1–2h • Duração: 3–5h", "Indicada para cobertura imediata de refeições e correções rápidas de hiperglicemia."),
         Triple("Rápida (Regular)", "Início: 30 min • Pico: 2–3h • Duração: 5–8h", "Requer aplicação cerca de 30 minutos antes das refeições."),
         Triple("Intermediária (NPH)", "Início: 1–2h • Pico: 4–8h • Duração: 12–18h", "Insulina basal com pico de ação pronunciado; atenção ao risco de hipoglicemia no pico."),
         Triple("Basal Longa / Ultralonga (Glargina, Detemir, Degludeca)", "Início: 1–2h • Sem pico • Duração: 24–42h", "Mantém a glicemia estável nos períodos de jejum e entre refeições.")
@@ -631,6 +821,224 @@ private fun InsulinsInfoTab() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth().animateContentSize()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.insulin_regimen_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.insulin_regimen_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Text(
+                        text = stringResource(R.string.insulin_rapid_section),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rapidPresets.forEach { preset ->
+                            FilterChip(
+                                selected = rapidName.contains(preset.label, ignoreCase = true),
+                                onClick = {
+                                    rapidName = preset.fullName
+                                    rapidOnset = preset.onsetMin.toString()
+                                    rapidPeak = preset.peakMin.toString()
+                                    rapidDuration = preset.diaMin.toString()
+                                    rapidUnitsPerCont = preset.containerUnits.toInt().toString()
+                                    rapidContType = if (preset.containerUnits >= 900.0) {
+                                        "Frasco/Ampola 10 mL (1000U)"
+                                    } else {
+                                        "Caneta 3 mL (${preset.containerUnits.toInt()}U)"
+                                    }
+                                },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = rapidName,
+                        onValueChange = { rapidName = it },
+                        label = { Text(stringResource(R.string.insulin_rapid_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = rapidOnset,
+                            onValueChange = { rapidOnset = it },
+                            label = { Text(stringResource(R.string.insulin_onset_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = rapidDuration,
+                            onValueChange = { rapidDuration = it },
+                            label = { Text(stringResource(R.string.insulin_dia_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = rapidUnitsPerCont,
+                            onValueChange = { rapidUnitsPerCont = it },
+                            label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = rapidContType,
+                            onValueChange = { rapidContType = it },
+                            label = { Text(stringResource(R.string.insulin_container_label)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                    Text(
+                        text = stringResource(R.string.insulin_basal_section),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        basalPresets.forEach { preset ->
+                            FilterChip(
+                                selected = basalName.contains(preset.label, ignoreCase = true),
+                                onClick = {
+                                    basalName = preset.fullName
+                                    basalDurationHours = preset.durationHours.toString()
+                                    basalUnitsPerCont = preset.containerUnits.toInt().toString()
+                                    basalContType = preset.containerType
+                                },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = basalName,
+                        onValueChange = { basalName = it },
+                        label = { Text(stringResource(R.string.insulin_basal_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = basalDurationHours,
+                            onValueChange = { basalDurationHours = it },
+                            label = { Text(stringResource(R.string.insulin_basal_duration_h)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = basalDailyUnits,
+                            onValueChange = { basalDailyUnits = it },
+                            label = { Text(stringResource(R.string.insulin_basal_daily_u)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = basalUnitsPerCont,
+                            onValueChange = { basalUnitsPerCont = it },
+                            label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = basalContType,
+                            onValueChange = { basalContType = it },
+                            label = { Text(stringResource(R.string.insulin_container_label)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            viewModel.saveInsulinRegimen(
+                                regimen.copy(
+                                    rapidName = rapidName,
+                                    rapidOnsetMinutes = rapidOnset.toIntOrNull() ?: regimen.rapidOnsetMinutes,
+                                    rapidPeakMinutes = rapidPeak.toIntOrNull() ?: regimen.rapidPeakMinutes,
+                                    rapidDurationMinutes = rapidDuration.toIntOrNull() ?: regimen.rapidDurationMinutes,
+                                    rapidUnitsPerContainer = rapidUnitsPerCont.toDoubleOrNull() ?: regimen.rapidUnitsPerContainer,
+                                    rapidContainerType = rapidContType,
+                                    basalName = basalName,
+                                    basalDurationHours = basalDurationHours.toIntOrNull() ?: regimen.basalDurationHours,
+                                    basalDailyScheduledUnits = basalDailyUnits.toDoubleOrNull() ?: 0.0,
+                                    basalUnitsPerContainer = basalUnitsPerCont.toDoubleOrNull() ?: regimen.basalUnitsPerContainer,
+                                    basalContainerType = basalContType
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.insulin_save_regimen))
+                    }
+
+                    state.insulinSavedMessage?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        state.consumptionReport?.let { report ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.fillMaxWidth().animateContentSize()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.insulin_consumption_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(R.string.insulin_consumption_window, report.observedDays),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        InsulinConsumptionSection(
+                            item = report.rapid,
+                            onMarkNewOpened = viewModel::markRapidContainerOpenedNow
+                        )
+                        HorizontalDivider()
+                        InsulinConsumptionSection(
+                            item = report.basal,
+                            onMarkNewOpened = viewModel::markBasalContainerOpenedNow
+                        )
+                    }
+                }
+            }
+        }
+
         item { Text(stringResource(R.string.tools_insulins_title), style = MaterialTheme.typography.titleLarge) }
         items(insulins.size) { idx ->
             val (title, timing, desc) = insulins[idx]
@@ -644,6 +1052,84 @@ private fun InsulinsInfoTab() {
                     Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InsulinConsumptionSection(
+    item: InsulinConsumptionItem,
+    onMarkNewOpened: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "${item.category}: ${item.name}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "${item.containerLabel} • Média: ${item.avgDailyUnits} U/dia",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (item.estimatedDaysPerContainer != null && item.estimatedContainersPerMonth != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.insulin_duration_estimate,
+                            item.estimatedDaysPerContainer.toString()
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.insulin_monthly_estimate,
+                            item.estimatedContainersPerMonth.toString(),
+                            item.estimatedMonthlyUnits.toInt()
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.insulin_no_consumption_data),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        item.remainingUnitsInCurrentContainer?.let { rem ->
+            val frac = (rem / item.unitsPerContainer).toFloat().coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { frac },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+            )
+            Text(
+                text = stringResource(
+                    R.string.insulin_remaining_estimate,
+                    rem.toString(),
+                    item.unitsUsedSinceOpened.toString(),
+                    item.estimatedDaysLeftInCurrentContainer?.toString() ?: "--"
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        OutlinedButton(
+            onClick = onMarkNewOpened,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.insulin_open_new_container))
         }
     }
 }

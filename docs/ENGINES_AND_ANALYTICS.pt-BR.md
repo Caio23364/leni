@@ -47,9 +47,19 @@ Calculado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/c
   - `GlucoseDao.getReadingsSince(since)` filtra `isError = 0 AND isCalibration = 0`, impedindo que calibrações isoladas de ponta de dedo distorçam a estatística contínua do sensor.
   - **Modo 100% Capilar (Fallback sem Sensor):** Se não houver leituras CGM nos últimos 14 dias (`cgmReadings.ifEmpty`), `MetabolicRepositoryImpl` passa a usar `getAllValidReadingsSince(since)` automaticamente — garantindo gráficos, métricas clínicas, streaks e PDF AGP mesmo para quem registra apenas glicemia capilar manual.
 - **Equações de Distribuição** (para $N$ leituras válidas $> 0$, não-NaN, com metas configuráveis $T_{\min} = 70.0$, $T_{\max} = 180.0$):
-  $$\text{TIR (\%)} = \frac{|\{x_i : T_{\min} \le x_i \le T_{\max}\}|}{N} \times 100$$
-  $$\text{TBR (\%)} = \frac{|\{x_i : x_i < T_{\min}\}|}{N} \times 100, \qquad \text{Hipo Severa (\%)} = \frac{|\{x_i : x_i < 54.0\}|}{N} \times 100$$
-  $$\text{TAR (\%)} = \frac{|\{x_i : x_i > T_{\max}\}|}{N} \times 100, \qquad \text{Hiper Severa (\%)} = \frac{|\{x_i : x_i > 250.0\}|}{N} \times 100$$
+
+```math
+\text{TIR (\%)} = \frac{|\{x_i : T_{\min} \le x_i \le T_{\max}\}|}{N} \times 100
+```
+
+```math
+\text{TBR (\%)} = \frac{|\{x_i : x_i < T_{\min}\}|}{N} \times 100, \qquad \text{Hipo Severa (\%)} = \frac{|\{x_i : x_i < 54.0\}|}{N} \times 100
+```
+
+```math
+\text{TAR (\%)} = \frac{|\{x_i : x_i > T_{\max}\}|}{N} \times 100, \qquad \text{Hiper Severa (\%)} = \frac{|\{x_i : x_i > 250.0\}|}{N} \times 100
+```
+
 - **Metas de Consenso (ATTD / ADA / SBD):** TIR $> 70\%$, TBR $< 4\%$ (`< 70 mg/dL`), Hipo Nível 2 $< 1\%$ (`< 54 mg/dL`), TAR $< 25\%$ (`> 180 mg/dL`), Hiper Nível 2 $< 5\%$ (`> 250 mg/dL`). Arredondamento para 1 casa decimal (`(v * 10.0).roundToInt() / 10.0`).
 
 ---
@@ -58,40 +68,75 @@ Calculado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/c
 
 ### 🟢 Explicação Leiga
 - **Média Glicêmica:** A média simples de todas as leituras válidas nos últimos 14 dias.
-- **CV% (Coeficiente de Variabilidade):** Mede o quanto sua glicemia "sobe e desce". Duas pessoas podem ter exatamente a mesma média de 140 mg/dL: uma andando estável entre 110 e 170 mg/dL (CV baixo, dia calmo) e outra oscilando entre 50 e 290 mg/dL (CV alto, montanha-russa). Manter o CV em **$\le 36\%$** indica estabilidade glicêmica e menor risco de hipoglicemias.
+- **CV% (Coeficiente de Variabilidade):** Mede o quanto sua glicemia "sobe e desce". Duas pessoas podem ter exatamente a mesma média de 140 mg/dL: uma andando estável entre 110 e 170 mg/dL (CV baixo, dia calmo) e outra oscilando entre 50 e 290 mg/dL (CV alto, montanha-russa). Manter o CV em $\le 36\%$ indica estabilidade glicêmica e menor risco de hipoglicemias.
 - **GMI (Glucose Management Indicator):** É a antiga "HbA1c estimada" — uma fórmula validada que traduz sua média de glicose dos últimos 14 dias no valor equivalente aproximado de uma hemoglobina glicada. *(A HbA1c real colhida em sangue ainda pode variar ligeiramente conforme a renovação individual das hemácias.)*
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
 Implementado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
 
 - **Média Amostral ($\bar{x}$) e Desvio-Padrão Amostral ($s$):**
-  $$\bar{x} = \frac{1}{N}\sum_{i=1}^{N} x_i, \qquad s = \begin{cases} \sqrt{\frac{1}{N-1}\sum_{i=1}^{N}(x_i - \bar{x})^2} & \text{se } N > 1 \\ 0 & \text{se } N = 1 \end{cases}$$
+
+```math
+\bar{x} = \frac{1}{N}\sum_{i=1}^{N} x_i, \qquad s = \begin{cases} \sqrt{\frac{1}{N-1}\sum_{i=1}^{N}(x_i - \bar{x})^2} & \text{se } N > 1 \\ 0 & \text{se } N = 1 \end{cases}
+```
+
 - **Coeficiente de Variação (`CV%`):**
-  $$\text{CV (\%)} = \frac{s}{\bar{x}} \times 100$$
-  Limiar clínico internacional de estabilidade: **$\text{CV} \le 36\%$** (`Estável` vs. variabilidade elevada).
+
+```math
+\text{CV (\%)} = \frac{s}{\bar{x}} \times 100
+```
+
+Limiar clínico internacional de estabilidade: $\text{CV} \le 36\%$ (`Estável` vs. variabilidade elevada).
+
 - **Fórmula GMI (%)** (regressão empírica de Bergenstal et al., *Diabetes Care* 2018):
-  $$\text{GMI (\%)} = 3.31 + (0.02392 \times \bar{x}_{\text{mg/dL}})$$
+
+```math
+\text{GMI (\%)} = 3.31 + (0.02392 \times \bar{x}_{\text{mg/dL}})
+```
 
 ---
 
 ## 3. Insulina Ativa (`IOB`) e Calculadora de Bolus
 
 ### 🟢 Explicação Leiga
-- **Insulina Ativa (IOB — *Insulin on Board*):** A insulina rápida não age e desaparece em um minuto; ela continua fazendo efeito no organismo por cerca de **4 horas**. Se você aplicou 4 unidades há 1 hora, grande parte dessa insulina ainda está trabalhando! Mostrar quanto ainda resta ativo ajuda a evitar o **"empilhamento de insulina"** (aplicar nova correção em cima de uma dose que ainda está agindo, o que pode causar hipoglicemia tardia).
+- **Insulina Ativa (IOB — *Insulin on Board*):** A insulina rápida não age e desaparece em um minuto; ela continua fazendo efeito no organismo durante toda a sua janela de ação (normalmente **3 a 5 horas**, ajustável para a sua insulina exata em **Guia → Insulinas**). Se você aplicou 4 unidades há 1 hora, grande parte dessa insulina ainda está trabalhando! Mostrar quanto ainda resta ativo ajuda a evitar o **"empilhamento de insulina"** (aplicar nova correção em cima de uma dose que ainda está agindo, o que pode causar hipoglicemia tardia).
 - **Calculadora de Bolus:** Soma duas partes fáceis de entender — a dose para cobrir os **carboidratos** da refeição (`Bolus Refeição`) mais a dose para corrigir a glicemia atual até a meta (`Bolus Correção`), **descontando automaticamente a Insulina Ativa** da parte de correção para não haver overdose.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Modelo Linear de Decaimento em 4 Horas (`DIA = 240 min`)** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L168-L188)):
-  - Consulta `insulin_events` das últimas 4 horas e considera exclusivamente insulina rápida/bolus (`type.equals("Rápida", ignoreCase = true)`), ignorando insulina basal.
-  - Para cada dose $U_k$ registrada há $\Delta t_k \in [0, 240]$ minutos:
-    $$\text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{240.0}\right), \qquad \text{Tempo Restante} = \max_k (240.0 - \Delta t_k)$$
+- **Modelo Linear de Decaimento Configurável (`DIA` do usuário)** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  - Consulta `insulin_events` na janela configurada pelo usuário (`DIA`, padrão `240.0 min`, limitado a `60..480` min) e considera exclusivamente insulina rápida/bolus (`type.equals("Rápida", ignoreCase = true)`), ignorando insulina basal.
+  - Para cada dose $U_k$ registrada há $\Delta t_k \in [0, \text{DIA}]$ minutos:
+
+```math
+\text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{\text{DIA}}\right), \qquad \text{Tempo Restante} = \max_k (\text{DIA} - \Delta t_k)
+```
+
   - Arredondado a 2 casas decimais (`(active * 100.0).roundToInt() / 100.0`).
-- **Estimativa Educacional de Bolus** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt#L259-L275)):
+- **Estimativa Educacional de Bolus** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
   Dados carboidratos $C$ (g), Razão Insulina/Carb $\text{ICR} \ge 1.0$ (g/1U), Fator de Sensibilidade $\text{FSI} \ge 1.0$ (mg/dL por 1U), glicemia atual $G$, meta $G_{\text{alvo}}$ e $\text{IOB}$:
-  $$B_{\text{refeição}} = \frac{C}{\max(\text{ICR}, 1.0)}$$
-  $$B_{\text{corr\_bruta}} = \begin{cases} \frac{G - G_{\text{alvo}}}{\max(\text{FSI}, 1.0)} & \text{se } G \neq \text{null e } G > G_{\text{alvo}} \\ 0 & \text{caso contrário} \end{cases}$$
-  $$B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad B_{\text{total}} = B_{\text{refeição}} + B_{\text{correção}}$$
+
+```math
+B_{\text{refeição}} = \frac{C}{\max(\text{ICR}, 1.0)}
+```
+
+```math
+B_{\text{corr\_bruta}} = \begin{cases} \frac{G - G_{\text{alvo}}}{\max(\text{FSI}, 1.0)} & \text{se } G \text{ informado e } G > G_{\text{alvo}} \\ 0 & \text{caso contrário} \end{cases}
+```
+
+```math
+B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad B_{\text{total}} = B_{\text{refeição}} + B_{\text{correção}}
+```
+
   Note que a IOB desconta apenas a **correção** e faz clamp em zero (`max(0.0, rawCorr - activeInsulin)`), evitando que um bolus anterior anule a cobertura de uma nova refeição; doses $\ge 15.0\text{ U}$ ativam `isHighDoseWarning` na UI para dupla checagem.
+
+- **Estimador de Duração da Caneta/Ampola e Consumo Mensal** ([`AnalyticsEngine.calculateInsulinConsumption`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Sobre até 30 dias observados (`D` em `1..30`) com média diária `avgDailyUnits` e capacidade do recipiente `U_caneta` (ex.: `300U` caneta 3 mL ou `1000U` frasco-ampola 10 mL):
+
+```math
+\text{Dias por Caneta} = \frac{U_{\text{caneta}}}{\text{Média Diária}}, \qquad \text{Canetas / Mês} = \frac{\text{Média Diária} \times 30}{U_{\text{caneta}}}
+```
+
+  Quando o usuário marca a abertura de uma nova caneta/ampola (`openedAtEpochMs`), o saldo restante equivale a `max(0, U_caneta - unidadesUsadasDesdeAbertura)` e os dias restantes estimados equivalem a `unidadesRestantes / médiaDiária`.
 
 ---
 
@@ -104,15 +149,21 @@ Implementado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/jav
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
 - **Detecção de Lag Time** ([`AnalyticsEngine.checkLagTime`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
   Com as duas últimas leituras cronológicas $(t_{n-1}, x_{n-1})$ e $(t_n, x_n)$, onde $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
-  $$\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Alerta de Lag} = \bigl(|\text{RoC}| \ge 2.0\bigr)$$
+
+```math
+\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Alerta de Lag} = \bigl(|\text{RoC}| \ge 2.0\bigr)
+```
+
 - **Trajetória Exponencial Amortecida & Banda de Incerteza** ([`AnalyticsEngine.generatePredictionCloud`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
-  Chamado por `MetabolicRepositoryImpl.getChartData()` usando o `CV%` das últimas 12 leituras e a `RoC` atual. Para cada passo $i \in \{1..6\}$ em $m = 10i$ minutos futuros:
-  - Taxa limitada: $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$
-  - Piso de variância: $\sigma = \max(\text{CV}, 10.0) / 100.0$
-  - Deslocamento amortecido ($\tau = 30.0\text{ min}$):
-    $$\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)$$
-  - Abertura progressiva da nuvem:
-    $$\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad [\max(20.0, \hat{y} - \text{spread}),\; \hat{y} + \text{spread}]$$
+  Chamado por `MetabolicRepositoryImpl.getChartData()` usando o `CV%` das últimas 12 leituras e a `RoC` atual. Para cada passo $i \in \{1..6\}$ em $m = 10i$ minutos futuros, taxa limitada $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$ e piso $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
+
+```math
+\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)
+```
+
+```math
+\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad \text{Faixa}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \hat{y} + \text{spread}\bigr]
+```
 
 ---
 
@@ -163,7 +214,10 @@ Preencher sua **idade, peso e altura** (ou sincronizar peso e altura automaticam
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
 - **Cálculo de IMC** ([`MetabolicProfile.bmi`](../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
   - Validações: `weight > 0.0` kg e `heightCm > 40.0` cm (com normalização automática de metros → cm na entrada/Health Connect se $h \le 3.0$).
-  $$\text{IMC} = \frac{\text{peso}_{\text{kg}}}{(\text{altura}_{\text{cm}} / 100)^2} \quad (\text{arredondado a 1 casa decimal})$$
+
+```math
+\text{IMC} = \frac{\text{peso}_{\text{kg}}}{(\text{altura}_{\text{cm}} / 100)^2} \quad (\text{arredondado a 1 casa decimal})
+```
   - **Faixas OMS para Adultos** (`MetricsScreen.kt` / `SettingsScreen.kt`):
     - `< 18.5`: Abaixo do peso
     - `18.5 – 24.9`: Peso normal

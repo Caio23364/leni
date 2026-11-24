@@ -291,4 +291,26 @@
     <string name="alert_mark_read">Mark as read</string>
     <string name="alert_voice_reply">Voice Reply (Log Carbs)</string>
     <string name="alert_voice_hint">E.g.: Ate 15g of carbs</string>
+    <string name="tools_portions_label">How many servings will you eat?</string>
+    <string name="tools_portions_count_hint">Servings</string>
+    <string name="insulin_regimen_title">My Active Insulin Therapy</string>
+    <string name="insulin_regimen_subtitle">Sets the real action duration on your glucose chart, IOB decay, AI Copilot context, and monthly pen/vial consumption.</string>
+    <string name="insulin_rapid_section">Rapid / Bolus Insulin</string>
+    <string name="insulin_rapid_name_label">Rapid insulin name (e.g. NovoRapid, Fiasp)</string>
+    <string name="insulin_onset_label">Onset (min)</string>
+    <string name="insulin_dia_label">Duration/DIA (min)</string>
+    <string name="insulin_units_per_pen_label">Units per pen or vial</string>
+    <string name="insulin_container_label">Container (e.g. 3 mL Pen)</string>
+    <string name="insulin_basal_section">Basal / Long-Acting Insulin</string>
+    <string name="insulin_basal_name_label">Basal insulin name (e.g. Lantus, Tresiba)</string>
+    <string name="insulin_basal_duration_h">Duration (hours)</string>
+    <string name="insulin_basal_daily_u">Fixed daily dose (U/day - optional)</string>
+    <string name="insulin_save_regimen">Save My Insulins</string>
+    <string name="insulin_consumption_title">Monthly Consumption &amp; Pen/Vial Lifespan</string>
+    <string name="insulin_consumption_window">Estimated from the last %1$d day(s) of usage</string>
+    <string name="insulin_duration_estimate">1 pen/vial lasts approximately %1$s days</string>
+    <string name="insulin_monthly_estimate">Estimated monthly use: %1$s pen(s)/month (%2$d U/month)</string>
+    <string name="insulin_no_consumption_data">Log insulin doses (or enter your fixed daily basal dose) to estimate lifespan and monthly supply.</string>
+    <string name="insulin_remaining_estimate">Current: ~%1$sU left (%2$sU used) • ~%3$s days remaining</string>
+    <string name="insulin_open_new_container">Opened a new pen / vial now</string>
 </resources>

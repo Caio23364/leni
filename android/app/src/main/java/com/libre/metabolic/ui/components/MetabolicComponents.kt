@@ -470,6 +470,8 @@ fun MealDialog(
 
 @Composable
 fun InsulinDialog(
+    rapidLabel: String = "Rápida",
+    basalLabel: String = "Basal",
     onDismiss: () -> Unit,
     onConfirm: (Double?, String) -> Unit
 ) {
@@ -488,8 +490,16 @@ fun InsulinDialog(
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = type == "Rápida", onClick = { type = "Rápida" }, label = { Text("Rápida") })
-                    FilterChip(selected = type == "Basal", onClick = { type = "Basal" }, label = { Text("Basal") })
+                    FilterChip(
+                        selected = type == "Rápida",
+                        onClick = { type = "Rápida" },
+                        label = { Text(if (rapidLabel.equals("Rápida", true)) "Rápida" else "Rápida • $rapidLabel") }
+                    )
+                    FilterChip(
+                        selected = type == "Basal",
+                        onClick = { type = "Basal" },
+                        label = { Text(if (basalLabel.equals("Basal", true)) "Basal" else "Basal • $basalLabel") }
+                    )
                 }
             }
         },

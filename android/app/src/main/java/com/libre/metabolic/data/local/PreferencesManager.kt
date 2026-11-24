@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,6 +16,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,6 +36,23 @@ data class AlertAndCalcConfig(
     val defaultIcr: Double = 15.0,
     val defaultFsi: Double = 50.0,
     val defaultTargetGlucose: Double = 110.0
+)
+
+@Serializable
+data class InsulinRegimenConfig(
+    val rapidName: String = "Ultrarrápida (Asparte / Lispro)",
+    val rapidOnsetMinutes: Int = 15,
+    val rapidPeakMinutes: Int = 90,
+    val rapidDurationMinutes: Int = 240,
+    val rapidUnitsPerContainer: Double = 300.0,
+    val rapidContainerType: String = "Caneta 3 mL (300U)",
+    val rapidContainerOpenedAtMs: Long = 0L,
+    val basalName: String = "Basal Longa (Glargina / Degludeca)",
+    val basalDurationHours: Int = 24,
+    val basalDailyScheduledUnits: Double = 0.0,
+    val basalUnitsPerContainer: Double = 300.0,
+    val basalContainerType: String = "Caneta 3 mL (300U)",
+    val basalContainerOpenedAtMs: Long = 0L
 )
 
 data class UiCustomizationConfig(
@@ -100,6 +119,20 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
+
+        private val RAPID_INSULIN_NAME_KEY = stringPreferencesKey("insulin_rapid_name")
+        private val RAPID_ONSET_MIN_KEY = intPreferencesKey("insulin_rapid_onset_min")
+        private val RAPID_PEAK_MIN_KEY = intPreferencesKey("insulin_rapid_peak_min")
+        private val RAPID_DURATION_MIN_KEY = intPreferencesKey("insulin_rapid_duration_min")
+        private val RAPID_CONTAINER_UNITS_KEY = doublePreferencesKey("insulin_rapid_container_units")
+        private val RAPID_CONTAINER_TYPE_KEY = stringPreferencesKey("insulin_rapid_container_type")
+        private val RAPID_CONTAINER_OPENED_MS_KEY = longPreferencesKey("insulin_rapid_opened_ms")
+        private val BASAL_INSULIN_NAME_KEY = stringPreferencesKey("insulin_basal_name")
+        private val BASAL_DURATION_HOURS_KEY = intPreferencesKey("insulin_basal_duration_hours")
+        private val BASAL_DAILY_UNITS_KEY = doublePreferencesKey("insulin_basal_daily_units")
+        private val BASAL_CONTAINER_UNITS_KEY = doublePreferencesKey("insulin_basal_container_units")
+        private val BASAL_CONTAINER_TYPE_KEY = stringPreferencesKey("insulin_basal_container_type")
+        private val BASAL_CONTAINER_OPENED_MS_KEY = longPreferencesKey("insulin_basal_opened_ms")
 
         private fun normalizeOrder(savedCsv: String?, defaults: List<String>): List<String> {
             if (savedCsv.isNullOrBlank()) return defaults
@@ -173,6 +206,56 @@ class PreferencesManager @Inject constructor(
             prefs[LAST_GLUCOSE_TREND_KEY] ?: "→",
             prefs[LAST_GLUCOSE_TIME_KEY] ?: "--:--"
         )
+    }
+
+    val insulinRegimenFlow: Flow<InsulinRegimenConfig> = context.dataStore.data.map { prefs ->
+        InsulinRegimenConfig(
+            rapidName = prefs[RAPID_INSULIN_NAME_KEY] ?: "Ultrarrápida (Asparte / Lispro)",
+            rapidOnsetMinutes = (prefs[RAPID_ONSET_MIN_KEY] ?: 15).coerceIn(1, 120),
+            rapidPeakMinutes = (prefs[RAPID_PEAK_MIN_KEY] ?: 90).coerceIn(15, 240),
+            rapidDurationMinutes = (prefs[RAPID_DURATION_MIN_KEY] ?: 240).coerceIn(60, 480),
+            rapidUnitsPerContainer = (prefs[RAPID_CONTAINER_UNITS_KEY] ?: 300.0).coerceAtLeast(10.0),
+            rapidContainerType = prefs[RAPID_CONTAINER_TYPE_KEY] ?: "Caneta 3 mL (300U)",
+            rapidContainerOpenedAtMs = prefs[RAPID_CONTAINER_OPENED_MS_KEY] ?: 0L,
+            basalName = prefs[BASAL_INSULIN_NAME_KEY] ?: "Basal Longa (Glargina / Degludeca)",
+            basalDurationHours = (prefs[BASAL_DURATION_HOURS_KEY] ?: 24).coerceIn(6, 72),
+            basalDailyScheduledUnits = (prefs[BASAL_DAILY_UNITS_KEY] ?: 0.0).coerceAtLeast(0.0),
+            basalUnitsPerContainer = (prefs[BASAL_CONTAINER_UNITS_KEY] ?: 300.0).coerceAtLeast(10.0),
+            basalContainerType = prefs[BASAL_CONTAINER_TYPE_KEY] ?: "Caneta 3 mL (300U)",
+            basalContainerOpenedAtMs = prefs[BASAL_CONTAINER_OPENED_MS_KEY] ?: 0L
+        )
+    }
+
+    suspend fun getInsulinRegimen(): InsulinRegimenConfig = insulinRegimenFlow.first()
+
+    suspend fun setInsulinRegimen(config: InsulinRegimenConfig) {
+        context.dataStore.edit {
+            it[RAPID_INSULIN_NAME_KEY] = config.rapidName.trim().ifBlank { "Ultrarrápida" }
+            it[RAPID_ONSET_MIN_KEY] = config.rapidOnsetMinutes.coerceIn(1, 120)
+            it[RAPID_PEAK_MIN_KEY] = config.rapidPeakMinutes.coerceIn(15, 240)
+            it[RAPID_DURATION_MIN_KEY] = config.rapidDurationMinutes.coerceIn(60, 480)
+            it[RAPID_CONTAINER_UNITS_KEY] = config.rapidUnitsPerContainer.coerceAtLeast(10.0)
+            it[RAPID_CONTAINER_TYPE_KEY] = config.rapidContainerType.trim().ifBlank { "Caneta 3 mL (300U)" }
+            if (config.rapidContainerOpenedAtMs > 0L) {
+                it[RAPID_CONTAINER_OPENED_MS_KEY] = config.rapidContainerOpenedAtMs
+            }
+            it[BASAL_INSULIN_NAME_KEY] = config.basalName.trim().ifBlank { "Basal Longa" }
+            it[BASAL_DURATION_HOURS_KEY] = config.basalDurationHours.coerceIn(6, 72)
+            it[BASAL_DAILY_UNITS_KEY] = config.basalDailyScheduledUnits.coerceAtLeast(0.0)
+            it[BASAL_CONTAINER_UNITS_KEY] = config.basalUnitsPerContainer.coerceAtLeast(10.0)
+            it[BASAL_CONTAINER_TYPE_KEY] = config.basalContainerType.trim().ifBlank { "Caneta 3 mL (300U)" }
+            if (config.basalContainerOpenedAtMs > 0L) {
+                it[BASAL_CONTAINER_OPENED_MS_KEY] = config.basalContainerOpenedAtMs
+            }
+        }
+    }
+
+    suspend fun markRapidContainerOpenedNow(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[RAPID_CONTAINER_OPENED_MS_KEY] = nowMs }
+    }
+
+    suspend fun markBasalContainerOpenedNow(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[BASAL_CONTAINER_OPENED_MS_KEY] = nowMs }
     }
 
     suspend fun getGeminiApiKey(): String = geminiApiKeyFlow.first()
