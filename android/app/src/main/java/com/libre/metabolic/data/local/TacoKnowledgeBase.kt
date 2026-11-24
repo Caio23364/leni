@@ -11,6 +11,12 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class TacoFoodItem(
+    val name: String,
+    val carbsPer100g: Double?,
+    val kcalPer100g: Int?
+)
+
 @Singleton
 class TacoKnowledgeBase @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -78,5 +84,58 @@ class TacoKnowledgeBase @Inject constructor(
         val ftsQuery = tokens.joinToString(" OR ") { "${it}*" }
         val matches = runCatching { tacoDao.searchFts(ftsQuery) }.getOrDefault(emptyList())
         if (matches.isEmpty()) "" else "Tabela TACO:\n" + matches.joinToString("\n") { "[...$it...]" }
+    }
+
+    suspend fun searchFormatted(query: String): List<TacoFoodItem> = withContext(Dispatchers.IO) {
+        ensureIndexed()
+        val tokens = query.lowercase()
+            .replace(Regex("[^a-z0-9áéíóúâêôãõç\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length > 2 }
+            .distinct()
+            .take(3)
+
+        if (tokens.isEmpty()) return@withContext emptyList()
+
+        val ftsQuery = tokens.joinToString(" OR ") { "${it}*" }
+        val matches = runCatching { tacoDao.searchFts(ftsQuery) }.getOrDefault(emptyList())
+        if (matches.isEmpty()) return@withContext emptyList()
+
+        // Parse clean food entries from TACO chunks, skipping appendix/vitamin metadata
+        val entryRegex = Regex("""\b\d{1,4}[A-Z]?\s+([A-ZÁÉÍÓÚÂÊÔÃÕÇ][^0-9\n<>{}\[\]]{3,55}?)(?=\s+\d|\s+—|\s*$)""")
+        val seen = linkedSetOf<String>()
+        val items = mutableListOf<TacoFoodItem>()
+
+        for (chunk in matches) {
+            if (chunk.contains("APÊNDICE", ignoreCase = true) || chunk.contains("<VITA", ignoreCase = true)) {
+                continue
+            }
+            for (match in entryRegex.findAll(chunk)) {
+                val rawName = match.groupValues[1]
+                    .replace(Regex("<<[^>]+>>"), "")
+                    .replace(Regex("\\s+"), " ")
+                    .trim(' ', ',', ';', '.', '-', '—')
+                if (rawName.length < 4) continue
+                val lowerName = rawName.lowercase()
+                if (!tokens.any { lowerName.contains(it) }) continue
+                if (!seen.add(lowerName)) continue
+
+                // Extract trailing numeric columns after the food name to estimate kcal / carbs when available
+                val afterName = chunk.substring(match.range.last + 1).take(70)
+                val nums = Regex("""\d+(?:[.,]\d+)?""").findAll(afterName)
+                    .mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }
+                    .toList()
+                val kcal = nums.getOrNull(1)?.toInt()?.takeIf { it in 5..900 }
+                val carbs = nums.getOrNull(4)?.takeIf { it in 0.0..100.0 }
+
+                items += TacoFoodItem(
+                    name = rawName,
+                    carbsPer100g = carbs,
+                    kcalPer100g = kcal
+                )
+                if (items.size >= 6) return@withContext items
+            }
+        }
+        items
     }
 }

@@ -147,16 +147,19 @@ fun GlucoseHeroCard(
         Duration.between(it.timestamp, Instant.now()).toMinutes().coerceAtLeast(0)
     }
     val isLive = minsAgo != null && minsAgo <= 15L
-    val pulseTransition = rememberInfiniteTransition(label = "hero_live_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "live_dot_alpha"
-    )
+    val pulseAlpha = if (isLive) {
+        val pulseTransition = rememberInfiniteTransition(label = "hero_live_pulse")
+        val anim by pulseTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "live_dot_alpha"
+        )
+        anim
+    } else 1.0f
 
     Card(
         modifier = modifier
@@ -258,12 +261,11 @@ fun GlucoseHeroCard(
                         Spacer(Modifier.width(6.dp))
                         Text(if (isSyncing) stringResource(R.string.action_syncing) else stringResource(R.string.action_sync))
                     }
-                } else {
-                    Button(onClick = onCardClick) {
-                        Icon(Icons.Default.Bloodtype, contentDescription = stringResource(R.string.action_capillary), modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_capillary))
-                    }
+                }
+                OutlinedButton(onClick = onCardClick) {
+                    Icon(Icons.Default.Bloodtype, contentDescription = stringResource(R.string.action_capillary), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.action_capillary))
                 }
                 OutlinedButton(onClick = onMealClick) {
                     Icon(Icons.Default.Restaurant, contentDescription = stringResource(R.string.action_meal), modifier = Modifier.size(18.dp))
@@ -416,6 +418,7 @@ fun SingleValueDialog(
     onConfirm: (String) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
+    val parsed = text.replace(',', '.').trim().toDoubleOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -424,11 +427,16 @@ fun SingleValueDialog(
                 value = text,
                 onValueChange = { text = it },
                 label = { Text(label) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true
             )
         },
-        confirmButton = { Button(onClick = { onConfirm(text) }) { Text(stringResource(R.string.action_save)) } },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(text.replace(',', '.').trim()) },
+                enabled = parsed != null && parsed > 0.0
+            ) { Text(stringResource(R.string.action_save)) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
@@ -440,6 +448,8 @@ fun MealDialog(
 ) {
     var carbs by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
+    val parsedCarbs = carbs.replace(',', '.').trim().toDoubleOrNull()
+    val canSave = (parsedCarbs != null && parsedCarbs >= 0.0) || desc.isNotBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.dialog_meal_title)) },
@@ -449,7 +459,7 @@ fun MealDialog(
                     value = carbs,
                     onValueChange = { carbs = it },
                     label = { Text(stringResource(R.string.dialog_meal_carbs)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
                 OutlinedTextField(
@@ -460,7 +470,10 @@ fun MealDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(carbs.toDoubleOrNull(), desc.ifBlank { null }) }) {
+            Button(
+                onClick = { onConfirm(parsedCarbs, desc.trim().ifBlank { null }) },
+                enabled = canSave
+            ) {
                 Text(stringResource(R.string.action_save))
             }
         },
@@ -481,6 +494,7 @@ fun InsulinDialog(
 ) {
     var units by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(if (isPremixed) "Pré-mistura" else "Rápida") }
+    val parsedUnits = units.replace(',', '.').trim().toDoubleOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.dialog_insulin_title)) },
@@ -490,7 +504,7 @@ fun InsulinDialog(
                     value = units,
                     onValueChange = { units = it },
                     label = { Text(stringResource(R.string.dialog_insulin_units)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -530,7 +544,10 @@ fun InsulinDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(units.toDoubleOrNull(), type) }) {
+            Button(
+                onClick = { onConfirm(parsedUnits, type) },
+                enabled = parsedUnits != null && parsedUnits > 0.0
+            ) {
                 Text(stringResource(R.string.action_save))
             }
         },

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.TacoFoodItem
 import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodProductInfo
@@ -55,7 +56,7 @@ data class ToolsUiState(
     val foodSearchQuery: String = "",
     val liveDidYouMean: List<String> = emptyList(),
     val searchResults: List<FoodProductInfo> = emptyList(),
-    val tacoSnippet: String? = null,
+    val tacoItems: List<TacoFoodItem> = emptyList(),
     val hasSearchedFood: Boolean = false,
     val isScanningLookup: Boolean = false,
     val scannedProduct: FoodProductInfo? = null,
@@ -69,6 +70,7 @@ data class ToolsUiState(
     val medicationInfo: MedicationLabelInfo? = null,
     val medicationError: String? = null,
     val mealSavedMessage: String? = null,
+    val bolusSavedMessage: String? = null,
     val consumptionReport: InsulinConsumptionReport? = null,
     val insulinSavedMessage: String? = null
 )
@@ -241,7 +243,7 @@ class ToolsViewModel @Inject constructor(
                     hasSearchedFood = true
                 )
             }
-            val tacoText = runCatching { tacoKnowledgeBase.search(query) }.getOrNull()?.takeIf { it.isNotBlank() }
+            val tacoList = runCatching { tacoKnowledgeBase.searchFormatted(query) }.getOrDefault(emptyList())
             openFoodFactsClient.searchProductsByName(query)
                 .onSuccess { res ->
                     _uiState.update {
@@ -249,8 +251,8 @@ class ToolsViewModel @Inject constructor(
                             isScanningLookup = false,
                             searchResults = res.products,
                             liveDidYouMean = res.didYouMean,
-                            tacoSnippet = tacoText,
-                            scannerError = if (res.products.isEmpty() && tacoText == null) {
+                            tacoItems = tacoList,
+                            scannerError = if (res.products.isEmpty() && tacoList.isEmpty()) {
                                 "Nenhum produto encontrado para \"$query\"."
                             } else null
                         )
@@ -263,8 +265,8 @@ class ToolsViewModel @Inject constructor(
                             isScanningLookup = false,
                             searchResults = emptyList(),
                             liveDidYouMean = suggestions,
-                            tacoSnippet = tacoText,
-                            scannerError = if (tacoText == null) err.message else null
+                            tacoItems = tacoList,
+                            scannerError = if (tacoList.isEmpty()) err.message else null
                         )
                     }
                 }
@@ -273,6 +275,35 @@ class ToolsViewModel @Inject constructor(
 
     fun selectSearchedProduct(product: FoodProductInfo) {
         applySelectedProduct(product, clearSearchList = true)
+    }
+
+    fun selectTacoItem(item: TacoFoodItem) {
+        val carbsStr = item.carbsPer100g?.roundToInt()?.toString().orEmpty()
+        if (carbsStr.isNotEmpty()) {
+            updateAndRecalculate {
+                copy(
+                    carbsInput = carbsStr,
+                    tacoItems = emptyList(),
+                    bolusSavedMessage = null
+                )
+            }
+        }
+    }
+
+    fun recordCalculatedBolus() {
+        val state = _uiState.value
+        val units = state.totalBolus
+        if (units <= 0.0) return
+        val regimen = insulinRegimen.value
+        val type = if (regimen.isPremixed) "Pré-mistura" else "Rápida"
+        viewModelScope.launch {
+            repository.recordInsulin(units, type).onSuccess {
+                refreshDefaultsAndIob()
+                _uiState.update {
+                    it.copy(bolusSavedMessage = "Aplicação de ${units}U ($type) registrada no diário!")
+                }
+            }
+        }
     }
 
     fun lookupBarcode(barcode: String) {
@@ -380,9 +411,15 @@ class ToolsViewModel @Inject constructor(
                         .build()
                     okHttpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
-                        resp.body?.byteStream()?.use { stream ->
-                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                        val bytes = resp.body?.bytes() ?: return@use null
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        while ((bounds.outWidth / sample) > 256 || (bounds.outHeight / sample) > 256) {
+                            sample *= 2
                         }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
                     }
                 }.getOrNull()
             }
@@ -401,7 +438,8 @@ class ToolsViewModel @Inject constructor(
             PortionBasis.PER_100G -> "100g"
         }
         val portionFmt = if (portions % 1.0 == 0.0) "${portions.toInt()}" else "$portions"
-        val carbs = state.carbsInput.toDoubleOrNull() ?: round1(baseCarbsFor(product, state.portionBasis) * portions)
+        val carbs = state.carbsInput.replace(',', '.').trim().toDoubleOrNull()
+            ?: round1(baseCarbsFor(product, state.portionBasis) * portions)
         viewModelScope.launch {
             repository.recordMeal(carbs, "${product.name} (${portionFmt}x $unitLabel)")
                 .onSuccess {
@@ -429,11 +467,11 @@ class ToolsViewModel @Inject constructor(
         _uiState.update { current ->
             val updated = current.transform()
             val (mealBolus, correctionBolus, totalBolus) = calculateBolusEstimate(
-                carbs = updated.carbsInput.toDoubleOrNull() ?: 0.0,
-                icr = updated.icrInput.toDoubleOrNull() ?: 15.0,
-                glucose = updated.glucoseInput.toDoubleOrNull(),
-                target = updated.targetInput.toDoubleOrNull() ?: 110.0,
-                fsi = updated.fsiInput.toDoubleOrNull() ?: 50.0,
+                carbs = updated.carbsInput.replace(',', '.').trim().toDoubleOrNull() ?: 0.0,
+                icr = updated.icrInput.replace(',', '.').trim().toDoubleOrNull() ?: 15.0,
+                glucose = updated.glucoseInput.replace(',', '.').trim().toDoubleOrNull(),
+                target = updated.targetInput.replace(',', '.').trim().toDoubleOrNull() ?: 110.0,
+                fsi = updated.fsiInput.replace(',', '.').trim().toDoubleOrNull() ?: 50.0,
                 activeInsulin = updated.activeInsulinDeducted
             )
             updated.copy(
@@ -455,6 +493,21 @@ class ToolsViewModel @Inject constructor(
 
         fun calculateScaledCarbs(product: FoodProductInfo, basis: PortionBasis, portions: Double): Double {
             return round1(baseCarbsFor(product, basis) * portions.coerceAtLeast(0.0))
+        }
+
+        fun estimateGlycemicIndex(product: FoodProductInfo): Int {
+            if (product.carbsPer100g <= 2.0) return 15
+            val sugarRatio = (product.sugarsPer100g / product.carbsPer100g.coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+            val rawGi = 52.0 +
+                (sugarRatio * 30.0) -
+                (product.fiberPer100g * 2.2) -
+                (product.proteinsPer100g * 0.55) -
+                (product.fatPer100g * 0.35)
+            return rawGi.roundToInt().coerceIn(15, 95)
+        }
+
+        fun calculateGlycemicLoad(gi: Int, netCarbsGrams: Double): Double {
+            return round1((gi * netCarbsGrams.coerceAtLeast(0.0)) / 100.0)
         }
 
         fun calculateBolusEstimate(

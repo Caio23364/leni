@@ -1106,11 +1106,11 @@ private fun ReorderableToggleItem(
                 modifier = Modifier.weight(1f)
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
                 if (canToggleVisibility) {
                     Switch(
@@ -1375,8 +1375,18 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
-                            val modelSuggestions = selectedPreset.suggestedModels.ifEmpty {
-                                listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
+                            val modelSuggestions = when (selectedPreset) {
+                                AiProviderPreset.OPENROUTER -> listOf(
+                                    "openrouter/free",
+                                    "google/gemma-4-31b-it:free",
+                                    "nvidia/nemotron-3-ultra:free"
+                                )
+                                AiProviderPreset.GEMINI -> listOf(
+                                    "gemini-3.8-flash",
+                                    "gemini-3.5-flash-lite",
+                                    "gemini-4-hydrogen"
+                                )
+                                AiProviderPreset.CUSTOM -> listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),

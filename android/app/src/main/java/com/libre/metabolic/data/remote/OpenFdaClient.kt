@@ -97,6 +97,25 @@ class OpenFdaClient @Inject constructor(
         "azitromicina" to "azithromycin"
     )
 
+    private val ptClinicalSummaries = mapOf(
+        "metformina" to "Metformina: Reduz a produção de glicose pelo fígado e melhora a sensibilidade à insulina. Baixo risco de hipoglicemia isolada; tomar junto às refeições reduz desconforto gástrico.",
+        "glifage" to "Metformina (Glifage): Reduz a produção de glicose pelo fígado. Baixo risco de hipoglicemia isolada; tomar junto às refeições.",
+        "prednisona" to "Prednisona (Corticoide): Pode elevar bastante a glicemia, principalmente após as refeições. Monitore com mais frequência.",
+        "prednisolona" to "Prednisolona (Corticoide): Tende a aumentar a resistência à insulina e elevar a glicemia.",
+        "dexametasona" to "Dexametasona (Corticoide): Corticoide potente que frequentemente eleva a glicemia por 24–72h.",
+        "glibenclamida" to "Glibenclamida (Sulfonilureia): Estimula o pâncreas a liberar insulina. Atenção ao risco de hipoglicemia se pular refeições.",
+        "gliclazida" to "Gliclazida (Sulfonilureia): Estimula a liberação de insulina. Pode causar hipoglicemia em jejum prolongado.",
+        "glimepirida" to "Glimepirida (Sulfonilureia): Estimula a liberação de insulina. Monitore para evitar hipoglicemias.",
+        "empagliflozina" to "Empagliflozina (iSGLT2): Elimina glicose pela urina e protege coração/rins. Mantenha boa hidratação.",
+        "jardiance" to "Empagliflozina (Jardiance): Elimina glicose pela urina. Beba bastante água.",
+        "dapagliflozina" to "Dapagliflozina (iSGLT2): Elimina glicose pela urina e protege coração/rins. Mantenha boa hidratação.",
+        "forxiga" to "Dapagliflozina (Forxiga): Elimina glicose pela urina. Mantenha boa hidratação.",
+        "semaglutida" to "Semaglutida (GLP-1): Ajuda a controlar a glicemia após refeições e reduz o apetite. Baixo risco de hipoglicemia isolada.",
+        "ozempic" to "Semaglutida (Ozempic): Controla picos pós-refeição. Pode causar náusea no início.",
+        "losartana" to "Losartana: Anti-hipertensivo protetor renal. Não costuma alterar diretamente a glicemia.",
+        "dipirona" to "Dipirona: Analgésico/antitérmico. Não altera a glicemia, mas infecções/febre podem elevá-la."
+    )
+
     suspend fun lookupMedication(query: String): Result<MedicationLabelInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val pt = isPt()
@@ -144,11 +163,23 @@ class OpenFdaClient @Inject constructor(
                         else "ℹ️ Consult your doctor or pharmacist regarding dosing and timing."
                 }
 
+                val ptSummary = ptClinicalSummaries[clean]
+                val combinedSummary = buildString {
+                    if (!ptSummary.isNullOrBlank()) {
+                        appendLine(ptSummary)
+                        appendLine()
+                    }
+                    if (warningText.isNotBlank()) {
+                        if (pt && !ptSummary.isNullOrBlank()) append("Bula FDA (EN): ")
+                        append(warningText)
+                    } else if (ptSummary.isNullOrBlank()) {
+                        append(if (pt) "Sem resumo de advertências disponível." else "No warning summary available.")
+                    }
+                }.trim()
+
                 MedicationLabelInfo(
                     name = title,
-                    summary = warningText.ifBlank {
-                        if (pt) "Sem resumo de advertências disponível." else "No warning summary available."
-                    },
+                    summary = combinedSummary,
                     glycemicNote = glycemicNote
                 )
             }

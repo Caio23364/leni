@@ -58,10 +58,6 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(viewModel: HomeViewModel) {
-    LaunchedEffect(Unit) {
-        viewModel.refreshAll()
-    }
-
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isSickDay by viewModel.isSickDayActive.collectAsStateWithLifecycle()
     val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
@@ -350,7 +346,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
             label = stringResource(R.string.home_calibrate_label),
             onDismiss = { showCalibrateDialog = false },
             onConfirm = { valStr ->
-                valStr.toDoubleOrNull()?.let { viewModel.calibrate(it) }
+                valStr.replace(',', '.').trim().toDoubleOrNull()?.let { viewModel.calibrate(it) }
                 showCalibrateDialog = false
             }
         )

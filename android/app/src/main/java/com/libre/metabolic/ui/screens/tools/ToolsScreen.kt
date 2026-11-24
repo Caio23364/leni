@@ -9,7 +9,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +69,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -82,6 +89,9 @@ import com.libre.metabolic.domain.model.InsulinCatalogEntry
 import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.model.InsulinConsumptionItem
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
+import com.libre.metabolic.ui.theme.GlucoseHyper
+import com.libre.metabolic.ui.theme.GlucoseHypo
+import com.libre.metabolic.ui.theme.GlucoseInRange
 import kotlin.math.roundToInt
 
 private data class ToolsTabItem(val id: String, val label: String)
@@ -376,22 +386,43 @@ private fun MealCalculatorTab(
             }
         }
 
-        state.tacoSnippet?.let { taco ->
-            if (state.searchResults.isEmpty()) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
+        if (state.tacoItems.isNotEmpty() && state.searchResults.isEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.tools_taco_local_match),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            items(state.tacoItems, key = { "taco_${it.name}" }) { taco ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = taco.carbsPer100g != null) { viewModel.selectTacoItem(taco) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                stringResource(R.string.tools_taco_local_match),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(taco.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            val sub = buildString {
+                                append("Por 100g")
+                                taco.carbsPer100g?.let { append(" • ${it.roundToInt()}g carbs") }
+                                taco.kcalPer100g?.let { append(" • $it kcal") }
+                            }
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (taco.carbsPer100g != null) {
+                            AssistChip(
+                                onClick = { viewModel.selectTacoItem(taco) },
+                                label = { Text("Usar") }
                             )
-                            Text(taco, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -457,9 +488,9 @@ private fun MealCalculatorTab(
                                     )
                                     IconButton(
                                         onClick = viewModel::clearSelectedProduct,
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 val metaParts = listOfNotNull(
@@ -489,6 +520,102 @@ private fun MealCalculatorTab(
                             }
                         }
 
+                        // Estimated Glycemic Index (IG) + Tricolor Bar
+                        val estimatedGi = remember(prod) { ToolsViewModel.estimateGlycemicIndex(prod) }
+                        val glycemicLoad = ToolsViewModel.calculateGlycemicLoad(estimatedGi, scaledCarbs)
+                        val giLabel = when {
+                            estimatedGi <= 55 -> "Boa escolha diária"
+                            estimatedGi <= 69 -> "Saborear com moderação"
+                            else -> "Atenção: pico glicêmico rápido"
+                        }
+                        val giColor = when {
+                            estimatedGi <= 55 -> GlucoseInRange
+                            estimatedGi <= 69 -> GlucoseHyper
+                            else -> GlucoseHypo
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Índice Glicêmico Estimado",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = giLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = giColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Text(
+                                        text = "$estimatedGi",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = giColor
+                                    )
+                                }
+
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(20.dp)
+                                ) {
+                                    val barHeight = 10.dp.toPx()
+                                    val barTop = (size.height - barHeight) / 2f
+                                    val w55 = size.width * 0.55f
+                                    val w70 = size.width * 0.70f
+
+                                    drawRoundRect(
+                                        color = GlucoseInRange,
+                                        topLeft = Offset(0f, barTop),
+                                        size = Size(w55, barHeight),
+                                        cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
+                                    )
+                                    drawRect(
+                                        color = GlucoseHyper,
+                                        topLeft = Offset(w55 - 2f, barTop),
+                                        size = Size((w70 - w55) + 4f, barHeight)
+                                    )
+                                    drawRoundRect(
+                                        color = GlucoseHypo,
+                                        topLeft = Offset(w70, barTop),
+                                        size = Size(size.width - w70, barHeight),
+                                        cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
+                                    )
+
+                                    val markerX = ((estimatedGi / 100f).coerceIn(0.05f, 0.95f)) * size.width
+                                    val cy = size.height / 2f
+                                    drawCircle(color = Color.White, radius = 9.dp.toPx(), center = Offset(markerX, cy))
+                                    drawCircle(
+                                        color = Color(0xFF21232A),
+                                        radius = 9.dp.toPx(),
+                                        center = Offset(markerX, cy),
+                                        style = Stroke(width = 3.dp.toPx())
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("● Baixo ≤ 55", style = MaterialTheme.typography.labelSmall, color = GlucoseInRange)
+                                    Text("● Médio 56–69", style = MaterialTheme.typography.labelSmall, color = GlucoseHyper)
+                                    Text("● Alto ≥ 70", style = MaterialTheme.typography.labelSmall, color = GlucoseHypo)
+                                }
+                            }
+                        }
+
                         // Base choice: Serving vs 100g
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -509,61 +636,124 @@ private fun MealCalculatorTab(
                             )
                         }
 
-                        // Portions Multiplier Stepper + Quick Chips
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.tools_portions_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        // Grafite & Âmbar Portion Block + Real-Time Glycemic Load (50+ friendly)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF21232A),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                FilledTonalIconButton(
-                                    onClick = { viewModel.stepPortions(-0.5) },
-                                    modifier = Modifier.size(44.dp)
-                                ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "-0.5")
-                                }
-                                OutlinedTextField(
-                                    value = state.portionsInput,
-                                    onValueChange = viewModel::updatePortions,
-                                    label = { Text(stringResource(R.string.tools_portions_count_hint)) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                Text(
+                                    text = stringResource(R.string.tools_portions_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFFF5A623),
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                FilledTonalIconButton(
-                                    onClick = { viewModel.stepPortions(0.5) },
-                                    modifier = Modifier.size(44.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "+0.5")
+                                    FilledTonalIconButton(
+                                        onClick = { viewModel.stepPortions(-0.5) },
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = "-0.5")
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "${state.portionsInput}x",
+                                            style = MaterialTheme.typography.displaySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFF5A623)
+                                        )
+                                        val unitSummary = if (state.portionBasis == PortionBasis.SERVING) {
+                                            prod.servingSize?.let { "porção ($it)" } ?: "porção"
+                                        } else "100g"
+                                        Text(
+                                            text = "$unitSummary • ${scaledCarbs}g carbs" +
+                                                (scaledKcal?.let { " • $it kcal" } ?: ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { viewModel.stepPortions(0.5) },
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = "+0.5")
+                                    }
+                                }
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf("0.5", "1", "1.5", "2", "3").forEach { qty ->
+                                        val isSel = state.portionsInput == qty
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isSel) Color(0xFFF5A623) else Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier.clickable { viewModel.updatePortions(qty) }
+                                        ) {
+                                            Text(
+                                                text = "${qty}x",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSel) Color(0xFF21232A) else Color.White,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+                                val glLabel = when {
+                                    glycemicLoad <= 10.0 -> "Baixa"
+                                    glycemicLoad <= 19.0 -> "Moderada"
+                                    else -> "Alta"
+                                }
+                                val glColor = when {
+                                    glycemicLoad <= 10.0 -> GlucoseInRange
+                                    glycemicLoad <= 19.0 -> GlucoseHyper
+                                    else -> GlucoseHypo
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Carga Glicêmica da Porção",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White.copy(alpha = 0.8f)
+                                        )
+                                        Text(
+                                            text = "$glycemicLoad",
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = glColor.copy(alpha = 0.22f)
+                                    ) {
+                                        Text(
+                                            text = glLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = glColor,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                listOf("0.5", "1", "1.5", "2", "3").forEach { qty ->
-                                    AssistChip(
-                                        onClick = { viewModel.updatePortions(qty) },
-                                        label = { Text("${qty}x") }
-                                    )
-                                }
-                            }
-                            val unitSummary = if (state.portionBasis == PortionBasis.SERVING) {
-                                prod.servingSize?.let { "porção ($it)" } ?: "porção"
-                            } else "100g"
-                            Text(
-                                text = "${state.portionsInput}x $unitSummary (${baseCarbs}g base) = ${scaledCarbs}g carbs" +
-                                    (scaledKcal?.let { " • $it kcal" } ?: ""),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
 
                         Text(
@@ -634,6 +824,11 @@ private fun MealCalculatorTab(
                             singleLine = true
                         )
                     }
+                    Text(
+                        text = "💡 1 unidade cobre ${state.icrInput.ifBlank { "15" }}g de carboidrato e baixa ${state.fsiInput.ifBlank { "50" }} mg/dL na glicose.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
                         onClick = { focusManager.clearFocus() },
                         modifier = Modifier.fillMaxWidth()
@@ -682,6 +877,19 @@ private fun MealCalculatorTab(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    if (state.totalBolus > 0.0) {
+                        Button(
+                            onClick = viewModel::recordCalculatedBolus,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("💉 Registrar aplicação de $displayBolus U")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    state.bolusSavedMessage?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
                         text = stringResource(R.string.tools_dose_disclaimer),
                         style = MaterialTheme.typography.bodySmall,
