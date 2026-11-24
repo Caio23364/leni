@@ -123,8 +123,13 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
-    ) {
+    ) { granted ->
         viewModel.checkHealthConnectStatus()
+        if (granted.isEmpty()) {
+            runCatching {
+                context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+            }
+        }
     }
 
     LazyColumn(
