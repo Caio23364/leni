@@ -11,6 +11,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "glucose_readings")
@@ -95,6 +96,9 @@ interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 ORDER BY timestampEpochMs ASC")
     suspend fun getAllValidReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
 
+    @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs BETWEEN :startMs AND :endMs ORDER BY timestampEpochMs ASC")
+    suspend fun getReadingsBetween(startMs: Long, endMs: Long): List<GlucoseEntity>
+
     @Query("SELECT * FROM glucose_readings WHERE isCalibration = 1 ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentCapillaries(): List<GlucoseEntity>
 
@@ -122,11 +126,17 @@ interface MealDao {
     @Query("SELECT timestampEpochMs FROM meal_events")
     suspend fun getAllTimestamps(): List<Long>
 
+    @Query("SELECT * FROM meal_events")
+    suspend fun getAllMeals(): List<MealEntity>
+
     @Insert
     suspend fun insert(meal: MealEntity): Long
 
     @Insert
     suspend fun insertAll(meals: List<MealEntity>)
+
+    @Update
+    suspend fun updateAll(meals: List<MealEntity>)
 
     @Query("DELETE FROM meal_events WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -143,11 +153,17 @@ interface InsulinDao {
     @Query("SELECT timestampEpochMs || '|' || type FROM insulin_events")
     suspend fun getExistingKeys(): List<String>
 
+    @Query("SELECT * FROM insulin_events")
+    suspend fun getAllInsulins(): List<InsulinEntity>
+
     @Insert
     suspend fun insert(insulin: InsulinEntity): Long
 
     @Insert
     suspend fun insertAll(insulins: List<InsulinEntity>)
+
+    @Update
+    suspend fun updateAll(insulins: List<InsulinEntity>)
 
     @Query("DELETE FROM insulin_events WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -160,6 +176,9 @@ interface ContextEventDao {
 
     @Query("SELECT timestampEpochMs || '|' || eventType FROM context_events")
     suspend fun getExistingKeys(): List<String>
+
+    @Query("SELECT * FROM context_events")
+    suspend fun getAllEvents(): List<ContextEventEntity>
 
     @Insert
     suspend fun insert(event: ContextEventEntity): Long

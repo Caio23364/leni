@@ -33,7 +33,162 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * Pure Kotlin reconciliation engine to cross-reference LibreView CSV, LibreView PDF,
+ * and live CGM/manual records without creating duplicates.
+ *
+ * Rules:
+ * - Glucose: merges readings within ±2 min with matching calibration flag and close value (≤ 5 mg/dL),
+ *   preserving live trend arrows when present.
+ * - Meals: merges within ±10 min when carbs match within ±5g. CSV upgrades/replaces approximate PDF entries;
+ *   PDF never duplicates existing CSV or manual entries.
+ * - Insulins: merges same type within ±10 min when units match within ±0.5U. CSV upgrades/replaces PDF entries.
+ * - Notes/Summaries: deduplicates within ±10 min (or exact summary description for PDF reports).
+ */
+object LibreViewReconciler {
+    private const val GLUCOSE_WINDOW_MS = 2 * 60_000L
+    private const val EVENT_WINDOW_MS = 10 * 60_000L
+
+    data class MealReconciliation(
+        val toInsert: List<MealEntity>,
+        val toUpdate: List<MealEntity>
+    )
+
+    data class InsulinReconciliation(
+        val toInsert: List<InsulinEntity>,
+        val toUpdate: List<InsulinEntity>
+    )
+
+    fun reconcileGlucose(
+        existing: List<GlucoseEntity>,
+        incoming: List<GlucoseEntity>
+    ): List<GlucoseEntity> {
+        if (incoming.isEmpty()) return emptyList()
+        val working = existing.toMutableList()
+        val toInsert = mutableListOf<GlucoseEntity>()
+
+        for (item in incoming) {
+            val conflict = working.firstOrNull { ex ->
+                ex.isCalibration == item.isCalibration &&
+                    abs(ex.timestampEpochMs - item.timestampEpochMs) <= GLUCOSE_WINDOW_MS &&
+                    abs(ex.value - item.value) <= 5.0
+            }
+            if (conflict == null) {
+                toInsert += item
+                working += item
+            } else if (conflict.timestampEpochMs == item.timestampEpochMs &&
+                conflict.trendArrow == "→" && item.trendArrow != "→"
+            ) {
+                toInsert += item
+            }
+        }
+        return toInsert
+    }
+
+    fun reconcileMeals(
+        existing: List<MealEntity>,
+        incoming: List<MealEntity>
+    ): MealReconciliation {
+        if (incoming.isEmpty()) return MealReconciliation(emptyList(), emptyList())
+        val working = existing.toMutableList()
+        val toInsert = mutableListOf<MealEntity>()
+        val toUpdate = mutableListOf<MealEntity>()
+
+        for (item in incoming) {
+            val matchIdx = working.indexOfFirst { ex ->
+                val closeTime = abs(ex.timestampEpochMs - item.timestampEpochMs) <= EVENT_WINDOW_MS
+                val closeCarbs = ex.carbsGrams != null && item.carbsGrams != null &&
+                    abs(ex.carbsGrams - item.carbsGrams) <= 5.0
+                closeTime && closeCarbs
+            }
+            if (matchIdx == -1) {
+                toInsert += item
+                working += item
+            } else {
+                val ex = working[matchIdx]
+                // CSV has higher precision than PDF: upgrade approximate PDF record in place
+                if (ex.source == "LibreView PDF" && item.source == "LibreView CSV") {
+                    val upgraded = ex.copy(
+                        timestampEpochMs = item.timestampEpochMs,
+                        carbsGrams = item.carbsGrams ?: ex.carbsGrams,
+                        description = item.description?.takeIf { it != "LibreView CSV" } ?: ex.description,
+                        source = "LibreView CSV"
+                    )
+                    working[matchIdx] = upgraded
+                    toUpdate += upgraded
+                }
+            }
+        }
+        return MealReconciliation(toInsert = toInsert, toUpdate = toUpdate)
+    }
+
+    fun reconcileInsulins(
+        existing: List<InsulinEntity>,
+        incoming: List<InsulinEntity>
+    ): InsulinReconciliation {
+        if (incoming.isEmpty()) return InsulinReconciliation(emptyList(), emptyList())
+        val working = existing.toMutableList()
+        val toInsert = mutableListOf<InsulinEntity>()
+        val toUpdate = mutableListOf<InsulinEntity>()
+
+        for (item in incoming) {
+            val matchIdx = working.indexOfFirst { ex ->
+                ex.type.equals(item.type, ignoreCase = true) &&
+                    abs(ex.timestampEpochMs - item.timestampEpochMs) <= EVENT_WINDOW_MS &&
+                    ex.units != null && item.units != null &&
+                    abs(ex.units - item.units) <= 0.5
+            }
+            if (matchIdx == -1) {
+                toInsert += item
+                working += item
+            } else {
+                val ex = working[matchIdx]
+                if (ex.source == "LibreView PDF" && item.source == "LibreView CSV") {
+                    val upgraded = ex.copy(
+                        timestampEpochMs = item.timestampEpochMs,
+                        units = item.units ?: ex.units,
+                        source = "LibreView CSV"
+                    )
+                    working[matchIdx] = upgraded
+                    toUpdate += upgraded
+                }
+            }
+        }
+        return InsulinReconciliation(toInsert = toInsert, toUpdate = toUpdate)
+    }
+
+    fun reconcileContextEvents(
+        existing: List<ContextEventEntity>,
+        incoming: List<ContextEventEntity>
+    ): List<ContextEventEntity> {
+        if (incoming.isEmpty()) return emptyList()
+        val working = existing.toMutableList()
+        val toInsert = mutableListOf<ContextEventEntity>()
+
+        for (item in incoming) {
+            val normDesc = item.description.orEmpty().trim().lowercase(Locale.ROOT)
+            val isDuplicate = working.any { ex ->
+                val exDesc = ex.description.orEmpty().trim().lowercase(Locale.ROOT)
+                when {
+                    item.eventType == "LibreView PDF" && ex.eventType == "LibreView PDF" ->
+                        exDesc == normDesc
+                    else ->
+                        ex.eventType == item.eventType &&
+                            abs(ex.timestampEpochMs - item.timestampEpochMs) <= EVENT_WINDOW_MS &&
+                            (exDesc == normDesc || normDesc.isBlank())
+                }
+            }
+            if (!isDuplicate) {
+                toInsert += item
+                working += item
+            }
+        }
+        return toInsert
+    }
+}
 
 data class LibreViewImportResult(
     val fileName: String,
@@ -379,36 +534,46 @@ class LibreViewImporter @Inject constructor(
             else "Could not open the selected CSV file."
         )
 
+        var insertedGlucose = 0
         var insertedMeals = 0
         var insertedInsulins = 0
         var insertedNotes = 0
 
         database.withTransaction {
-            parsed.glucoseReadings.chunked(DB_CHUNK_SIZE).forEach { chunk ->
-                glucoseDao.insertAll(chunk)
+            if (parsed.glucoseReadings.isNotEmpty()) {
+                val minWindow = (parsed.minTimestampMs ?: 0L) - 5 * 60_000L
+                val maxWindow = (parsed.maxTimestampMs ?: Long.MAX_VALUE) + 5 * 60_000L
+                val existingGlucose = glucoseDao.getReadingsBetween(minWindow, maxWindow)
+                val newGlucose = LibreViewReconciler.reconcileGlucose(existingGlucose, parsed.glucoseReadings)
+                insertedGlucose = newGlucose.size
+                newGlucose.chunked(DB_CHUNK_SIZE).forEach { chunk ->
+                    glucoseDao.insertAll(chunk)
+                }
             }
 
             if (parsed.meals.isNotEmpty()) {
-                val existingMealTs = mealDao.getAllTimestamps().toHashSet()
-                val newMeals = parsed.meals.filter { existingMealTs.add(it.timestampEpochMs) }
-                insertedMeals = newMeals.size
-                newMeals.chunked(DB_CHUNK_SIZE).forEach { mealDao.insertAll(it) }
+                val existingMeals = mealDao.getAllMeals()
+                val mealRec = LibreViewReconciler.reconcileMeals(existingMeals, parsed.meals)
+                insertedMeals = mealRec.toInsert.size
+                mealRec.toInsert.chunked(DB_CHUNK_SIZE).forEach { mealDao.insertAll(it) }
+                if (mealRec.toUpdate.isNotEmpty()) {
+                    mealDao.updateAll(mealRec.toUpdate)
+                }
             }
 
             if (parsed.insulins.isNotEmpty()) {
-                val existingInsulinKeys = insulinDao.getExistingKeys().toHashSet()
-                val newInsulins = parsed.insulins.filter {
-                    existingInsulinKeys.add("${it.timestampEpochMs}|${it.type}")
+                val existingInsulins = insulinDao.getAllInsulins()
+                val insRec = LibreViewReconciler.reconcileInsulins(existingInsulins, parsed.insulins)
+                insertedInsulins = insRec.toInsert.size
+                insRec.toInsert.chunked(DB_CHUNK_SIZE).forEach { insulinDao.insertAll(it) }
+                if (insRec.toUpdate.isNotEmpty()) {
+                    insulinDao.updateAll(insRec.toUpdate)
                 }
-                insertedInsulins = newInsulins.size
-                newInsulins.chunked(DB_CHUNK_SIZE).forEach { insulinDao.insertAll(it) }
             }
 
             if (parsed.notes.isNotEmpty()) {
-                val existingNoteKeys = contextEventDao.getExistingKeys().toHashSet()
-                val newNotes = parsed.notes.filter {
-                    existingNoteKeys.add("${it.timestampEpochMs}|${it.eventType}")
-                }
+                val existingNotes = contextEventDao.getAllEvents()
+                val newNotes = LibreViewReconciler.reconcileContextEvents(existingNotes, parsed.notes)
                 insertedNotes = newNotes.size
                 newNotes.chunked(DB_CHUNK_SIZE).forEach { contextEventDao.insertAll(it) }
             }
@@ -422,7 +587,7 @@ class LibreViewImporter @Inject constructor(
         return LibreViewImportResult(
             fileName = fileName,
             format = "CSV",
-            glucoseReadingsImported = parsed.glucoseReadings.size,
+            glucoseReadingsImported = insertedGlucose,
             calibrationReadingsImported = parsed.calibrationCount,
             mealsImported = insertedMeals,
             insulinsImported = insertedInsulins,
@@ -494,76 +659,69 @@ class LibreViewImporter @Inject constructor(
                 else "LibreView PDF report imported ($pageCount pages)"
             }
 
-            contextEventDao.insert(
-                ContextEventEntity(
-                    timestampEpochMs = System.currentTimeMillis(),
-                    insightId = null,
-                    eventType = "LibreView PDF",
-                    description = summaryText
-                )
+            val existingMeals = mealDao.getAllMeals()
+            val existingInsulins = insulinDao.getAllInsulins()
+            val existingNotes = contextEventDao.getAllEvents()
+
+            val summaryEvent = ContextEventEntity(
+                timestampEpochMs = System.currentTimeMillis(),
+                insightId = null,
+                eventType = "LibreView PDF",
+                description = summaryText
             )
-            insertedNotes++
 
-            val existingMeals = mealDao.getAllTimestamps().toHashSet()
-            val existingInsulins = insulinDao.getExistingKeys().toHashSet()
-            val existingNotes = contextEventDao.getExistingKeys().toHashSet()
-
-            val newMeals = mutableListOf<MealEntity>()
-            val newInsulins = mutableListOf<InsulinEntity>()
-            val newNotes = mutableListOf<ContextEventEntity>()
+            val candidateMeals = mutableListOf<MealEntity>()
+            val candidateInsulins = mutableListOf<InsulinEntity>()
+            val candidateNotes = mutableListOf<ContextEventEntity>()
+            candidateNotes += summaryEvent
 
             for (obs in report.observations) {
                 val ts = parseObsTimestamp(obs.date, obs.time, zone) ?: continue
                 obs.carbsGrams?.takeIf { it > 0.0 }?.let { carbs ->
-                    if (existingMeals.add(ts)) {
-                        newMeals += MealEntity(
-                            timestampEpochMs = ts,
-                            carbsGrams = carbs,
-                            description = obs.note ?: "LibreView PDF",
-                            source = "LibreView PDF"
-                        )
-                    }
+                    candidateMeals += MealEntity(
+                        timestampEpochMs = ts,
+                        carbsGrams = carbs,
+                        description = obs.note ?: "LibreView PDF",
+                        source = "LibreView PDF"
+                    )
                 }
                 obs.rapidInsulin?.takeIf { it > 0.0 }?.let { units ->
-                    if (existingInsulins.add("$ts|Rápida")) {
-                        newInsulins += InsulinEntity(
-                            timestampEpochMs = ts,
-                            units = units,
-                            type = "Rápida",
-                            source = "LibreView PDF"
-                        )
-                    }
+                    candidateInsulins += InsulinEntity(
+                        timestampEpochMs = ts,
+                        units = units,
+                        type = "Rápida",
+                        source = "LibreView PDF"
+                    )
                 }
                 obs.longInsulin?.takeIf { it > 0.0 }?.let { units ->
-                    if (existingInsulins.add("$ts|Basal")) {
-                        newInsulins += InsulinEntity(
-                            timestampEpochMs = ts,
-                            units = units,
-                            type = "Basal",
-                            source = "LibreView PDF"
-                        )
-                    }
+                    candidateInsulins += InsulinEntity(
+                        timestampEpochMs = ts,
+                        units = units,
+                        type = "Basal",
+                        source = "LibreView PDF"
+                    )
                 }
                 obs.note?.takeIf { it.isNotBlank() && (obs.carbsGrams == null || obs.carbsGrams <= 0.0) }?.let { note ->
-                    if (existingNotes.add("$ts|LibreView Nota")) {
-                        newNotes += ContextEventEntity(
-                            timestampEpochMs = ts,
-                            insightId = null,
-                            eventType = "LibreView Nota",
-                            description = note
-                        )
-                    }
+                    candidateNotes += ContextEventEntity(
+                        timestampEpochMs = ts,
+                        insightId = null,
+                        eventType = "LibreView Nota",
+                        description = note
+                    )
                 }
             }
 
-            if (newMeals.isNotEmpty()) {
-                mealDao.insertAll(newMeals)
-                insertedMeals += newMeals.size
+            val mealRec = LibreViewReconciler.reconcileMeals(existingMeals, candidateMeals)
+            if (mealRec.toInsert.isNotEmpty()) {
+                mealDao.insertAll(mealRec.toInsert)
+                insertedMeals += mealRec.toInsert.size
             }
-            if (newInsulins.isNotEmpty()) {
-                insulinDao.insertAll(newInsulins)
-                insertedInsulins += newInsulins.size
+            val insRec = LibreViewReconciler.reconcileInsulins(existingInsulins, candidateInsulins)
+            if (insRec.toInsert.isNotEmpty()) {
+                insulinDao.insertAll(insRec.toInsert)
+                insertedInsulins += insRec.toInsert.size
             }
+            val newNotes = LibreViewReconciler.reconcileContextEvents(existingNotes, candidateNotes)
             if (newNotes.isNotEmpty()) {
                 contextEventDao.insertAll(newNotes)
                 insertedNotes += newNotes.size

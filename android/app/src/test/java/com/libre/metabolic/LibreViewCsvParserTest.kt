@@ -1,6 +1,11 @@
 package com.libre.metabolic
 
 import com.libre.metabolic.data.local.LibreViewCsvParser
+import com.libre.metabolic.data.local.LibreViewReconciler
+import com.libre.metabolic.data.local.db.ContextEventEntity
+import com.libre.metabolic.data.local.db.GlucoseEntity
+import com.libre.metabolic.data.local.db.InsulinEntity
+import com.libre.metabolic.data.local.db.MealEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,5 +112,47 @@ class LibreViewCsvParserTest {
     fun `throws IllegalArgumentException on unrecognized CSV format`() {
         val badCsv = "colA,colB,colC\n1,2,3\n"
         LibreViewCsvParser.parse(ByteArrayInputStream(badCsv.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `reconciler prevents duplicates across CSV PDF and live sync and upgrades PDF records with CSV`() {
+        val baseMs = 1_700_000_000_000L
+
+        // 1. Glucose within ±2 min and close value (≤ 5 mg/dL) is deduplicated
+        val existingGlucose = listOf(GlucoseEntity(timestampEpochMs = baseMs + 45_000L, value = 120.0))
+        val incomingGlucose = listOf(
+            GlucoseEntity(timestampEpochMs = baseMs, value = 121.0), // duplicate of live reading
+            GlucoseEntity(timestampEpochMs = baseMs + 15 * 60_000L, value = 135.0) // new reading
+        )
+        val glucoseToInsert = LibreViewReconciler.reconcileGlucose(existingGlucose, incomingGlucose)
+        assertEquals(1, glucoseToInsert.size)
+        assertEquals(135.0, glucoseToInsert[0].value, 0.01)
+
+        // 2. Meal imported from PDF (~12:00) is upgraded in place when CSV brings exact timestamp (12:04) & carbs
+        val pdfMeal = MealEntity(id = 10L, timestampEpochMs = baseMs, carbsGrams = 45.0, description = "LibreView PDF", source = "LibreView PDF")
+        val csvMeal = MealEntity(timestampEpochMs = baseMs + 4 * 60_000L, carbsGrams = 47.0, description = "Almoço arroz e feijão", source = "LibreView CSV")
+        val mealRec = LibreViewReconciler.reconcileMeals(listOf(pdfMeal), listOf(csvMeal))
+        assertEquals(0, mealRec.toInsert.size)
+        assertEquals(1, mealRec.toUpdate.size)
+        assertEquals("LibreView CSV", mealRec.toUpdate[0].source)
+        assertEquals("Almoço arroz e feijão", mealRec.toUpdate[0].description)
+
+        // 3. Re-importing PDF when CSV already exists inserts nothing
+        val pdfDuplicateRec = LibreViewReconciler.reconcileMeals(listOf(csvMeal), listOf(pdfMeal))
+        assertEquals(0, pdfDuplicateRec.toInsert.size)
+        assertEquals(0, pdfDuplicateRec.toUpdate.size)
+
+        // 4. Insulin deduplication across ±10 min window
+        val pdfIns = InsulinEntity(id = 5L, timestampEpochMs = baseMs, units = 6.0, type = "Rápida", source = "LibreView PDF")
+        val csvIns = InsulinEntity(timestampEpochMs = baseMs + 3 * 60_000L, units = 6.0, type = "Rápida", source = "LibreView CSV")
+        val insRec = LibreViewReconciler.reconcileInsulins(listOf(pdfIns), listOf(csvIns))
+        assertEquals(0, insRec.toInsert.size)
+        assertEquals(1, insRec.toUpdate.size)
+        assertEquals(baseMs + 3 * 60_000L, insRec.toUpdate[0].timestampEpochMs)
+
+        // 5. Re-importing same PDF summary does not duplicate ContextEvent
+        val summary = ContextEventEntity(timestampEpochMs = baseMs, insightId = null, eventType = "LibreView PDF", description = "TIR 78% • Média 132 mg/dL")
+        val reimportedSummary = summary.copy(timestampEpochMs = baseMs + 3_600_000L)
+        assertEquals(0, LibreViewReconciler.reconcileContextEvents(listOf(summary), listOf(reimportedSummary)).size)
     }
 }
