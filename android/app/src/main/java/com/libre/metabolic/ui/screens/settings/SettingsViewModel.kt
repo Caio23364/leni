@@ -68,6 +68,8 @@ class SettingsViewModel @Inject constructor(
     val nightscoutSecret: StateFlow<String> = preferencesManager.nightscoutSecretFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    val healthConnectPermissions: Set<String> = healthConnectManager.permissions
+
     val healthConnectEnabled: StateFlow<Boolean> = preferencesManager.healthConnectEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 

@@ -119,15 +119,7 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
     var nsSecretText by remember(savedNsSecret) { mutableStateOf(savedNsSecret) }
 
     val context = LocalContext.current
-    val hcPermissions = remember {
-        setOf(
-            HealthPermission.getReadPermission(BloodGlucoseRecord::class),
-            HealthPermission.getReadPermission(SleepSessionRecord::class),
-            HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
-            HealthPermission.getReadPermission(WeightRecord::class)
-        )
-    }
+    val hcPermissions = viewModel.healthConnectPermissions
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
@@ -257,6 +249,13 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         }
                         OutlinedButton(onClick = viewModel::syncHealthConnectNow) {
                             Text(stringResource(R.string.settings_hc_import_now))
+                        }
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+                            }
+                        }) {
+                            Text("Gerenciar")
                         }
                     }
                 }
