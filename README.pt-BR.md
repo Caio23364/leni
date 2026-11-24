@@ -116,6 +116,17 @@ flowchart LR
 
 ---
 
+## 📚 Documentação Detalhada Multilíngue (Leigo + Técnico + Fontes de Saúde)
+
+Quer entender **cada motor, equação, correlação fisiológica e integração** do Leni por dentro? Leia nossos guias bilíngues — cada seção é dividida entre **Explicação Leiga intuitiva**, **Detalhamento Técnico & Matemático completo** e **Fontes Médicas/Científicas oficiais** (ATTD, ADA, SBD, GMI de Bergenstal, OMS/WHO, TACO):
+
+| Guia | Assuntos Cobertos | Idiomas |
+| --- | --- | --- |
+| **🧠 Métricas Clínicas, Motores e Análises** | TIR / TBR / TAR, CV%, GMI (`HbA1c`), IOB linear 4h, Calculadora de Bolus, Lag Time do sensor, Nuvem de Predição (60 min), Modo Aprendizado 48h & `PatternEngine` (Picos, Hipo pós-prandial, Sono, Treino, HRV), IMC e PDF AGP | [🇧🇷 Português (BR)](docs/ENGINES_AND_ANALYTICS.pt-BR.md) • [🇺🇸 English](docs/ENGINES_AND_ANALYTICS.md) |
+| **⚙️ Arquitetura, Integrações e Módulos** | Room DB v5 (365d), LibreLinkUp/Nightscout diretos, Google Health Connect (8/8 sinais), Importador Offline LibreView CSV/PDF, Scanner CameraX + Busca com `"Você quis dizer"` (Levenshtein), Bulas OpenFDA PT-BR→EN, Gemini 6 Tools + RAG TACO FTS4, Sync 15 min, Alertas e Android Auto | [🇧🇷 Português (BR)](docs/ARCHITECTURE_AND_MODULES.pt-BR.md) • [🇺🇸 English](docs/ARCHITECTURE_AND_MODULES.md) |
+
+---
+
 ## 🧪 Suíte de Testes Automatizados & CI/CD
 
 Todo push na branch `main` executa o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) (actions em Node.js 24):
@@ -159,6 +170,10 @@ cd android
 ```text
 ├── .github/workflows/build.yml      # CI/CD automatizado (testDebugUnitTest, APKs Debug/Release, Releases)
 ├── docs/
+│   ├── ENGINES_AND_ANALYTICS.pt-BR.md # Métricas clínicas, IOB, bolus, PatternEngine e fontes médicas (PT-BR)
+│   ├── ENGINES_AND_ANALYTICS.md     # Métricas clínicas e motores (EN)
+│   ├── ARCHITECTURE_AND_MODULES.pt-BR.md # Persistência, sensores, Health Connect, RAG IA e módulos (PT-BR)
+│   ├── ARCHITECTURE_AND_MODULES.md  # Arquitetura e integrações (EN)
 │   ├── PRODUCT_VISION.md            # Visão de produto e decisões arquiteturais
 │   ├── knowledge_base.txt           # Tabela TACO nutricional (sincronizada no build para FTS4)
 │   └── screenshots/                 # Capturas reais do app em sandbox Android
