@@ -43,11 +43,23 @@ class AnalyticsAndToolsTest {
     fun `pattern engine detects unexpected peak without recent meal`() {
         val now = Instant.now()
         val readings = listOf(
+            GlucoseReading(0L, now.minus(50, ChronoUnit.HOURS), 105.0, GlucoseTrend.STABLE),
             GlucoseReading(1L, now.minus(20, ChronoUnit.MINUTES), 100.0, GlucoseTrend.STABLE),
             GlucoseReading(2L, now, 155.0, GlucoseTrend.RISING_FAST)
         )
         val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList())
         assertTrue(insights.any { it.text.contains("subiu rápido") })
+    }
+
+    @Test
+    fun `pattern engine stays in learning mode during first 48 hours`() {
+        val now = Instant.now()
+        val readings = listOf(
+            GlucoseReading(1L, now.minus(10, ChronoUnit.HOURS), 100.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now, 160.0, GlucoseTrend.RISING_FAST)
+        )
+        val insights = PatternEngine.getAllInsights(readings, emptyList(), emptyList())
+        assertTrue(insights.size == 1 && insights.first().text.contains("Aprendendo seu metabolismo"))
     }
 
     @Test
