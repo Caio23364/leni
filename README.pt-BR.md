@@ -6,6 +6,7 @@
   <p>
     <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Read-2A2D36?style=for-the-badge" alt="English" /></a>
     <a href="README.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ativo-F5A623?style=for-the-badge" alt="Português (BR)" /></a>
+    <a href="CHANGELOG.pt-BR.md"><img src="https://img.shields.io/badge/📜_Changelog-Ver-0EA5E9?style=for-the-badge" alt="Changelog" /></a>
   </p>
 
   <p>
@@ -70,15 +71,16 @@ flowchart LR
 | **📊 Dashboard & Gráfico** | Valor atual, seta de tendência, Insulina Ativa (`IOB`), *Lag Time*, curva suave com *downsampling*, faixas-alvo e marcadores de refeição/insulina (`3h`, `6h`, `12h`, `24h`). |
 | **🚗 Android Auto** | Tela dedicada `PaneTemplate` no painel do carro (`Atualizar Agora` e `+15g Carbo`) + alertas críticos `CarExtender` com resposta por voz no volante. |
 | **📷 Nutrição & TACO FTS4** | Leitor de código de barras offline (**ML Kit + CameraX**) conectado à **Open Food Facts**, tabela **TACO** indexada em **Room FTS4** e análise de fotos de pratos via **Gemini Multimodal**. |
-| **🧮 Guia, Calculadora & Bulas** | Calculadora de bolus para refeições, guia de insulinas/sensores e consulta gratuita de interações glicêmicas via **OpenFDA**. |
-| **📄 Relatório Clínico AGP** | Exportação local em **PDF** no padrão internacional *Ambulatory Glucose Profile* (TIR, TBR, TAR, Média, GMI, CV%) pronta para compartilhar com seu médico. |
-| **⚙️ 100% Configurável** | Abas organizadas (**Sensores**, **Metas & Calc**, **Android Auto**, **IA & Sistema**), com localização completa em **Português (PT-BR)** e **Inglês (EN)**. |
+| **🧮 Guia, Calculadora & Bulas** | Calculadora de bolus para refeições (com desconto automático de IOB, alerta de dose alta e botão Calcular Dose), guias de insulinas/sensores e **OpenFDA** com suporte a nomes de medicamentos brasileiros (PT-BR → EN). |
+| **📄 Relatório Clínico AGP** | Exportação local em **PDF** no padrão internacional *Ambulatory Glucose Profile* com barra visual TBR/TIR/TAR e metas clínicas. |
+| **⚙️ 100% Configurável & Portável** | Abas roláveis (**Sensores**, **Metas & Calc**, **Android Auto**, **IA & Sistema**), backup/importação em JSON para migração de aparelho, modo aprendizado inicial de 48h e tradução PT-BR/EN. |
 
 ---
 
-## 📦 Download & CI/CD
+## 📦 Download, Changelog & CI/CD
 
-A cada push na branch `main`, o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) executa os testes unitários (`testDebugUnitTest`), compila os APKs de **Debug** e **Release** (com **R8/ProGuard** e `shrinkResources`) e publica automaticamente na aba **[Releases](https://github.com/Caio23364/libre/releases)**.
+A cada push na branch `main`, o workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) executa os testes unitários (`testDebugUnitTest`), compila os APKs de **Debug** e **Release** com versionamento automático (`GITHUB_RUN_NUMBER` + **R8/ProGuard**), gera notas de versão categorizadas a partir dos commits e publica em **[Releases](https://github.com/Caio23364/libre/releases)**.
+Acompanhe todas as versões em **[CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md)** ([EN](CHANGELOG.md)).
 
 ---
 

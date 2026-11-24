@@ -6,6 +6,7 @@
   <p>
     <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
     <a href="README.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Read-2A2D36?style=for-the-badge" alt="Português (BR)" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/📜_Changelog-View-0EA5E9?style=for-the-badge" alt="Changelog" /></a>
   </p>
 
   <p>
@@ -70,15 +71,16 @@ flowchart LR
 | **📊 Dashboard & Chart** | Current glucose, trend arrow, Insulin on Board (`IOB`), Lag Time warning, smooth curve with downsampling, target bands, and meal/insulin markers (`3h`, `6h`, `12h`, `24h`). |
 | **🚗 Android Auto** | Dedicated `PaneTemplate` dashboard (`Refresh Now` & `+15g Carbs`) + `CarExtender` critical alerts with hands-free voice reply. |
 | **📷 Nutrition & TACO FTS4** | Offline barcode scanner (**ML Kit + CameraX**) connected to **Open Food Facts**, **TACO** nutrition table indexed in **Room FTS4**, and meal photo analysis via **Gemini Multimodal**. |
-| **🧮 Guide, Calculator & Labels** | Meal bolus calculator, insulins/CGM sensors reference guide, and **OpenFDA** drug interaction lookup. |
-| **📄 Clinical AGP Report** | One-tap local **PDF** export following the international *Ambulatory Glucose Profile* standard (TIR, TBR, TAR, Mean, GMI, CV%). |
-| **⚙️ 100% Configurable** | Organized 4-tab settings (**Sensors**, **Targets & Calc**, **Android Auto**, **AI & System**), localized in **English** and **Portuguese (PT-BR)**. |
+| **🧮 Guide, Calculator & Labels** | Meal bolus calculator (with automatic IOB deduction, high-dose alert & explicit calculate button), insulins/CGM guides, and **OpenFDA** lookup supporting Brazilian drug names (PT-BR → EN). |
+| **📄 Clinical AGP Report** | One-tap local **PDF** export following the international *Ambulatory Glucose Profile* standard with visual TBR/TIR/TAR bar and clinical targets. |
+| **⚙️ 100% Configurable & Portable** | 4-tab scrollable settings (**Sensors**, **Targets & Calc**, **Android Auto**, **AI & System**), JSON backup/import for device migration, 48h initial learning mode, and EN/PT-BR localization. |
 
 ---
 
-## 📦 Download & CI/CD
+## 📦 Download, Changelog & CI/CD
 
-On every push to `main`, [`.github/workflows/build.yml`](.github/workflows/build.yml) runs unit tests (`testDebugUnitTest`), builds **Debug** and **Release** APKs (with **R8/ProGuard** and `shrinkResources`), and publishes them to **[Releases](https://github.com/Caio23364/libre/releases)**.
+On every push to `main`, [`.github/workflows/build.yml`](.github/workflows/build.yml) runs unit tests (`testDebugUnitTest`), builds auto-versioned **Debug** and **Release** APKs (`GITHUB_RUN_NUMBER` + **R8/ProGuard**), generates categorized release notes from commits, and publishes them to **[Releases](https://github.com/Caio23364/libre/releases)**.
+Track all versions in **[CHANGELOG.md](CHANGELOG.md)** ([PT-BR](CHANGELOG.pt-BR.md)).
 
 ---
 

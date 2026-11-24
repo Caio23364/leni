@@ -1,41 +1,33 @@
-# Visão do Produto: Inteligência Metabólica
+# Visão do Produto: Leni — Inteligência Metabólica (`app.leni.health`)
+
+> *"Inspirado em Helen Free, a cientista que levou o controle do diabetes para fora dos hospitais, o Leni transforma seus dados de sensores contínuos e nutrição em clareza diária."*
 
 **"O usuário não deve trabalhar para alimentar o aplicativo. O aplicativo deve trabalhar para entender o usuário."**
 
 ## 1. Visão Central
-O aplicativo não é um diário manual ou um contador de carboidratos passivo, mas uma "memória metabólica inteligente". Ele analisa glicemia, refeições, insulina, atividades e emoções para estudar padrões, prever tendências e explicar o que aconteceu, aprendendo continuamente com os dados.
+O **Leni** não é um diário manual ou um contador de carboidratos passivo, mas uma "memória metabólica inteligente" 100% *on-device*. Ele analisa glicemia, refeições, insulina, sono, exercícios, variabilidade cardíaca (HRV) e contexto para estudar padrões, prever tendências e explicar o que aconteceu, aprendendo continuamente com os dados.
 
-## 2. Filosofia: Mínimo de Registro
-- UX simples, limpa e humana (não hospitalar).
-- Hierarquia: Dados Automáticos -> Inferência -> Pergunta Simples -> Registro Manual.
-- Só perguntar o que falta para entender o contexto.
-- App adaptativo (Progressive Profiling): molda as perguntas à forma como o usuário prefere interagir.
+## 2. Filosofia: Mínimo de Registro & Aprendizado Gradual
+- UX simples, limpa, serena e humana (paleta grafite e âmbar, sem aspecto hospitalar).
+- **Janela Inicial de Observação (24–72h):** Nos primeiros dias de uso, o aplicativo foca apenas em observar os padrões do usuário antes de emitir insights ou inferências prematuras.
+- Hierarquia: Dados Automáticos (LibreLinkUp / Nightscout / Health Connect) → Scanner / Foto → Inferência → Pergunta Simples → Registro Manual.
+- Só perguntar o que falta para entender o contexto (*Progressive Profiling*).
 
-## 3. Entrada de Dados Facilitada
-- **Texto e Voz:** O usuário fala "Comi X e Y", e a IA extrai e estima as porções.
-- **Foto:** O usuário envia uma foto, a IA reconhece o prato e pede apenas uma validação simples de tamanho (pouco/médio/muito).
-- **Emoções:** Registro independente ("Estou ansioso") sem obrigação de atrelar a glicose no momento. O app busca correlações de forma passiva, sugerindo "associações observadas" e não "causalidades cegas".
+## 3. Entrada de Dados Facilitada & Nutrição
+- **Código de Barras Offline (ML Kit + CameraX + Open Food Facts):** Escaneamento instantâneo de produtos embalados no Brasil.
+- **Tabela TACO Local (Room FTS4):** Busca instantânea *on-device* para alimentos brasileiros sem depender de rede.
+- **Foto & Texto (Gemini Multimodal):** O usuário envia uma foto do prato ou descreve a refeição, e a IA estima porções cruzando com a Tabela TACO local.
+- **Emoções & Contexto:** Registro independente sem obrigação de atrelar a glicose no momento, permitindo correlações passivas.
 
-## 4. Arquitetura e Engenharia (Local-First)
-- **Motores Separados:**
-  - Data Engine (Armazenamento)
-  - Nutrition Engine (Tabelas e Cálculos)
-  - Analytics Engine (Métricas e TIR)
-  - Pattern Engine (Descoberta de Padrões)
-  - Prediction Engine (Previsões e Faixas de Confiança)
-  - AI Assistant (Interpretação Natural e Conversa) -> A IA LLM não faz contas clínicas sozinhas.
-- **Integrações Nativas de Sensores (CGM):** LibreLinkUp, Health Connect. Criar `CGMProvider` e `InsulinProvider` com isolamento de adapters.
-- **Local-First:** Funciona offline sem depender de Cloud. Usa banco local (ex: SQLite). Backend Python no MVP, futuramente Flutter com SQLite/Drift e Supabase (opcional).
+## 4. Arquitetura e Engenharia (100% On-Device)
+- **Motores Separados no Android (Kotlin + Clean Architecture + Hilt):**
+  - `MetabolicDatabase` (Room v4 + FTS4 + expurgo de 30 dias)
+  - `AnalyticsEngine` (TIR, TBR/TAR, CV, GMI, IOB, *Lag Time* e nuvem de predição)
+  - `PatternEngine` (Descoberta de padrões, aprendizado 48h e correlações com sono/treino/HRV)
+  - `OpenFoodFactsClient` & `OpenFdaClient` (com mapeamento de princípios ativos brasileiros)
+  - `GeminiDirectService` (Interpretação conversacional e análise visual — a LLM nunca faz contas clínicas sozinha)
+- **Integrações Nativas:** LibreLinkUp, Nightscout REST, Android Health Connect (`BloodGlucose`, `Sleep`, `Exercise`, `HRV`, `Weight`) e **Android Auto** (`PaneTemplate` + alertas por voz `CarExtender`).
 
-## 5. Simulação e Previsão
-O sistema não foca em prescrever dosagem, mas em prever curvas:
-- "Simular refeição": O usuário diz o que vai comer e o app gera uma faixa de pico provável baseada no histórico daquele organismo específico.
-
-## 6. Fases de Evolução do Produto
-- **Fase 1 (Base):** App Flutter, DB Local, Gráficos básicos, Registro emocional.
-- **Fase 2 (Integrações):** Health Connect, Libre.
-- **Fase 3 (Insulina):** Relação temporal com refeições.
-- **Fase 4 (Inteligência):** Detecção de anomalias (Motor de Padrões).
-- **Fase 5 (Previsão):** Curvas probabilísticas.
-- **Fase 6 (IA):** Assistente e relatórios conversacionais.
-- **Fase 7 (Cloud/Web):** Sync opcional e Dashboard.
+## 5. Evolução & Documentação
+- Histórico detalhado de entregas e releases automáticas: [CHANGELOG.md](../CHANGELOG.md) | [CHANGELOG.pt-BR.md](../CHANGELOG.pt-BR.md).
+- Guia principal do projeto: [README.md](../README.md) | [README.pt-BR.md](../README.pt-BR.md).

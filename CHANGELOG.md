@@ -1,0 +1,42 @@
+# Changelog
+
+<p>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
+  <a href="CHANGELOG.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Read-2A2D36?style=for-the-badge" alt="Português (BR)" /></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/📖_README-Back-0EA5E9?style=for-the-badge" alt="README" /></a>
+</p>
+
+All notable changes to **Leni — Metabolic Intelligence (`app.leni.health`)** are documented in this file.
+Every push to `main` automatically generates categorized release notes and publishes the APK on [GitHub Releases](https://github.com/Caio23364/libre/releases).
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), using [Conventional Commits](https://www.conventionalcommits.org/).
+
+---
+
+## [Unreleased] / Automated CI Releases
+
+### ✨ Added
+- **Leni Brand Identity (`app.leni.health`):** Official rebranding inspired by **Helen Free**, custom adaptive launcher icon (`#21232A` graphite + `#F5A623` amber gold), enforced Leni dark/light Material 3 theme (`dynamicColor = false`), and "About Leni" section.
+- **Settings Backup & Migration:** Export and import all app preferences, sensor configs, calculator defaults, and targets as JSON (`SettingsBackupManager`).
+- **48h Initial Learning Mode:** `PatternEngine` observes glucose, sleep, and meals during the first 24–72h before surfacing heuristic alerts.
+- **Brazilian Medications Support:** PT-BR → English active-ingredient mapping in `OpenFdaClient` (e.g., *metformina, prednisona, glibenclamida, empagliflozina, semaglutida, dipirona, losartana, glargina*).
+- **Enriched Clinical AGP PDF:** Added visual stacked TBR/TIR/TAR bar and clinical targets to `AgpPdfExporter`.
+- **Android Auto Integration:** Dedicated `MetabolicCarAppService` (`PaneTemplate` with Refresh & Quick Carb action) and `CarExtender` voice-reply alerts (`CarVoiceReplyReceiver`).
+- **Offline Barcode & Nutrition:** ML Kit + CameraX barcode scanner (`BarcodeScannerSheet`) integrated with Open Food Facts API and Room FTS4 TACO table.
+- **Expanded Health Connect:** Reads `BloodGlucoseRecord`, `SleepSessionRecord`, `ExerciseSessionRecord`, `HeartRateVariabilityRmssdRecord`, and `WeightRecord` (`1.1.0-beta02` with Settings fallback).
+- **Nightscout REST API:** Added `NightscoutDirectClient` for Dexcom, xDrip+, Juggluco, and Libre compatibility.
+- **Meal Insulin Calculator & Guides:** Added `ToolsScreen` / `ToolsViewModel` with automatic IOB deduction, high-dose warning (`≥ 15U`), explicit "Calculate Dose" button, and Insulins/Sensors/Labels tabs.
+- **100% On-Device Architecture:** Migrated analytics, pattern detection, Room v4 persistence (with 30-day pruning and isolated `isCalibration` readings), and direct Gemini multimodal + TACO FTS4 RAG onto Android.
+
+### 🐛 Fixed
+- Fixed circular adaptive icon reference using `@drawable/ic_launcher_foreground`.
+- Fixed scrollable tab rows (`SecondaryScrollableTabRow`), interactive chart tap tooltip + color-coded legend + TalkBack `contentDescription`, pull-to-refresh, delete confirmation dialog, and chat auto-scroll.
+- Upgraded CI workflow to `actions/setup-java@v5`, auto-versioning APKs with `GITHUB_RUN_NUMBER`, and automated categorized GitHub Release notes.
+
+---
+
+## [1.0.0] — Initial Native Android & Legacy Backend Baseline
+
+### ✨ Added
+- Initial native Android application built with Kotlin 2.0+, Jetpack Compose, Material 3, Hilt, Room, DataStore, WorkManager, and Glance Widget.
+- Legacy Node.js/Express + Prisma + SQLite prototype with LibreLinkUp sync and web UI in `/static`.
