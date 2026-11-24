@@ -35,7 +35,8 @@ class TacoKnowledgeBase @Inject constructor(
                         val buffer = StringBuilder()
                         val batch = mutableListOf<TacoChunkEntity>()
 
-                        reader.forEachLine { line ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
                             val clean = line.trim()
                             if (clean.isNotEmpty()) {
                                 buffer.append(clean).append(' ')
@@ -43,7 +44,7 @@ class TacoKnowledgeBase @Inject constructor(
                                     batch += TacoChunkEntity(content = buffer.toString().trim())
                                     buffer.clear()
                                     if (batch.size >= 200) {
-                                        kotlinx.coroutines.runBlocking { tacoDao.insertChunks(batch.toList()) }
+                                        tacoDao.insertChunks(batch.toList())
                                         batch.clear()
                                     }
                                 }
@@ -56,9 +57,10 @@ class TacoKnowledgeBase @Inject constructor(
                             tacoDao.insertChunks(batch)
                         }
                     }
+                }.onSuccess {
+                    isIndexed = true
                 }
             }
-            isIndexed = true
         }
     }
 

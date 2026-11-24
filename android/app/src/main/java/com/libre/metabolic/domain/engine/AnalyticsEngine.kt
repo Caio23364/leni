@@ -13,6 +13,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -23,15 +24,19 @@ object AnalyticsEngine {
     private val dayFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
         .withZone(ZoneId.systemDefault())
 
-    fun calculateMetrics(glucoseValues: List<Double>): DashboardMetrics {
+    fun calculateMetrics(
+        glucoseValues: List<Double>,
+        targetMin: Double = 70.0,
+        targetMax: Double = 180.0
+    ): DashboardMetrics {
         val valid = glucoseValues.filter { !it.isNaN() && it > 0 }
         if (valid.isEmpty()) return DashboardMetrics()
 
         val total = valid.size
-        val inTarget = valid.count { it in 70.0..180.0 }
-        val inHypo = valid.count { it < 70.0 }
+        val inTarget = valid.count { it in targetMin..targetMax }
+        val inHypo = valid.count { it < targetMin }
         val inSevereHypo = valid.count { it < 54.0 }
-        val inHyper = valid.count { it > 180.0 }
+        val inHyper = valid.count { it > targetMax }
         val inSevereHyper = valid.count { it > 250.0 }
 
         val tir = (inTarget.toDouble() / total) * 100.0
@@ -65,21 +70,23 @@ object AnalyticsEngine {
     fun calculateAdvancedMetrics(
         readings: List<GlucoseReading>,
         todayMeals: List<MealMarker>,
-        todayInsulins: List<InsulinMarker>
+        todayInsulins: List<InsulinMarker>,
+        targetMin: Double = 70.0,
+        targetMax: Double = 180.0
     ): AdvancedMetrics {
         if (readings.isEmpty()) return AdvancedMetrics()
 
         val sortedNewestFirst = readings.sortedByDescending { it.timestamp }
         var oldestInStreak = sortedNewestFirst.first().timestamp
         for (r in sortedNewestFirst) {
-            if (r.value in 70.0..180.0) {
+            if (r.value in targetMin..targetMax) {
                 oldestInStreak = r.timestamp
             } else {
                 break
             }
         }
 
-        val tirStreakMs = if (sortedNewestFirst.first().value in 70.0..180.0) {
+        val tirStreakMs = if (sortedNewestFirst.first().value in targetMin..targetMax) {
             sortedNewestFirst.first().timestamp.toEpochMilli() - oldestInStreak.toEpochMilli()
         } else 0L
 
@@ -95,7 +102,7 @@ object AnalyticsEngine {
         for (day in sortedDays) {
             val vals = dailyReadings[day].orEmpty()
             if (vals.isEmpty()) continue
-            val inRange = vals.count { it.value in 70.0..180.0 }
+            val inRange = vals.count { it.value in targetMin..targetMax }
             val tir = (inRange.toDouble() / vals.size) * 100.0
             if (tir >= 70.0) daysTir70Streak++ else break
         }
@@ -104,8 +111,8 @@ object AnalyticsEngine {
         val exact100Count = readings.count { it.timestamp.isAfter(sevenDaysAgo) && it.value == 100.0 }
 
         val twentyFourHoursAgo = Instant.now().minus(24, ChronoUnit.HOURS)
-        val highs24h = readings.count { it.timestamp.isAfter(twentyFourHoursAgo) && it.value > 180.0 }
-        val lows24h = readings.count { it.timestamp.isAfter(twentyFourHoursAgo) && it.value < 70.0 }
+        val highs24h = readings.count { it.timestamp.isAfter(twentyFourHoursAgo) && it.value > targetMax }
+        val lows24h = readings.count { it.timestamp.isAfter(twentyFourHoursAgo) && it.value < targetMin }
 
         val totalCarbs = todayMeals.sumOf { it.carbsGrams ?: 0.0 }
         val totalInsulin = todayInsulins.sumOf { it.units ?: 0.0 }
@@ -135,16 +142,25 @@ object AnalyticsEngine {
         )
     }
 
-    fun generatePredictionCloud(lastTimestamp: Instant, lastVal: Double, cv: Double): List<PredictionPoint> {
+    fun generatePredictionCloud(
+        lastTimestamp: Instant,
+        lastVal: Double,
+        cv: Double,
+        rateOfChange: Double = 0.0
+    ): List<PredictionPoint> {
         val variance = max(cv, 10.0) / 100.0
+        val clampedRoc = rateOfChange.coerceIn(-2.0, 2.0)
         return (1..6).map { i ->
             val t = lastTimestamp.plus(i * 10L, ChronoUnit.MINUTES)
-            val spread = lastVal * variance * (i / 6.0)
+            val minutes = i * 10.0
+            val delta = clampedRoc * 30.0 * (1.0 - exp(-minutes / 30.0))
+            val predicted = round1((lastVal + delta).coerceAtLeast(20.0))
+            val spread = predicted * variance * (i / 6.0)
             PredictionPoint(
                 timestamp = t,
-                predicted = lastVal,
-                min = round1(lastVal - spread),
-                max = round1(lastVal + spread)
+                predicted = predicted,
+                min = round1((predicted - spread).coerceAtLeast(20.0)),
+                max = round1(predicted + spread)
             )
         }
     }

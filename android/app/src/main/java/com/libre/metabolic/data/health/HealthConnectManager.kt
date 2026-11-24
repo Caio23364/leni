@@ -12,6 +12,8 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.libre.metabolic.data.remote.dto.HealthConnectReadingDto
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -73,48 +75,56 @@ class HealthConnectManager @Inject constructor(
         }
     }
 
-    suspend fun readPhysiologicalContext(hoursBack: Long = 24): PhysiologicalContext {
-        val client = getClient() ?: return PhysiologicalContext()
+    suspend fun readPhysiologicalContext(hoursBack: Long = 24): PhysiologicalContext = coroutineScope {
+        val client = getClient() ?: return@coroutineScope PhysiologicalContext()
         val granted = runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
         val endTime = Instant.now()
         val startTime = endTime.minus(hoursBack, ChronoUnit.HOURS)
         val range = TimeRangeFilter.between(startTime, endTime)
 
-        val sleepHours = if (granted.contains(HealthPermission.getReadPermission(SleepSessionRecord::class))) {
-            runCatching {
-                val records = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, range)).records
-                if (records.isEmpty()) null
-                else records.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() } / 60.0
-            }.getOrNull()
-        } else null
+        val sleepDeferred = async {
+            if (granted.contains(HealthPermission.getReadPermission(SleepSessionRecord::class))) {
+                runCatching {
+                    val records = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, range)).records
+                    if (records.isEmpty()) null
+                    else records.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() } / 60.0
+                }.getOrNull()
+            } else null
+        }
 
-        val exerciseMins = if (granted.contains(HealthPermission.getReadPermission(ExerciseSessionRecord::class))) {
-            runCatching {
-                client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
-                    .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
-            }.getOrDefault(0L)
-        } else 0L
+        val exerciseDeferred = async {
+            if (granted.contains(HealthPermission.getReadPermission(ExerciseSessionRecord::class))) {
+                runCatching {
+                    client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
+                        .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+                }.getOrDefault(0L)
+            } else 0L
+        }
 
-        val avgHrv = if (granted.contains(HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class))) {
-            runCatching {
-                val recs = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
-                if (recs.isEmpty()) null else recs.map { it.heartRateVariabilityMillis }.average()
-            }.getOrNull()
-        } else null
+        val hrvDeferred = async {
+            if (granted.contains(HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class))) {
+                runCatching {
+                    val recs = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
+                    if (recs.isEmpty()) null else recs.map { it.heartRateVariabilityMillis }.average()
+                }.getOrNull()
+            } else null
+        }
 
-        val weightKg = if (granted.contains(HealthPermission.getReadPermission(WeightRecord::class))) {
-            runCatching {
-                val weekRange = TimeRangeFilter.between(endTime.minus(14, ChronoUnit.DAYS), endTime)
-                client.readRecords(ReadRecordsRequest(WeightRecord::class, weekRange)).records
-                    .maxByOrNull { it.time }?.weight?.inKilograms
-            }.getOrNull()
-        } else null
+        val weightDeferred = async {
+            if (granted.contains(HealthPermission.getReadPermission(WeightRecord::class))) {
+                runCatching {
+                    val weekRange = TimeRangeFilter.between(endTime.minus(14, ChronoUnit.DAYS), endTime)
+                    client.readRecords(ReadRecordsRequest(WeightRecord::class, weekRange)).records
+                        .maxByOrNull { it.time }?.weight?.inKilograms
+                }.getOrNull()
+            } else null
+        }
 
-        return PhysiologicalContext(
-            sleepHoursLastNight = sleepHours,
-            avgHrvMs = avgHrv,
-            recentExerciseMinutes = exerciseMins,
-            latestWeightKg = weightKg
+        PhysiologicalContext(
+            sleepHoursLastNight = sleepDeferred.await(),
+            avgHrvMs = hrvDeferred.await(),
+            recentExerciseMinutes = exerciseDeferred.await(),
+            latestWeightKg = weightDeferred.await()
         )
     }
 }

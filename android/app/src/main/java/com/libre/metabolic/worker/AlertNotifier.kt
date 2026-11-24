@@ -20,7 +20,6 @@ import com.libre.metabolic.car.CarVoiceReplyReceiver
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.db.ProfileDao
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +34,12 @@ class AlertNotifier @Inject constructor(
         private const val HYPO_NOTIFICATION_ID = 1001
         private const val HYPER_NOTIFICATION_ID = 1002
         private const val SIGNAL_LOSS_NOTIFICATION_ID = 1003
+        private const val COOLDOWN_PREFS = "alert_cooldowns"
+        private const val COOLDOWN_MS = 45 * 60 * 1000L
+    }
+
+    private val cooldownPrefs by lazy {
+        context.getSharedPreferences(COOLDOWN_PREFS, Context.MODE_PRIVATE)
     }
 
     init {
@@ -53,7 +58,7 @@ class AlertNotifier @Inject constructor(
         manager.createNotificationChannel(channel)
     }
 
-    fun checkAndNotify(glucoseValue: Double, minutesSinceLastReading: Long) {
+    suspend fun checkAndNotify(glucoseValue: Double, minutesSinceLastReading: Long) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -62,11 +67,11 @@ class AlertNotifier @Inject constructor(
             if (!granted) return
         }
 
-        val alertConfig = runBlocking { preferencesManager.getAlertAndCalcConfig() }
+        val alertConfig = preferencesManager.getAlertAndCalcConfig()
         if (!alertConfig.alertsEnabled) return
 
-        val carConfig = runBlocking { preferencesManager.getCarConfig() }
-        val profile = runBlocking { profileDao.getProfile() }
+        val carConfig = preferencesManager.getCarConfig()
+        val profile = profileDao.getProfile()
         val hypoThreshold = profile?.targetMin ?: 70.0
         val hyperThreshold = alertConfig.hyperAlertThreshold
 
@@ -96,6 +101,15 @@ class AlertNotifier @Inject constructor(
         }
     }
 
+    private fun canNotify(id: Int, nowMs: Long): Boolean {
+        val lastNotifiedMs = cooldownPrefs.getLong("last_alert_$id", 0L)
+        return nowMs - lastNotifiedMs >= COOLDOWN_MS
+    }
+
+    private fun markNotified(id: Int, nowMs: Long) {
+        cooldownPrefs.edit().putLong("last_alert_$id", nowMs).apply()
+    }
+
     private fun sendCarReadyNotification(
         id: Int,
         title: String,
@@ -103,6 +117,7 @@ class AlertNotifier @Inject constructor(
         enableCarVoice: Boolean
     ) {
         val now = System.currentTimeMillis()
+        if (!canNotify(id, now)) return
         val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("metabolic://home"), context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -189,5 +204,6 @@ class AlertNotifier @Inject constructor(
         }
 
         NotificationManagerCompat.from(context).notify(id, builder.build())
+        markNotified(id, now)
     }
 }

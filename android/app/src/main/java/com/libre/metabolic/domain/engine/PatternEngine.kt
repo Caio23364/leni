@@ -37,12 +37,12 @@ object PatternEngine {
         }
 
         val insights = mutableListOf<InsightItem>()
-        insights += detectUnexpectedPeaks(glucose, meals)
-        insights += detectPostprandialHypo(glucose, insulins)
-        insights += detectDelayedBolus(glucose, insulins)
+        insights += detectUnexpectedPeaks(sorted, meals)
+        insights += detectPostprandialHypo(sorted, insulins)
+        insights += detectDelayedBolus(sorted, insulins)
         insights += detectMissedBolus(meals, insulins)
-        insights += detectPhysiologicalCorrelations(glucose, physio)
-        insights += detectNocturnalTrend(glucose)
+        insights += detectPhysiologicalCorrelations(sorted, physio)
+        insights += detectNocturnalTrend(sorted)
 
         if (insights.isEmpty()) {
             return listOf(
@@ -57,34 +57,42 @@ object PatternEngine {
         return insights.takeLast(3)
     }
 
-    private fun detectUnexpectedPeaks(glucose: List<GlucoseReading>, meals: List<MealMarker>): List<InsightItem> {
-        if (glucose.isEmpty()) return emptyList()
-        val g = glucose.sortedBy { it.timestamp }
+    private fun detectUnexpectedPeaks(g: List<GlucoseReading>, meals: List<MealMarker>): List<InsightItem> {
+        if (g.isEmpty()) return emptyList()
         val latestMs = g.last().timestamp.toEpochMilli()
         val insights = mutableListOf<InsightItem>()
+        val minDeque = ArrayDeque<Int>()
 
-        for (r in g) {
+        for (i in g.indices) {
+            val r = g[i]
             val currentMs = r.timestamp.toEpochMilli()
+            while (minDeque.isNotEmpty() && g[minDeque.last()].value >= r.value) {
+                minDeque.removeLast()
+            }
+            minDeque.addLast(i)
+
+            val windowStartMs = currentMs - 30 * 60 * 1000L
+            while (minDeque.isNotEmpty() && g[minDeque.first()].timestamp.toEpochMilli() < windowStartMs) {
+                minDeque.removeFirst()
+            }
+
             if (latestMs - currentMs > 3 * 60 * 60 * 1000L) continue
 
-            val windowData = g.filter { it.timestamp.toEpochMilli() in (currentMs - 30 * 60 * 1000L)..currentMs }
-            if (windowData.isNotEmpty()) {
-                val minVal = windowData.minOf { it.value }
-                if (r.value - minVal >= 40.0) {
-                    val recentMeals = meals.filter {
-                        it.timestamp.toEpochMilli() in (currentMs - 60 * 60 * 1000L)..currentMs
-                    }
-                    if (recentMeals.isEmpty()) {
-                        val timeStr = timeFormatter.format(r.timestamp)
-                        val text = "Sua glicemia subiu rápido (${r.value.toInt()} mg/dL) às $timeStr. Mudou alguma coisa?"
-                        if (insights.none { it.text == text }) {
-                            insights += InsightItem(
-                                id = currentMs / 1000L,
-                                type = "question",
-                                text = text,
-                                options = listOf("🍽️ Comida", "🧠 Estresse", "🏃 Exercício", "🤷 Não sei")
-                            )
-                        }
+            val minVal = g[minDeque.first()].value
+            if (r.value - minVal >= 40.0) {
+                val hasRecentMeal = meals.any {
+                    it.timestamp.toEpochMilli() in (currentMs - 60 * 60 * 1000L)..currentMs
+                }
+                if (!hasRecentMeal) {
+                    val timeStr = timeFormatter.format(r.timestamp)
+                    val text = "Sua glicemia subiu rápido (${r.value.toInt()} mg/dL) às $timeStr. Mudou alguma coisa?"
+                    if (insights.none { it.text == text }) {
+                        insights += InsightItem(
+                            id = currentMs / 1000L,
+                            type = "question",
+                            text = text,
+                            options = listOf("🍽️ Comida", "🧠 Estresse", "🏃 Exercício", "🤷 Não sei")
+                        )
                     }
                 }
             }
@@ -92,9 +100,8 @@ object PatternEngine {
         return insights
     }
 
-    private fun detectPostprandialHypo(glucose: List<GlucoseReading>, insulins: List<InsulinMarker>): List<InsightItem> {
-        if (glucose.isEmpty() || insulins.isEmpty()) return emptyList()
-        val g = glucose.sortedBy { it.timestamp }
+    private fun detectPostprandialHypo(g: List<GlucoseReading>, insulins: List<InsulinMarker>): List<InsightItem> {
+        if (g.isEmpty() || insulins.isEmpty()) return emptyList()
         val latestMs = g.last().timestamp.toEpochMilli()
         val insights = mutableListOf<InsightItem>()
 
@@ -120,9 +127,8 @@ object PatternEngine {
         return insights
     }
 
-    private fun detectDelayedBolus(glucose: List<GlucoseReading>, insulins: List<InsulinMarker>): List<InsightItem> {
-        if (glucose.isEmpty() || insulins.isEmpty()) return emptyList()
-        val g = glucose.sortedBy { it.timestamp }
+    private fun detectDelayedBolus(g: List<GlucoseReading>, insulins: List<InsulinMarker>): List<InsightItem> {
+        if (g.isEmpty() || insulins.isEmpty()) return emptyList()
         val latestMs = g.last().timestamp.toEpochMilli()
         val insights = mutableListOf<InsightItem>()
 

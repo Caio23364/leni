@@ -18,6 +18,7 @@ import com.libre.metabolic.data.remote.LibreDirectClient
 import com.libre.metabolic.data.remote.NightscoutDirectClient
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
+import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.DashboardState
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -73,7 +75,7 @@ class MetabolicRepositoryImpl @Inject constructor(
             coroutineScope {
                 val fourteenDaysAgo = Instant.now().minus(14, ChronoUnit.DAYS).toEpochMilli()
                 val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
-                val startOfDayMs = LocalDate.now().atTime(2, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val startOfDayMs = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
                 val readingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
                 val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
@@ -88,8 +90,18 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val profileEntity = profileDeferred.await()
 
                 DashboardState(
-                    metrics = AnalyticsEngine.calculateMetrics(readings.map { it.value }),
-                    advancedMetrics = AnalyticsEngine.calculateAdvancedMetrics(readings, todayMeals, todayInsulins),
+                    metrics = AnalyticsEngine.calculateMetrics(
+                        glucoseValues = readings.map { it.value },
+                        targetMin = profileEntity.targetMin,
+                        targetMax = profileEntity.targetMax
+                    ),
+                    advancedMetrics = AnalyticsEngine.calculateAdvancedMetrics(
+                        readings = readings,
+                        todayMeals = todayMeals,
+                        todayInsulins = todayInsulins,
+                        targetMin = profileEntity.targetMin,
+                        targetMax = profileEntity.targetMax
+                    ),
                     lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2)),
                     activeInsulin = AnalyticsEngine.calculateActiveInsulin(recentInsulins),
                     profile = MetabolicProfile(
@@ -100,6 +112,14 @@ class MetabolicRepositoryImpl @Inject constructor(
                     )
                 )
             }
+        }
+    }
+
+    override suspend fun getActiveInsulin(): Result<ActiveInsulin> = withContext(Dispatchers.IO) {
+        runCatching {
+            val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
+            val recentInsulins = insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() }
+            AnalyticsEngine.calculateActiveInsulin(recentInsulins)
         }
     }
 
@@ -118,7 +138,13 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val prediction = if (readings.isNotEmpty()) {
                     val latest = readings.last()
                     val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
-                    AnalyticsEngine.generatePredictionCloud(latest.timestamp, latest.value, recentMetrics.cv)
+                    val roc = AnalyticsEngine.checkLagTime(readings.takeLast(2)).rateOfChange
+                    AnalyticsEngine.generatePredictionCloud(
+                        lastTimestamp = latest.timestamp,
+                        lastVal = latest.value,
+                        cv = recentMetrics.cv,
+                        rateOfChange = roc
+                    )
                 } else {
                     emptyList()
                 }
@@ -136,10 +162,10 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getInsights(): Result<List<InsightItem>> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
-                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-                val glucoseDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
-                val mealsDeferred = async { mealDao.getMealsSince(since24h).map { it.toDomain() } }
-                val insulinsDeferred = async { insulinDao.getInsulinsSince(since24h).map { it.toDomain() } }
+                val since72h = Instant.now().minus(72, ChronoUnit.HOURS).toEpochMilli()
+                val glucoseDeferred = async { glucoseDao.getReadingsSince(since72h).map { it.toDomain() } }
+                val mealsDeferred = async { mealDao.getMealsSince(since72h).map { it.toDomain() } }
+                val insulinsDeferred = async { insulinDao.getInsulinsSince(since72h).map { it.toDomain() } }
                 val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
 
                 PatternEngine.getAllInsights(
@@ -205,46 +231,51 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val nsEnabled = preferencesManager.isNightscoutEnabled()
                 val nsUrl = preferencesManager.getNightscoutUrl()
                 val nsSecret = preferencesManager.getNightscoutSecret()
-                val hcEnabled = preferencesManager.healthConnectEnabledFlow.map { it }.let {
-                    preferencesManager.getCarConfig() // ensure loaded
-                    true
-                }
+                val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
+
+                val libreShouldRun = libreEnabled && email.isNotBlank() && password.isNotBlank()
+                val nsShouldRun = nsEnabled && nsUrl.isNotBlank()
 
                 val libreJob = async {
-                    if (libreEnabled && email.isNotBlank() && password.isNotBlank()) {
-                        val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
-                        if (libreReadings.isNotEmpty()) {
-                            glucoseDao.insertAll(libreReadings)
-                            libreReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
-                                preferencesManager.saveLastGlucoseSnapshot(
-                                    value = latest.value,
-                                    trendArrow = latest.trendArrow,
-                                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
-                                )
+                    if (libreShouldRun) {
+                        runCatching {
+                            val libreReadings = libreDirectClient.fetchReadings(email, password, region).getOrThrow()
+                            if (libreReadings.isNotEmpty()) {
+                                glucoseDao.insertAll(libreReadings)
                             }
                         }
-                    }
+                    } else null
                 }
                 val nsJob = async {
-                    if (nsEnabled && nsUrl.isNotBlank()) {
-                        val nsReadings = nightscoutDirectClient.fetchEntries(nsUrl, nsSecret).getOrThrow()
-                        if (nsReadings.isNotEmpty()) {
-                            glucoseDao.insertAll(nsReadings)
-                            nsReadings.maxByOrNull { it.timestampEpochMs }?.let { latest ->
-                                preferencesManager.saveLastGlucoseSnapshot(
-                                    value = latest.value,
-                                    trendArrow = latest.trendArrow,
-                                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
-                                )
+                    if (nsShouldRun) {
+                        runCatching {
+                            val nsReadings = nightscoutDirectClient.fetchEntries(nsUrl, nsSecret).getOrThrow()
+                            if (nsReadings.isNotEmpty()) {
+                                glucoseDao.insertAll(nsReadings)
                             }
                         }
-                    }
+                    } else null
                 }
-                val hcJob = async { if (hcEnabled) syncHealthConnectToBackend() }
+                val hcJob = async {
+                    if (hcEnabled) {
+                        runCatching { syncHealthConnectToBackend().getOrThrow() }
+                    } else null
+                }
 
-                libreJob.await()
-                nsJob.await()
-                hcJob.await()
+                val results = listOfNotNull(libreJob.await(), nsJob.await(), hcJob.await())
+                if (results.isNotEmpty() && results.all { it.isFailure }) {
+                    throw results.first().exceptionOrNull()
+                        ?: IllegalStateException("All enabled sync sources failed")
+                }
+
+                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
+                glucoseDao.getReadingsSince(since24h).maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                    preferencesManager.saveLastGlucoseSnapshot(
+                        value = latest.value,
+                        trendArrow = latest.trendArrow,
+                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                    )
+                }
                 Unit
             }
         }

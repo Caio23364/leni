@@ -83,4 +83,73 @@ class AnalyticsAndToolsTest {
         val iob = AnalyticsEngine.calculateActiveInsulin(insulins)
         assertEquals(2.0, iob.activeUnits, 0.1)
     }
+
+    @Test
+    fun `analytics supports custom target ranges for metrics and advanced metrics`() {
+        val now = Instant.now()
+        val readings = listOf(
+            GlucoseReading(1L, now.minus(90, ChronoUnit.MINUTES), 75.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now.minus(60, ChronoUnit.MINUTES), 100.0, GlucoseTrend.STABLE),
+            GlucoseReading(3L, now.minus(30, ChronoUnit.MINUTES), 150.0, GlucoseTrend.STABLE),
+            GlucoseReading(4L, now, 165.0, GlucoseTrend.STABLE)
+        )
+        val metrics = AnalyticsEngine.calculateMetrics(
+            glucoseValues = readings.map { it.value },
+            targetMin = 80.0,
+            targetMax = 160.0
+        )
+        assertEquals(50.0, metrics.tir, 0.1)
+        assertEquals(25.0, metrics.hypo, 0.1)
+        assertEquals(25.0, metrics.hyper, 0.1)
+
+        val advanced = AnalyticsEngine.calculateAdvancedMetrics(
+            readings = readings,
+            todayMeals = emptyList(),
+            todayInsulins = emptyList(),
+            targetMin = 80.0,
+            targetMax = 160.0
+        )
+        assertEquals(1, advanced.highs24h)
+        assertEquals(1, advanced.lows24h)
+        assertEquals("0m", advanced.tirStreakFormatted)
+    }
+
+    @Test
+    fun `prediction cloud applies conservative clamped rate of change with decay`() {
+        val now = Instant.now()
+        val cloud = AnalyticsEngine.generatePredictionCloud(
+            lastTimestamp = now,
+            lastVal = 120.0,
+            cv = 20.0,
+            rateOfChange = 4.5 // should clamp to 2.0 mg/dL/min
+        )
+        assertEquals(6, cloud.size)
+        assertTrue(cloud.first().predicted > 120.0)
+        assertTrue(cloud.last().predicted > cloud.first().predicted)
+        // With 2.0 mg/dL/min clamped ROC and 30m decay constant, max delta < 60 mg/dL
+        assertTrue(cloud.last().predicted < 180.0)
+    }
+
+    @Test
+    fun `pattern engine generates multiple insights with more than 48h of data`() {
+        val now = Instant.now()
+        val readings = listOf(
+            GlucoseReading(1L, now.minus(60, ChronoUnit.HOURS), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now.minus(4, ChronoUnit.HOURS), 195.0, GlucoseTrend.STABLE),
+            GlucoseReading(3L, now.minus(2, ChronoUnit.HOURS), 62.0, GlucoseTrend.FALLING),
+            GlucoseReading(4L, now.minus(25, ChronoUnit.MINUTES), 100.0, GlucoseTrend.STABLE),
+            GlucoseReading(5L, now, 155.0, GlucoseTrend.RISING_FAST)
+        )
+        val insulins = listOf(
+            InsulinMarker(1L, now.minus(3, ChronoUnit.HOURS), 5.0, "Rápida")
+        )
+        val meals = listOf(
+            MealMarker(1L, now.minus(90, ChronoUnit.MINUTES), 45.0, "Lanche")
+        )
+
+        val insights = PatternEngine.getAllInsights(readings, meals, insulins)
+        assertTrue(insights.isNotEmpty())
+        assertTrue(insights.none { it.text.contains("Aprendendo seu metabolismo") })
+        assertTrue(insights.any { it.text.contains("caiu muito") || it.text.contains("subiu rápido") || it.text.contains("refeição") })
+    }
 }

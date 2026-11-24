@@ -11,7 +11,6 @@ import com.libre.metabolic.domain.repository.MetabolicRepository
 import com.libre.metabolic.widget.GlucoseGlanceWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -28,12 +27,7 @@ class GlucoseSyncWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         return try {
-            val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
-            if (hcEnabled) {
-                repository.syncHealthConnectToBackend()
-            } else {
-                repository.syncLibre()
-            }
+            repository.syncLibre()
 
             // Retain 30 days of local readings to prevent unbounded DB growth
             val cutoffMs = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()

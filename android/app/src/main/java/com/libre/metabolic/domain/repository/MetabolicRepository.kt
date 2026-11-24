@@ -1,5 +1,6 @@
 package com.libre.metabolic.domain.repository
 
+import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.DashboardState
@@ -13,6 +14,7 @@ import java.io.File
 interface MetabolicRepository {
     fun observeLatestReadings(): Flow<List<GlucoseReading>>
     suspend fun getDashboard(): Result<DashboardState>
+    suspend fun getActiveInsulin(): Result<ActiveInsulin>
     suspend fun getChartData(): Result<ChartData>
     suspend fun getInsights(): Result<List<InsightItem>>
     suspend fun getTimeline(): Result<List<TimelineEvent>>
