@@ -1,5 +1,7 @@
 package com.libre.metabolic.data.remote
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -8,9 +10,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Serializable
 data class GeminiPart(
@@ -57,6 +62,57 @@ class GeminiDirectService @Inject constructor(
     private val client: OkHttpClient,
     private val json: Json
 ) {
+    companion object {
+        private const val MAX_IMAGE_DIMENSION = 1024
+        private const val JPEG_QUALITY = 75
+    }
+
+    private fun encodeCompressedImage(file: File): String {
+        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
+
+        var sampleSize = 1
+        val origWidth = boundsOptions.outWidth
+        val origHeight = boundsOptions.outHeight
+        if (origWidth > MAX_IMAGE_DIMENSION || origHeight > MAX_IMAGE_DIMENSION) {
+            val halfWidth = origWidth / 2
+            val halfHeight = origHeight / 2
+            while ((halfWidth / sampleSize) >= MAX_IMAGE_DIMENSION ||
+                (halfHeight / sampleSize) >= MAX_IMAGE_DIMENSION
+            ) {
+                sampleSize *= 2
+            }
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        var decoded: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
+                ?: throw IllegalStateException("Não foi possível decodificar a imagem anexada.")
+
+            val maxSide = max(decoded.width, decoded.height)
+            val bitmapToCompress = if (maxSide > MAX_IMAGE_DIMENSION) {
+                val scale = MAX_IMAGE_DIMENSION.toFloat() / maxSide.toFloat()
+                val targetW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                scaled
+            } else {
+                decoded
+            }
+
+            val out = ByteArrayOutputStream()
+            bitmapToCompress.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            if (scaled != null && scaled !== decoded) {
+                scaled.recycle()
+            }
+            decoded?.recycle()
+        }
+    }
+
     fun generateReply(
         apiKey: String,
         model: String = "gemini-2.5-flash",
@@ -70,8 +126,7 @@ class GeminiDirectService @Inject constructor(
 
         val parts = mutableListOf<GeminiPart>()
         if (attachment != null && attachment.exists()) {
-            val bytes = attachment.readBytes()
-            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val b64 = encodeCompressedImage(attachment)
             parts += GeminiPart(inlineData = GeminiInlineData("image/jpeg", b64))
         }
         parts += GeminiPart(text = userPrompt)
@@ -82,13 +137,29 @@ class GeminiDirectService @Inject constructor(
         )
 
         val cleanModel = model.trim().ifBlank { "gemini-2.5-flash" }.removePrefix("models/")
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-        val request = Request.Builder().url(url).post(body).build()
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+            .post(body)
+            .build()
 
         client.newCall(request).execute().use { response ->
-            val raw = response.body?.string() ?: ""
-            val parsed = json.decodeFromString<GeminiResponse>(raw)
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val apiError = runCatching {
+                    json.decodeFromString<GeminiResponse>(raw).error?.message
+                }.getOrNull()
+                throw IllegalStateException(
+                    apiError ?: "Erro HTTP ${response.code} na API Gemini: ${raw.take(200).ifBlank { response.message }}"
+                )
+            }
+            val parsed = runCatching {
+                json.decodeFromString<GeminiResponse>(raw)
+            }.getOrElse {
+                throw IllegalStateException("Resposta inválida (não-JSON) da API Gemini.")
+            }
             if (parsed.error != null) {
                 throw IllegalStateException(parsed.error.message ?: "Erro na API Gemini")
             }

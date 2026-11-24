@@ -2,6 +2,7 @@ package com.libre.metabolic.di
 
 import android.content.Context
 import androidx.room.Room
+import com.libre.metabolic.BuildConfig
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.GlucoseDao
 import com.libre.metabolic.data.local.db.InsulinDao
@@ -38,14 +39,16 @@ object NetworkAndDbModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
-        }
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
-            .addInterceptor(logging)
-            .build()
+        if (BuildConfig.DEBUG) {
+            val logging = HttpLoggingInterceptor().apply {
+                level = HttpLoggingInterceptor.Level.BASIC
+            }
+            builder.addInterceptor(logging)
+        }
+        return builder.build()
     }
 
     @Provides

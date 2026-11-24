@@ -63,6 +63,9 @@ class OpenFoodFactsClient @Inject constructor(
                 .build()
 
             client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Erro HTTP ${resp.code} ao consultar Open Food Facts ($cleanCode).")
+                }
                 val raw = resp.body?.string().orEmpty()
                 val dto = json.decodeFromString<OffResponseDto>(raw)
                 val product = dto.product

@@ -95,11 +95,9 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
 
-    implementation(libs.retrofit)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.retrofit.kotlinx.serialization)
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.health.connect)
@@ -108,7 +106,6 @@ dependencies {
     implementation(libs.androidx.glance.material3)
 
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.coil.compose)
 
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

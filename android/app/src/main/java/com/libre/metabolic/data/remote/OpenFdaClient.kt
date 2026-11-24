@@ -89,7 +89,7 @@ class OpenFdaClient @Inject constructor(
         runCatching {
             val clean = query.trim().lowercase()
             val mappedQuery = ptToEnActiveIngredient[clean] ?: query.trim()
-            val encoded = URLEncoder.encode(mappedQuery, "UTF-8")
+            val encoded = URLEncoder.encode("\"$mappedQuery\"", "UTF-8")
             val url = "https://api.fda.gov/drug/label.json?search=openfda.generic_name:$encoded+openfda.brand_name:$encoded&limit=1"
             val req = Request.Builder().url(url).get().build()
 

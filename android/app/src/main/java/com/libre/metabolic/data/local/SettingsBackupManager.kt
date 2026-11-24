@@ -55,7 +55,7 @@ class SettingsBackupManager @Inject constructor(
             val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
 
             val backup = LeniSettingsBackup(
-                geminiApiKey = preferencesManager.getGeminiApiKey(),
+                geminiApiKey = "",
                 geminiModel = preferencesManager.getGeminiModel(),
                 libreEnabled = preferencesManager.isLibreEnabled(),
                 libreEmail = preferencesManager.getLibreEmail(),
@@ -97,7 +97,8 @@ class SettingsBackupManager @Inject constructor(
     suspend fun importFromJson(rawJson: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val b = json.decodeFromString<LeniSettingsBackup>(rawJson)
-            preferencesManager.setGeminiConfig(b.geminiApiKey, b.geminiModel)
+            val apiKey = if (b.geminiApiKey.isNotBlank()) b.geminiApiKey else preferencesManager.getGeminiApiKey()
+            preferencesManager.setGeminiConfig(apiKey, b.geminiModel)
             preferencesManager.setLibreEnabled(b.libreEnabled)
             preferencesManager.setLibreCredentials(b.libreEmail, preferencesManager.getLibrePassword(), b.libreRegion)
             preferencesManager.setNightscoutEnabled(b.nightscoutEnabled)

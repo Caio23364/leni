@@ -14,6 +14,7 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.lifecycleScope
+import com.libre.metabolic.BuildConfig
 import com.libre.metabolic.R
 import com.libre.metabolic.data.local.CarConfig
 import com.libre.metabolic.data.local.PreferencesManager
@@ -38,7 +39,13 @@ interface CarRepositoryEntryPoint {
 
 class MetabolicCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator {
-        return HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        return if (BuildConfig.DEBUG) {
+            HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        } else {
+            HostValidator.Builder(applicationContext)
+                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                .build()
+        }
     }
 
     override fun onCreateSession(): Session {
