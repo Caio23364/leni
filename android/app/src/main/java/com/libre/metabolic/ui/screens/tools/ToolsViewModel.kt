@@ -58,7 +58,7 @@ class ToolsViewModel @Inject constructor(
     fun refreshDefaultsAndIob() {
         viewModelScope.launch {
             val defaults = preferencesManager.getAlertAndCalcConfig()
-            val iob = repository.getDashboard().getOrNull()?.activeInsulin?.activeUnits ?: 0.0
+            val iob = repository.getActiveInsulin().getOrNull()?.activeUnits ?: 0.0
             updateAndRecalculate {
                 copy(
                     icrInput = defaults.defaultIcr.roundToInt().toString(),

@@ -91,12 +91,13 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
             carConfig = preferencesManager.getCarConfig()
             hyperAlertThreshold = preferencesManager.getAlertAndCalcConfig().hyperAlertThreshold
             val chart = repository.getChartData().getOrNull()
-            val dash = repository.getDashboard().getOrNull()
+            val iob = repository.getActiveInsulin().getOrNull()
+            val userProfile = repository.getProfile().getOrNull()
             val history = chart?.history.orEmpty()
             latestReading = history.lastOrNull()
             previousReading = if (history.size >= 2) history[history.size - 2] else null
-            activeInsulinUnits = dash?.activeInsulin?.activeUnits ?: 0.0
-            profile = dash?.profile ?: MetabolicProfile()
+            activeInsulinUnits = iob?.activeUnits ?: 0.0
+            profile = userProfile ?: MetabolicProfile()
             isLoading = false
             invalidate()
         }

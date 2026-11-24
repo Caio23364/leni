@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased] / Automated CI Releases
 
+### 🐛 Fixed & ⚡ Performance
+- **PatternEngine & Sync Reliability:** Expanded insights query window to 72h (unlocking 48h learning mode), optimized unexpected peak detection to $O(N)$ sliding window, fixed `GlucoseSyncWorker` to sync all enabled sources (LibreLinkUp, Nightscout, Health Connect), isolated per-source failures, and resolved midnight `startOfDayMs` and snapshot race conditions.
+- **Custom Glycemic Targets & Prediction:** Applied user-defined `targetMin`/`targetMax` across `AnalyticsEngine` and `MetricsScreen`, validated target bounds, and added clamped rate-of-change trend decay to the prediction cloud.
+- **Network & Security Hardening:** Added in-memory LibreLinkUp session caching and `Locale.US`/`FactoryTimestamp` parsing, compressed Gemini meal photos (1024px JPEG 75%) and moved API key to `x-goog-api-key` header, restricted `HttpLoggingInterceptor` and Android Auto `ALLOW_ALL_HOSTS_VALIDATOR` to `DEBUG`, disabled `allowBackup`/`usesCleartextTraffic`, excluded `geminiApiKey` from JSON backup exports, and pruned unused Retrofit/Coil dependencies.
+- **UI & Main-Thread Performance:** Eliminated per-frame allocations in `GlucoseChart` `Canvas`, filtered chart markers to the active time range, moved AGP PDF generation, photo copy, and backup import to `Dispatchers.IO`, added 45-min alert cooldowns (removing `runBlocking`), fixed CameraX `unbind()` leak and `AtomicBoolean` safety in `BarcodeScannerSheet`, and added lightweight `getActiveInsulin()` queries for Tools & Android Auto.
+
 ### ✨ Added
 - **Leni Brand Identity (`app.leni.health`):** Official rebranding inspired by **Helen Free**, custom adaptive launcher icon (`#21232A` graphite + `#F5A623` amber gold), enforced Leni dark/light Material 3 theme (`dynamicColor = false`), and "About Leni" section.
 - **Settings Backup & Migration:** Export and import all app preferences, sensor configs, calculator defaults, and targets as JSON (`SettingsBackupManager`).
