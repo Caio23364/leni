@@ -1,0 +1,51 @@
+Leni Free & Non-Commercial Software License (LFNCL v1.0)
+==========================================================
+
+Copyright (c) 2026 Caio Vinícius (https://github.com/Caio23364/libre)
+Project: Leni — Metabolic Intelligence (`app.leni.health`)
+
+This software, its source code, documentation, visual assets, and compiled
+artifacts are **100% FREE** to download, inspect, study, compile, and use for
+personal, educational, academic, and non-commercial community health purposes.
+
+-------------------------------------------------------------------------------
+TERMS AND CONDITIONS
+-------------------------------------------------------------------------------
+
+1. PERMITTED FREE & NON-COMMERCIAL USE
+   You are granted a worldwide, royalty-free, non-exclusive license to use,
+   copy, study, compile, modify, and redistribute this Software solely for
+   **non-commercial purposes**, provided that all conditions below are met.
+
+2. STRICT PROHIBITION OF PAID & COMMERCIAL SOFTWARE USE
+   You may **NOT** copy, fork, incorporate, bundle, sell, license, rent, lease,
+   monetize, host as a paid service (SaaS), include in ad-supported or
+   freemium/in-app-purchase applications, or redistribute any part of this
+   Software (including source code, calculation engines, UI/UX layouts,
+   documentation, or compiled APKs) in any **paid, proprietary, closed-source,
+   or commercial software or product** without the express, prior written
+   permission of the Copyright Holder (Caio Vinícius).
+
+3. ATTRIBUTION & SHARE-ALIKE
+   Any permitted non-commercial redistribution or derivative work MUST:
+   a) Retain this copyright notice and full LICENSE text;
+   b) Provide clear attribution to the original author and repository
+      (`Caio23364/libre`);
+   c) Be distributed strictly at zero cost under these same non-commercial,
+      share-alike terms.
+
+4. EDUCATIONAL & MEDICAL DISCLAIMER
+   Leni is an educational and informational metabolic companion tool. It is
+   NOT a certified medical device and does NOT replace clinical advice,
+   diagnosis, prescription, or blood glucose verification with a certified
+   glucometer. Always consult qualified healthcare professionals.
+
+5. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, OR NON-INFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR CLINICAL
+   OUTCOMES ARISING FROM THE USE OF THIS SOFTWARE.
+
+-------------------------------------------------------------------------------
+PT-BR Version: See LICENSE.pt-BR.md

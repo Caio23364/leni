@@ -8,7 +8,8 @@
   <a href="ENGINES_AND_ANALYTICS.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
   <a href="ENGINES_AND_ANALYTICS.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ler-2A2D36?style=for-the-badge" alt="Português (BR)" /></a>
   <a href="ARCHITECTURE_AND_MODULES.md"><img src="https://img.shields.io/badge/⚙️_Architecture_%26_Modules-Read-2A2D36?style=for-the-badge" alt="Architecture & Modules" /></a>
-  <a href="../README.md"><img src="https://img.shields.io/badge/📖_README-Back-0EA5E9?style=for-the-badge" alt="README" /></a>
+  <a href="../README.md"><img src="https://img.shields.io/badge/📚_Docs_Hub-Index-2A2D36?style=for-the-badge" alt="Docs Hub" /></a>
+  <a href="../../README.md"><img src="https://img.shields.io/badge/📖_README-Back-0EA5E9?style=for-the-badge" alt="README" /></a>
 </p>
 
 > ⚠️ **Educational Notice:** All calculations, predictions, and pattern prompts described below are strictly **informational and educational**. They organize personal glucose data based on international diabetes guidelines and do not replace clinical judgment or medical prescriptions.
@@ -42,7 +43,7 @@ Imagine your glucose is like driving a car on a highway inside a safe lane (by d
 Unlike a traditional 3-month lab blood test (HbA1c), which blends highs and lows into one average, TIR shows whether you achieved that average smoothly or by swinging between dangerous highs and lows.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L27-L68) over a **14-day rolling window** (`Instant.now().minus(14, ChronoUnit.DAYS)` in `MetabolicRepositoryImpl.getDashboard`).
+Implemented in [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L27-L68) over a **14-day rolling window** (`Instant.now().minus(14, ChronoUnit.DAYS)` in `MetabolicRepositoryImpl.getDashboard`).
 
 - **Sensor vs. Capillary Isolation:**
   - `GlucoseDao.getReadingsSince(since)` excludes manual capillary entries (`isCalibration = 1`) and sensor errors (`isError = 1`) so fingerstick calibrations do not skew continuous CGM zone percentages.
@@ -73,7 +74,7 @@ Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java
 - **GMI (Glucose Management Indicator):** Think of GMI as an "estimated lab A1c" calculated directly from your 14-day average sensor glucose. Because individual red blood cells live different lifespans, your real lab HbA1c can still differ slightly from your GMI.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-Computed in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
+Computed in [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
 
 - **Sample Mean ($\bar{x}$) & Sample Standard Deviation ($s$):**
 
@@ -104,7 +105,7 @@ Clinical stability threshold per International Consensus: $\text{CV} \le 36\%$ (
 - **Bolus Calculator:** Combines two simple pieces — insulin to cover the **carbohydrates** you are about to eat (`Meal Bolus`) plus any extra insulin needed to bring high blood sugar down to your target (`Correction Bolus`) — **minus your remaining Active Insulin** so you don't double-dose!
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **Configurable Linear IOB Decay Model** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+- **Configurable Linear IOB Decay Model** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
   - Queries `insulin_events` over the user's configured rapid insulin duration (`DIA`, default `240.0 minutes`, clamped `60..480` min).
   - Filters strictly for rapid/bolus entries (`type.equals("Rápida", ignoreCase = true)`) — long-acting/basal doses are excluded from bolus IOB.
   - For each bolus dose $U_k$ administered $\Delta t_k \in [0, \text{DIA}]$ minutes ago:
@@ -114,7 +115,7 @@ Clinical stability threshold per International Consensus: $\text{CV} \le 36\%$ (
 ```
 
   - Rounded to 2 decimal places (`(active * 100.0).roundToInt() / 100.0`).
-- **Educational Bolus Estimator** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
+- **Educational Bolus Estimator** ([`ToolsViewModel.calculateBolusEstimate`](../../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
   Given carbs $C$ (g), Insulin-to-Carb Ratio $\text{ICR} \ge 1.0$ (g/U), Insulin Sensitivity / Correction Factor $\text{FSI} \ge 1.0$ (mg/dL per U), current glucose $G$, target glucose $G_{\text{target}}$, and active insulin $\text{IOB}$:
 
 ```math
@@ -131,7 +132,7 @@ B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\tex
 
   Note: IOB only offsets **correction** insulin and clamps at zero (`max(0.0, rawCorr - activeInsulin)`) so previously logged insulin never erases coverage for fresh meal carbohydrates, while `isHighDoseWarning = totalBolus >= 15.0` triggers a UI double-check banner.
 
-- **Pen / Vial Lifespan & Monthly Consumption Estimator** ([`AnalyticsEngine.calculateInsulinConsumption`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+- **Pen / Vial Lifespan & Monthly Consumption Estimator** ([`AnalyticsEngine.calculateInsulinConsumption`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
   Over up to 30 observed days (`D` in `1..30`) with average daily dose `avgDailyUnits` and container size `U_pen` (e.g., `300U` pen or `1000U` vial):
 
 ```math
@@ -149,14 +150,14 @@ B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\tex
 - **Prediction Cloud:** Over the next **60 minutes** (drawn every 10 minutes), Leni projects where your glucose is heading based on your current speed, gradually slowing the slope down (assuming trends don't sprint in a straight line forever) and widening a shaded uncertainty fan based on how volatile (`CV%`) your glucose has been lately.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **Lag Time Detection** ([`AnalyticsEngine.checkLagTime`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
+- **Lag Time Detection** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
   Uses the last two chronological readings $(t_{n-1}, x_{n-1})$ and $(t_n, x_n)$ where $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
 
 ```math
 \text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Lag Warning} = \bigl(|\text{RoC}| \ge 2.0\bigr)
 ```
 
-- **Exponentially Damped Trajectory & Uncertainty Cloud** ([`AnalyticsEngine.generatePredictionCloud`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
+- **Exponentially Damped Trajectory & Uncertainty Cloud** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
   Invoked in `MetabolicRepositoryImpl.getChartData()` using the recent 12-reading $\text{CV\%}$ and current $\text{RoC}$. For horizon steps $i \in \{1..6\}$ at $m = 10i$ minutes ahead, clamped rate $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$, and variance floor $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
 
 ```math
@@ -176,11 +177,11 @@ B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\tex
 - **Smooth Charting Without Lag:** Even if your sensor records hundreds of points over 7 days (`~2,016` points at 5-min intervals), Leni intelligently shrinks the series to at most **120 points** before drawing on screen — while always keeping every peak and valley so no high spike or low dip ever gets smoothed away!
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **Advanced Metrics** ([`AnalyticsEngine.calculateAdvancedMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L70-L129)):
+- **Advanced Metrics** ([`AnalyticsEngine.calculateAdvancedMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L70-L129)):
   - `tirStreakFormatted`: Walks newest-to-oldest until a reading falls outside $[T_{\min}, T_{\max}]$ and formats elapsed duration (`Xh Ym` or `Ym`).
   - `daysTir70Streak`: Groups readings by local calendar date (`yyyy-MM-dd`), iterates descending from today, and counts consecutive days where $\text{TIR}_{\text{day}} \ge 70.0\%$.
   - `highs24h` / `lows24h`, `exact100Count` (7d), and `totalCarbs` / `totalInsulin` since local midnight (`LocalDate.now().atStartOfDay()`).
-- **Peak/Valley-Preserving Downsampling** ([`downsampleReadings`](../android/app/src/main/java/com/libre/metabolic/ui/components/GlucoseChart.kt#L55-L85)):
+- **Peak/Valley-Preserving Downsampling** ([`downsampleReadings`](../../android/app/src/main/java/com/libre/metabolic/ui/components/GlucoseChart.kt#L55-L85)):
   When $|\text{readings}| > 120$, divides the interior series into $(120 - 2)/2 = 59$ buckets, preserves first & last readings, and keeps **both** the local `minBy { value }` and `maxBy { value }` ordered chronologically inside every bucket ($O(N)$ pass, zero hidden extrema).
 
 ---
@@ -194,7 +195,7 @@ Glucose doesn't only respond to food and insulin — **poor sleep, intense exerc
 3. **Replayable Notices:** Every warning or answer is saved in **Recent Events**, where a **"View notice again"** button lets you re-read the exact prompt later.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-Executed on `Dispatchers.IO` inside [`PatternEngine.getAllInsights`](../android/app/src/main/java/com/libre/metabolic/domain/engine/PatternEngine.kt#L20-L303) over the last **72 hours** of glucose/meals/insulins + **24 hours** of Health Connect `PhysiologicalContext` (bounded to `takeLast(3)` active cards):
+Executed on `Dispatchers.IO` inside [`PatternEngine.getAllInsights`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/PatternEngine.kt#L20-L303) over the last **72 hours** of glucose/meals/insulins + **24 hours** of Health Connect `PhysiologicalContext` (bounded to `takeLast(3)` active cards):
 
 | Detector Method | Window / Trigger Condition | Output & Clinical Rationale |
 | --- | --- | --- |
@@ -214,7 +215,7 @@ Executed on `Dispatchers.IO` inside [`PatternEngine.getAllInsights`](../android/
 Entering your **age, weight, and height** (or importing weight/height automatically from Google Health Connect) lets Leni calculate your **Body Mass Index (BMI)**, track it alongside your glucose metrics, include it as context for the AI Copilot, and print a clean **1-page AGP Clinical PDF** you can share directly with your endocrinologist or nutritionist.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **BMI Computation** ([`MetabolicProfile.bmi`](../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
+- **BMI Computation** ([`MetabolicProfile.bmi`](../../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
   - Guards: `weight > 0.0` kg and `heightCm > 40.0` cm (with automatic meters → centimeters normalization during input/import if $h \le 3.0$).
 
 ```math
@@ -225,7 +226,7 @@ Entering your **age, weight, and height** (or importing weight/height automatica
     - `18.5 – 24.9`: Normal weight
     - `25.0 – 29.9`: Overweight
     - `≥ 30.0`: Obesity
-- **Native A4 AGP Report** ([`AgpPdfExporter.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt)):
+- **Native A4 AGP Report** ([`AgpPdfExporter.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt)):
   Uses Android `android.graphics.pdf.PdfDocument` (A4 `595×842 pt`) on `Dispatchers.IO` to draw a color-coded stacked TBR/TIR/TAR bar, all 14-day AGP metrics, streaks, today's carb/insulin totals, BMI/profile summary, and export via `FileProvider`.
 
 ---
@@ -241,7 +242,7 @@ Entering your **age, weight, and height** (or importing weight/height automatica
 - **TITR (Time in Tight Range — `70–140 mg/dL`):** Measures how much of the day your glucose stayed in the narrower, natural **non-diabetic normoglycemic band** (`70–140 mg/dL`). Recent large prospective studies (2024–2025) show TITR differentiates true glucose stability even when standard TIR (`70–180`) is already above 70%, with modern consensus aiming for **$> 50\%$** when using advanced therapies.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) and surfaced in [`MetricsScreen`](../android/app/src/main/java/com/libre/metabolic/ui/screens/metrics/MetricsScreen.kt), [`AgpPdfExporter`](../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt), and the Gemini AI Copilot:
+Implemented in [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) and surfaced in [`MetricsScreen`](../../android/app/src/main/java/com/libre/metabolic/ui/screens/metrics/MetricsScreen.kt), [`AgpPdfExporter`](../../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt), and the Gemini AI Copilot:
 
 - **Time in Tight Range (`TITR`):**
 

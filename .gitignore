@@ -114,6 +114,12 @@ Thumbs.db
 # Temp files for file uploads
 temp/
 /.revyl/
+/.licenses/
+
+# Local personal clinical exports & unmerged root media
+CaioVin*.csv
+CaioVin*.pdf
+MelaIco.jfif
 
 # Android Build, Caches, Artifacts & Debug Dumps
 android/.gradle/

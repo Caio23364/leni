@@ -9,7 +9,9 @@
 <p>
   <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
   <a href="README.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ler-2A2D36?style=for-the-badge" alt="Português (BR)" /></a>
+  <a href="docs/README.md"><img src="https://img.shields.io/badge/📚_Docs_Hub-Browse-2A2D36?style=for-the-badge" alt="Docs Hub" /></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/📋_Changelog-View-0EA5E9?style=for-the-badge" alt="Changelog" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/📜_License-Free_%26_Non--Commercial-10B981?style=for-the-badge" alt="License" /></a>
 </p>
 
 <p>
@@ -122,8 +124,9 @@ Want to understand **every engine, equation, physiological correlation, and inte
 
 | Guide | Topics Covered | Languages |
 | --- | --- | --- |
-| **🧠 Clinical Metrics, Engines & Analyses** | TIR / TBR / TAR, **TITR (70–140 mg/dL)**, **GRI (Zones A–E)**, CV%, GMI (`HbA1c`), Custom-DIA IOB, Bolus Calculator, Pen/Vial Consumption Estimator, CGM Lag Time, 60-min Prediction Cloud, `PatternEngine`, BMI & AGP PDF | [🇺🇸 English](docs/ENGINES_AND_ANALYTICS.md) • [🇧🇷 Português (BR)](docs/ENGINES_AND_ANALYTICS.pt-BR.md) |
-| **⚙️ Architecture, Integrations & Modules** | Room DB v5 & 365d Retention, Direct LibreLinkUp/Nightscout, Google Health Connect (8/8 records), Offline LibreView CSV/PDF, CameraX Barcode + `"Did you mean"` Levenshtein Search, OpenFDA PT-BR→EN, Gemini 6 Tools + TACO FTS4 RAG, 15-min Worker, Alerts & Android Auto | [🇺🇸 English](docs/ARCHITECTURE_AND_MODULES.md) • [🇧🇷 Português (BR)](docs/ARCHITECTURE_AND_MODULES.pt-BR.md) |
+| **🧠 Clinical Metrics, Engines & Analyses** | TIR / TBR / TAR, **TITR (70–140 mg/dL)**, **GRI (Zones A–E)**, CV%, GMI (`HbA1c`), Custom-DIA IOB, Bolus Calculator, Pen/Vial Consumption Estimator, CGM Lag Time, 60-min Prediction Cloud, `PatternEngine`, BMI & AGP PDF | [🇺🇸 English](docs/guides/ENGINES_AND_ANALYTICS.md) • [🇧🇷 Português (BR)](docs/guides/ENGINES_AND_ANALYTICS.pt-BR.md) |
+| **⚙️ Architecture, Integrations & Modules** | Room DB v5 & 365d Retention, Direct LibreLinkUp/Nightscout, Google Health Connect (8/8 records), Offline LibreView CSV/PDF, CameraX Barcode + `"Did you mean"` Levenshtein Search, OpenFDA PT-BR→EN, Gemini 6 Tools + TACO FTS4 RAG, 15-min Worker, Alerts & Android Auto | [🇺🇸 English](docs/guides/ARCHITECTURE_AND_MODULES.md) • [🇧🇷 Português (BR)](docs/guides/ARCHITECTURE_AND_MODULES.pt-BR.md) |
+| **📚 Docs Hub & Reference Tables** | Central docs index, Product Vision, TACO 4th Ed. UNICAMP PDFs & supplementary nutrition references | [🇺🇸 Docs Hub](docs/README.md) • [🇧🇷 Central Docs](docs/README.pt-BR.md) |
 
 ---
 
@@ -169,13 +172,16 @@ cd android
 
 ```text
 ├── .github/workflows/build.yml      # Automated CI/CD (testDebugUnitTest, Debug/Release APK, Releases)
+├── LICENSE                          # Free & Non-Commercial Software License (EN)
+├── LICENSE.pt-BR.md                 # Free & Non-Commercial Software License (PT-BR)
 ├── docs/
-│   ├── ENGINES_AND_ANALYTICS.md     # Clinical metrics, IOB, bolus, PatternEngine & medical sources (EN)
-│   ├── ENGINES_AND_ANALYTICS.pt-BR.md # Clinical metrics & engines deep-dive (PT-BR)
-│   ├── ARCHITECTURE_AND_MODULES.md  # Storage, sensors, Health Connect, AI RAG & modules (EN)
-│   ├── ARCHITECTURE_AND_MODULES.pt-BR.md # Architecture & integrations deep-dive (PT-BR)
+│   ├── README.md / README.pt-BR.md  # Organized Documentation Hub
 │   ├── PRODUCT_VISION.md            # Product roadmap & architectural decisions
-│   ├── knowledge_base.txt           # Nutritional TACO dataset (synced into Android assets for FTS4)
+│   ├── knowledge_base.txt           # Active TACO dataset (synced into Android assets for FTS4)
+│   ├── guides/                      # Deep-dive multilingual guides (Layman + Technical + Sources)
+│   │   ├── ENGINES_AND_ANALYTICS.md / .pt-BR.md
+│   │   └── ARCHITECTURE_AND_MODULES.md / .pt-BR.md
+│   ├── datasets/                    # Reference nutrition source PDFs (TACO 4th Ed. & tables)
 │   └── screenshots/                 # Live app screenshots captured on Android sandbox
 └── android/                         # Native Kotlin + Jetpack Compose app (app.leni.health)
     └── app/src/
@@ -195,6 +201,14 @@ cd android
 ```
 
 *(The legacy Node.js/Express prototype remains in history/root purely for archival reference.)*
+
+---
+
+## 📜 Free & Non-Commercial License
+
+**Leni is 100% free software** released under the **[Leni Free & Non-Commercial Software License (LFNCL v1.0)](LICENSE)** ([Versão PT-BR](LICENSE.pt-BR.md)):
+- ✅ **Permitted:** Free personal, educational, academic, and non-commercial community use, study, and non-commercial derivatives (with attribution & Share-Alike).
+- 🚫 **Strictly Prohibited:** Copying, bundling, reselling, monetizing, SaaS-hosting, or incorporating any portion of this code, UI, or documentation into **paid, proprietary, or commercial software** without prior written authorization from the author.
 
 ---
 

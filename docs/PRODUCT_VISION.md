@@ -21,12 +21,12 @@ O **Leni** não é um diário manual ou um contador de carboidratos passivo, mas
 
 ## 4. Arquitetura e Engenharia (100% On-Device)
 - **Motores Separados no Android (Kotlin + Clean Architecture + Hilt):**
-  - `MetabolicDatabase` (Room v4 + FTS4 + expurgo de 30 dias)
-  - `AnalyticsEngine` (TIR, TBR/TAR, CV, GMI, IOB, *Lag Time* e nuvem de predição)
+  - `MetabolicDatabase` (Room v5 + FTS4 + retenção de 365 dias)
+  - `AnalyticsEngine` (TIR, TITR, TBR/TAR, GRI, CV, GMI, IOB configurável, consumo de canetas, *Lag Time* e nuvem de predição)
   - `PatternEngine` (Descoberta de padrões, aprendizado 48h e correlações com sono/treino/HRV)
-  - `OpenFoodFactsClient` & `OpenFdaClient` (com mapeamento de princípios ativos brasileiros)
-  - `GeminiDirectService` (Interpretação conversacional e análise visual — a LLM nunca faz contas clínicas sozinha)
-- **Integrações Nativas:** LibreLinkUp, Nightscout REST, Android Health Connect (`BloodGlucose`, `Sleep`, `Exercise`, `HRV`, `Weight`) e **Android Auto** (`PaneTemplate` + alertas por voz `CarExtender`).
+  - `OpenFoodFactsClient` & `OpenFdaClient` (com busca por nome, corretor `"Você quis dizer"` e mapeamento de princípios ativos brasileiros)
+  - `GeminiDirectService` (Interpretação conversacional, 6 tools e análise visual — a LLM nunca faz contas clínicas sozinha)
+- **Integrações Nativas:** LibreLinkUp, Nightscout REST, Android Health Connect (`BloodGlucose`, `Sleep`, `Steps`, `HeartRate`, `Exercise`, `HRV`, `Weight`, `Height`) e **Android Auto** (`PaneTemplate` + alertas por voz `CarExtender`).
 
 ## 5. Evolução & Documentação
 - Histórico detalhado de entregas e releases automáticas: [CHANGELOG.md](../CHANGELOG.md) | [CHANGELOG.pt-BR.md](../CHANGELOG.pt-BR.md).

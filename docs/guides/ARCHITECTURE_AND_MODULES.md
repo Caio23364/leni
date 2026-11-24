@@ -8,7 +8,8 @@
   <a href="ARCHITECTURE_AND_MODULES.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
   <a href="ARCHITECTURE_AND_MODULES.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ler-2A2D36?style=for-the-badge" alt="Português (BR)" /></a>
   <a href="ENGINES_AND_ANALYTICS.md"><img src="https://img.shields.io/badge/🧠_Engines_%26_Analytics-Read-2A2D36?style=for-the-badge" alt="Engines & Analytics" /></a>
-  <a href="../README.md"><img src="https://img.shields.io/badge/📖_README-Back-0EA5E9?style=for-the-badge" alt="README" /></a>
+  <a href="../README.md"><img src="https://img.shields.io/badge/📚_Docs_Hub-Index-2A2D36?style=for-the-badge" alt="Docs Hub" /></a>
+  <a href="../../README.md"><img src="https://img.shields.io/badge/📖_README-Back-0EA5E9?style=for-the-badge" alt="README" /></a>
 </p>
 
 </div>
@@ -35,7 +36,7 @@
 All of your glucose readings, meals, insulin doses, sleep correlations, and alert history live **only inside your own phone** — there is no Leni cloud server collecting or selling your health data. When you switch phones, you can export your settings cleanly into a backup JSON file (excluding sensitive API keys) and import it on the new phone.
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`MetabolicDatabase.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/db/MetabolicDatabase.kt) (Room **v5**, `MIGRATION_4_5`) + [`PreferencesManager.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/PreferencesManager.kt) + [`SettingsBackupManager.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/SettingsBackupManager.kt):
+Implemented in [`MetabolicDatabase.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/db/MetabolicDatabase.kt) (Room **v5**, `MIGRATION_4_5`) + [`PreferencesManager.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/PreferencesManager.kt) + [`SettingsBackupManager.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/SettingsBackupManager.kt):
 - **Room Entities:**
   - `glucose_readings` (`GlucoseEntity`, PK `timestampEpochMs`, `value`, `trendArrow`, `isError`, `isCalibration` for capillary separation)
   - `meal_events` (`MealEntity`, indexed on `timestampEpochMs`, `carbsGrams`, `description`, `source`)
@@ -53,7 +54,7 @@ Implemented in [`MetabolicDatabase.kt`](../android/app/src/main/java/com/libre/m
 Instead of bouncing your Libre or Nightscout login through an external middleman server, your phone speaks **directly** over HTTPS to LibreLinkUp or your Nightscout URL. And if you prefer tracking manually by fingerstick only, turning off both switches immediately adapts the Hero Card to Capillary mode cleanly.
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`LibreDirectClient.kt`](../android/app/src/main/java/com/libre/metabolic/data/remote/LibreDirectClient.kt) and [`NightscoutDirectClient.kt`](../android/app/src/main/java/com/libre/metabolic/data/remote/NightscoutDirectClient.kt):
+Implemented in [`LibreDirectClient.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/LibreDirectClient.kt) and [`NightscoutDirectClient.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/NightscoutDirectClient.kt):
 - **LibreLinkUp Session & Routing:**
   - Maps `BR`, `US`, `global`, and empty/unknown regions to `https://api.libreview.io` (handling server-driven regional `redirect` flags automatically); other explicit codes route to `https://api-<region>.libreview.io`.
   - Caches authenticated `LibreSession` in memory (`DEFAULT_SESSION_TTL_MS = 4h`) behind `sessionLock`, sends `SHA-256(userId)` in `Account-Id`, and parses timestamps across ISO-8601 + `Locale.US` (`"M/d/yyyy h:mm:ss a"`) preferring `FactoryTimestamp`.
@@ -67,7 +68,7 @@ Implemented in [`LibreDirectClient.kt`](../android/app/src/main/java/com/libre/m
 Health Connect is Android's central vault for health apps and smartwatches (Samsung Health, Fitbit, Google Fit, Pixel Watch, glucometers). Once you grant permission in Settings → Sensors, Leni reads **8 health signals** — Glucose, Sleep, Steps, Heart Rate, Exercise, HRV, Weight, and Height — to power correlations, BMI, and unified charts without manual re-entry.
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`HealthConnectManager.kt`](../android/app/src/main/java/com/libre/metabolic/data/health/HealthConnectManager.kt) (`androidx.health.connect:connect-client:1.1.0-rc01`) and [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml):
+Implemented in [`HealthConnectManager.kt`](../../android/app/src/main/java/com/libre/metabolic/data/health/HealthConnectManager.kt) (`androidx.health.connect:connect-client:1.1.0-rc01`) and [`AndroidManifest.xml`](../../android/app/src/main/AndroidManifest.xml):
 - **Manifest & OS Compatibility:**
   - Declares the 8 `READ_*` permissions (`READ_BLOOD_GLUCOSE`, `READ_SLEEP`, `READ_STEPS`, `READ_HEART_RATE`, `READ_EXERCISE`, `READ_HEART_RATE_VARIABILITY`, `READ_WEIGHT`, `READ_HEIGHT`), Play-compliant `<queries>` package/intent filters, dedicated `PermissionsRationaleActivity`, and Android 14+ `ViewPermissionUsageActivity` + Onboarding aliases.
   - Uses framework `HealthConnectClient.getSdkStatus(context)` on Android 14+ (`API >= 34`) and provider-package check on Android 13 (`com.google.android.apps.healthdata`), exposing actionable Play Store update intents or `MANAGE_HEALTH_PERMISSIONS` fallback.
@@ -81,7 +82,7 @@ Implemented in [`HealthConnectManager.kt`](../android/app/src/main/java/com/libr
 Got years of history exported from LibreView? Upload a **`.csv`** file in Settings → Sensors and Leni parses every glucose scan, 15-min curve point, fingerstick strip, meal, insulin dose, and note **100% offline** in seconds — or upload an **AGP `.pdf`** report for Gemini multimodal extraction.
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`LibreViewImporter.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/LibreViewImporter.kt):
+Implemented in [`LibreViewImporter.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/LibreViewImporter.kt):
 - **Streaming CSV Parser (`LibreViewCsvParser`):**
   - Supports both **English** and **Portuguese-BR** LibreView headers (`Historic Glucose`, `Scan Glucose`, `Strip Glucose`, `mmol/L` auto-converted to `mg/dL` by `× 18.0182`, comma or dot decimals).
   - Deduplicates timestamps in memory, tags Strip Glucose (`Record Type 2` / Strip column) as `isCalibration = true`, aggregates `Meal Insulin + Correction Insulin + User Change Insulin` when `Rapid-Acting Insulin` is blank, and validates headers (throwing `IllegalArgumentException` on malformed CSVs).
@@ -98,7 +99,7 @@ Counting carbs doesn't have to mean guessing:
 - **Medication Lookup (Bulas):** Search Brazilian or international medicine names (e.g., *prednisona*, *metformina*, *ozempic*) to see official FDA warnings about hypo/hyperglycemia or steroid-induced insulin resistance.
 
 ### 🔬 Detailed Technical Breakdown
-Implemented across [`BarcodeScannerSheet.kt`](../android/app/src/main/java/com/libre/metabolic/ui/components/BarcodeScannerSheet.kt), [`OpenFoodFactsClient.kt`](../android/app/src/main/java/com/libre/metabolic/data/remote/OpenFoodFactsClient.kt), and [`OpenFdaClient.kt`](../android/app/src/main/java/com/libre/metabolic/data/remote/OpenFdaClient.kt):
+Implemented across [`BarcodeScannerSheet.kt`](../../android/app/src/main/java/com/libre/metabolic/ui/components/BarcodeScannerSheet.kt), [`OpenFoodFactsClient.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/OpenFoodFactsClient.kt), and [`OpenFdaClient.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/OpenFdaClient.kt):
 - **Barcode Scanner (`ModalBottomSheet`):** Uses CameraX `ProcessCameraProvider`, `PreviewView.ImplementationMode.COMPATIBLE`, `ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST`, tap-to-focus via `FocusMeteringAction`, delayed safe ML Kit `scanner.close()`, torch state, and `AtomicBoolean` single-scan lock.
 - **Food Search & `FoodQueryCorrector`:**
   - Combines a curated PT-BR typo dictionary (`commonOverrides`) + Unicode NFD accent stripping + dynamic programming **Levenshtein distance** (`dist <= 1` for $\le 4$ chars, `<= 2` otherwise) over 100+ common Brazilian foods.
@@ -113,7 +114,7 @@ Implemented across [`BarcodeScannerSheet.kt`](../android/app/src/main/java/com/l
 Snap a photo of your plate or chat naturally with the AI Copilot (*"Just ate rice, beans and grilled chicken, and took 4 units"*). Behind the scenes, Leni compresses your photo to save mobile data, pulls real Brazilian nutritional facts from the built-in **TACO table**, and lets the AI actually **log** meals, insulin, capillary readings, or notes right into your local diary — without sending your whole history unless relevant!
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`GeminiDirectService.kt`](../android/app/src/main/java/com/libre/metabolic/data/remote/GeminiDirectService.kt) and [`TacoKnowledgeBase.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/TacoKnowledgeBase.kt):
+Implemented in [`GeminiDirectService.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/GeminiDirectService.kt) and [`TacoKnowledgeBase.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/TacoKnowledgeBase.kt):
 - **On-Device TACO FTS4 RAG:** During Gradle build (`syncTacoKnowledgeBase`), `docs/knowledge_base.txt` is bundled into `assets/`. On first use (mutex-guarded), `TacoKnowledgeBase` chunks lines into `~450-char` entries inside Room `taco_chunks_fts` and runs `OR`-joined prefix queries (`token*`).
 - **Privacy & Bandwidth Optimization:** Compresses attached meal images to `max 1024px` JPEG (`75%` quality) and passes the user's Gemini API key via the `x-goog-api-key` HTTP header rather than query URL parameters.
 - **6 Native Function-Calling Tools** (up to `MAX_TOOL_ROUNDS = 4` turns per prompt):
@@ -134,7 +135,7 @@ Even when the app is closed, Leni works quietly in the background:
 - If blood sugar drops below your **Hypo Alert** threshold or rises above your **Severe Hyper Alert** threshold, you get an immediate high-priority notification — and on **Android Auto**, you can hear the alert safely and reply by voice (*"Had 15g carbs"* / *"Taken 2U"*) while keeping your hands on the wheel!
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`MetabolicApp.kt`](../android/app/src/main/java/com/libre/metabolic/MetabolicApp.kt), [`GlucoseSyncWorker.kt`](../android/app/src/main/java/com/libre/metabolic/worker/GlucoseSyncWorker.kt), [`AlertNotifier.kt`](../android/app/src/main/java/com/libre/metabolic/worker/AlertNotifier.kt), [`car/`](../android/app/src/main/java/com/libre/metabolic/car/MetabolicCarAppService.kt), and [`GlucoseGlanceWidget.kt`](../android/app/src/main/java/com/libre/metabolic/widget/GlucoseGlanceWidget.kt):
+Implemented in [`MetabolicApp.kt`](../../android/app/src/main/java/com/libre/metabolic/MetabolicApp.kt), [`GlucoseSyncWorker.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/GlucoseSyncWorker.kt), [`AlertNotifier.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/AlertNotifier.kt), [`car/`](../../android/app/src/main/java/com/libre/metabolic/car/MetabolicCarAppService.kt), and [`GlucoseGlanceWidget.kt`](../../android/app/src/main/java/com/libre/metabolic/widget/GlucoseGlanceWidget.kt):
 - **Periodic Sync:** `PeriodicWorkRequestBuilder<GlucoseSyncWorker>(15, TimeUnit.MINUTES)` with `NetworkType.CONNECTED` constraint (`ExistingPeriodicWorkPolicy.KEEP`). Cleans readings older than 365 days and refreshes `GlucoseGlanceWidget().updateAll(context)`.
 - **AlertNotifier & Cooldowns:**
   - Enforces Android 13+ `POST_NOTIFICATIONS` check and a **45-minute per-alert-type cooldown** (`HYPO_NOTIFICATION_ID`, `HYPER_NOTIFICATION_ID`, `SIGNAL_LOSS_NOTIFICATION_ID`) stored in `SharedPreferences` — with `bypassCooldown = true` on manual capillary entries below/above thresholds for instant safety alerts.
@@ -149,7 +150,7 @@ Implemented in [`MetabolicApp.kt`](../android/app/src/main/java/com/libre/metabo
 Not everyone uses Android Auto, AI chat, barcode scanning, or medicine labels. Inside **Settings → Personalizar (Customize)**, you can turn off entire modules cleanly — Leni hides their buttons/tabs with smooth animations and even disables background services like Android Auto so the app stays lightweight and distraction-free. You can also reorder or hide bottom-bar tabs (except Home and Settings, which stay pinned for safety).
 
 ### 🔬 Detailed Technical Breakdown
-Controlled by `UiCustomizationConfig` in [`PreferencesManager.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/PreferencesManager.kt) and reactive `StateFlow` collectors across ViewModels:
+Controlled by `UiCustomizationConfig` in [`PreferencesManager.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/PreferencesManager.kt) and reactive `StateFlow` collectors across ViewModels:
 - Individual feature flags: `carConfig.moduleEnabled`, `aiCopilotModuleEnabled`, `patternInsightsModuleEnabled`, `barcodeScannerModuleEnabled`, `foodSearchModuleEnabled`, `openFdaModuleEnabled`.
 - Navigation customization: ordered bottom-tab keys + visibility toggles (`Home` & `Settings` locked visible) + Home block visibility/reordering (`Hero Card`, `Insights`, `Glucose Curve`, `Recent Events`).
 

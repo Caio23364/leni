@@ -8,7 +8,8 @@
   <a href="ENGINES_AND_ANALYTICS.md"><img src="https://img.shields.io/badge/🇺🇸_English-Read-2A2D36?style=for-the-badge" alt="English" /></a>
   <a href="ENGINES_AND_ANALYTICS.pt-BR.md"><img src="https://img.shields.io/badge/🇧🇷_Português_(BR)-Ativo-F5A623?style=for-the-badge" alt="Português (BR)" /></a>
   <a href="ARCHITECTURE_AND_MODULES.pt-BR.md"><img src="https://img.shields.io/badge/⚙️_Arquitetura_%26_Módulos-Ler-2A2D36?style=for-the-badge" alt="Arquitetura e Módulos" /></a>
-  <a href="../README.pt-BR.md"><img src="https://img.shields.io/badge/📖_README-Voltar-0EA5E9?style=for-the-badge" alt="README" /></a>
+  <a href="../README.pt-BR.md"><img src="https://img.shields.io/badge/📚_Central_Docs-Índice-2A2D36?style=for-the-badge" alt="Central Docs" /></a>
+  <a href="../../README.pt-BR.md"><img src="https://img.shields.io/badge/📖_README-Voltar-0EA5E9?style=for-the-badge" alt="README" /></a>
 </p>
 
 > ⚠️ **Aviso Educacional:** Todos os cálculos, predições e insights descritos abaixo têm caráter exclusivamente **informativo e educacional**. Eles organizam dados pessoais com base em consensos internacionais de diabetes e não substituem conduta médica nem prescrição clínica.
@@ -42,7 +43,7 @@ Imagine a sua glicemia como dirigir um carro em uma estrada dentro de uma faixa 
 Diferente da Hemoglobina Glicada (HbA1c) de laboratório — que mistura picos altos e quedas baixas numa única média de 3 meses —, o TIR mostra se você atingiu aquela média de forma suave ou numa "montanha-russa" perigosa.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-Calculado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L27-L68) sobre uma **janela móvel de 14 dias** (`Instant.now().minus(14, ChronoUnit.DAYS)` em `MetabolicRepositoryImpl.getDashboard`).
+Calculado em [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L27-L68) sobre uma **janela móvel de 14 dias** (`Instant.now().minus(14, ChronoUnit.DAYS)` em `MetabolicRepositoryImpl.getDashboard`).
 
 - **Isolamento CGM vs. Capilar:**
   - `GlucoseDao.getReadingsSince(since)` filtra `isError = 0 AND isCalibration = 0`, impedindo que calibrações isoladas de ponta de dedo distorçam a estatística contínua do sensor.
@@ -73,7 +74,7 @@ Calculado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/c
 - **GMI (Glucose Management Indicator):** É a antiga "HbA1c estimada" — uma fórmula validada que traduz sua média de glicose dos últimos 14 dias no valor equivalente aproximado de uma hemoglobina glicada. *(A HbA1c real colhida em sangue ainda pode variar ligeiramente conforme a renovação individual das hemácias.)*
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-Implementado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
+Implementado em [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L48-L67):
 
 - **Média Amostral ($\bar{x}$) e Desvio-Padrão Amostral ($s$):**
 
@@ -104,7 +105,7 @@ Limiar clínico internacional de estabilidade: $\text{CV} \le 36\%$ (`Estável` 
 - **Calculadora de Bolus:** Soma duas partes fáceis de entender — a dose para cobrir os **carboidratos** da refeição (`Bolus Refeição`) mais a dose para corrigir a glicemia atual até a meta (`Bolus Correção`), **descontando automaticamente a Insulina Ativa** da parte de correção para não haver overdose.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Modelo Linear de Decaimento Configurável (`DIA` do usuário)** ([`AnalyticsEngine.calculateActiveInsulin`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+- **Modelo Linear de Decaimento Configurável (`DIA` do usuário)** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
   - Consulta `insulin_events` na janela configurada pelo usuário (`DIA`, padrão `240.0 min`, limitado a `60..480` min) e considera exclusivamente insulina rápida/bolus (`type.equals("Rápida", ignoreCase = true)`), ignorando insulina basal.
   - Para cada dose $U_k$ registrada há $\Delta t_k \in [0, \text{DIA}]$ minutos:
 
@@ -113,7 +114,7 @@ Limiar clínico internacional de estabilidade: $\text{CV} \le 36\%$ (`Estável` 
 ```
 
   - Arredondado a 2 casas decimais (`(active * 100.0).roundToInt() / 100.0`).
-- **Estimativa Educacional de Bolus** ([`ToolsViewModel.calculateBolusEstimate`](../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
+- **Estimativa Educacional de Bolus** ([`ToolsViewModel.calculateBolusEstimate`](../../android/app/src/main/java/com/libre/metabolic/ui/screens/tools/ToolsViewModel.kt)):
   Dados carboidratos $C$ (g), Razão Insulina/Carb $\text{ICR} \ge 1.0$ (g/1U), Fator de Sensibilidade $\text{FSI} \ge 1.0$ (mg/dL por 1U), glicemia atual $G$, meta $G_{\text{alvo}}$ e $\text{IOB}$:
 
 ```math
@@ -130,7 +131,7 @@ B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad
 
   Note que a IOB desconta apenas a **correção** e faz clamp em zero (`max(0.0, rawCorr - activeInsulin)`), evitando que um bolus anterior anule a cobertura de uma nova refeição; doses $\ge 15.0\text{ U}$ ativam `isHighDoseWarning` na UI para dupla checagem.
 
-- **Estimador de Duração da Caneta/Ampola e Consumo Mensal** ([`AnalyticsEngine.calculateInsulinConsumption`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+- **Estimador de Duração da Caneta/Ampola e Consumo Mensal** ([`AnalyticsEngine.calculateInsulinConsumption`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
   Sobre até 30 dias observados (`D` em `1..30`) com média diária `avgDailyUnits` e capacidade do recipiente `U_caneta` (ex.: `300U` caneta 3 mL ou `1000U` frasco-ampola 10 mL):
 
 ```math
@@ -148,14 +149,14 @@ B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad
 - **Nuvem de Predição (60 minutos):** Desenha um leque pontilhado para a próxima 1 hora (pontos de 10 em 10 min). O modelo projeta sua velocidade atual, mas suaviza gradualmente a curva (já que nenhuma subida ou queda dura para sempre na mesma velocidade) e abre uma faixa de incerteza proporcional ao seu `CV%` recente.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Detecção de Lag Time** ([`AnalyticsEngine.checkLagTime`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
+- **Detecção de Lag Time** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
   Com as duas últimas leituras cronológicas $(t_{n-1}, x_{n-1})$ e $(t_n, x_n)$, onde $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
 
 ```math
 \text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Alerta de Lag} = \bigl(|\text{RoC}| \ge 2.0\bigr)
 ```
 
-- **Trajetória Exponencial Amortecida & Banda de Incerteza** ([`AnalyticsEngine.generatePredictionCloud`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
+- **Trajetória Exponencial Amortecida & Banda de Incerteza** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
   Chamado por `MetabolicRepositoryImpl.getChartData()` usando o `CV%` das últimas 12 leituras e a `RoC` atual. Para cada passo $i \in \{1..6\}$ em $m = 10i$ minutos futuros, taxa limitada $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$ e piso $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
 
 ```math
@@ -175,11 +176,11 @@ B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad
 - **Gráfico Rápido Sem Perder Nenhum Pico:** Mesmo com centenas de leituras em `7d` (`~2.016` pontos de 5 em 5 min), o Leni reduz a série para no máximo **120 pontos** ao desenhar — mas sempre preservando o maior pico e a menor queda de cada pedaço do dia para nunca esconder uma hipo ou hiperglicemia visualmente!
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Métricas Avançadas** ([`AnalyticsEngine.calculateAdvancedMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L70-L129)):
+- **Métricas Avançadas** ([`AnalyticsEngine.calculateAdvancedMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L70-L129)):
   - `tirStreakFormatted`: Percorre da leitura mais recente para trás até sair de $[T_{\min}, T_{\max}]$ (`Xh Ym` ou `Ym`).
   - `daysTir70Streak`: Agrupa por data local (`yyyy-MM-dd`), percorre em ordem decrescente e conta dias consecutivos com $\text{TIR}_{\text{dia}} \ge 70.0\%$.
   - `highs24h` / `lows24h`, `exact100Count` (7d) e `totalCarbs` / `totalInsulin` desde a meia-noite local (`LocalDate.now().atStartOfDay()`).
-- **Downsampling com Preservação de Extremos** ([`downsampleReadings`](../android/app/src/main/java/com/libre/metabolic/ui/components/GlucoseChart.kt#L55-L85)):
+- **Downsampling com Preservação de Extremos** ([`downsampleReadings`](../../android/app/src/main/java/com/libre/metabolic/ui/components/GlucoseChart.kt#L55-L85)):
   Se $|\text{readings}| > 120$, divide o miolo em $(120 - 2)/2 = 59$ blocos, mantém o 1º e último pontos globais e preserva **ambos** `minBy { value }` e `maxBy { value }` em ordem cronológica em cada bloco ($O(N)$ sem alocações por frame no `Canvas`).
 
 ---
@@ -193,7 +194,7 @@ A glicose não reage apenas à comida e à insulina — **noites mal dormidas, t
 3. **Botão "Ver aviso novamente":** Cada aviso emitido fica salvo na tabela de eventos com `alertPrompt`, permitindo reabrir exatamente a pergunta ou alerta original na lista *Últimos Eventos*.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-Executado em `Dispatchers.IO` em [`PatternEngine.getAllInsights`](../android/app/src/main/java/com/libre/metabolic/domain/engine/PatternEngine.kt#L20-L303) sobre os últimos **72h** de glicose/refeições/insulinas + **24h** de `PhysiologicalContext` do Health Connect (limitado a `takeLast(3)` cards ativos):
+Executado em `Dispatchers.IO` em [`PatternEngine.getAllInsights`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/PatternEngine.kt#L20-L303) sobre os últimos **72h** de glicose/refeições/insulinas + **24h** de `PhysiologicalContext` do Health Connect (limitado a `takeLast(3)` cards ativos):
 
 | Detector | Janela / Condição Exata | Saída e Racional Clínico |
 | --- | --- | --- |
@@ -213,7 +214,7 @@ Executado em `Dispatchers.IO` em [`PatternEngine.getAllInsights`](../android/app
 Preencher sua **idade, peso e altura** (ou sincronizar peso e altura automaticamente pelo Google Health Connect) permite que o Leni calcule seu **IMC (Índice de Massa Corporal)**, exiba sua faixa nas Métricas Clínicas, contextualize o Copiloto IA e gere um **Relatório PDF AGP em A4** completo pronto para levar ao seu médico.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Cálculo de IMC** ([`MetabolicProfile.bmi`](../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
+- **Cálculo de IMC** ([`MetabolicProfile.bmi`](../../android/app/src/main/java/com/libre/metabolic/domain/model/Models.kt#L103-L111)):
   - Validações: `weight > 0.0` kg e `heightCm > 40.0` cm (com normalização automática de metros → cm na entrada/Health Connect se $h \le 3.0$).
 
 ```math
@@ -224,7 +225,7 @@ Preencher sua **idade, peso e altura** (ou sincronizar peso e altura automaticam
     - `18.5 – 24.9`: Peso normal
     - `25.0 – 29.9`: Sobrepeso
     - `≥ 30.0`: Obesidade
-- **Relatório PDF AGP Nativo** ([`AgpPdfExporter.kt`](../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt)):
+- **Relatório PDF AGP Nativo** ([`AgpPdfExporter.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt)):
   Usa `android.graphics.pdf.PdfDocument` (A4 `595×842 pt`) em `Dispatchers.IO` com barra visual TBR/TIR/TAR, métricas AGP (14d), sequências, totais de carbs/insulina, perfil/IMC e compartilhamento seguro via `FileProvider`.
 
 ---
@@ -240,7 +241,7 @@ Preencher sua **idade, peso e altura** (ou sincronizar peso e altura automaticam
 - **TITR (*Time in Tight Range* — `70–140 mg/dL`):** Mede a porcentagem do tempo em que a glicose permaneceu na faixa estreita de **normoglicemia fisiológica** (semelhante a quem não tem diabetes). Estudos recentes (2024–2025) mostram que o TITR diferencia a qualidade real do controle mesmo quando o TIR clássico (`70–180`) já está acima de 70%, tendo como meta moderna **$> 50\%$** com uso de terapias e sensores atuais.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-Calculado em [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) e exibido em [`MetricsScreen`](../android/app/src/main/java/com/libre/metabolic/ui/screens/metrics/MetricsScreen.kt), [`AgpPdfExporter`](../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt) e no Copiloto IA Gemini:
+Calculado em [`AnalyticsEngine.calculateMetrics`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) e exibido em [`MetricsScreen`](../../android/app/src/main/java/com/libre/metabolic/ui/screens/metrics/MetricsScreen.kt), [`AgpPdfExporter`](../../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt) e no Copiloto IA Gemini:
 
 - **Tempo no Alvo Estrito (`TITR`):**
 
