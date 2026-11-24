@@ -3,13 +3,18 @@ package com.libre.metabolic.data.remote
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.ChatReply
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -19,69 +24,116 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+// OpenAI /v1/chat/completions DTOs
 @Serializable
-data class GeminiFunctionCall(
+data class OpenAiFunctionDef(
     val name: String,
-    val args: JsonObject? = null,
-    val id: String? = null
+    val description: String,
+    val parameters: JsonObject
 )
 
 @Serializable
-data class GeminiFunctionResponse(
+data class OpenAiTool(
+    val type: String = "function",
+    val function: OpenAiFunctionDef
+)
+
+@Serializable
+data class OpenAiToolCallFunction(
     val name: String,
-    val response: JsonObject,
-    val id: String? = null
+    val arguments: String = "{}"
 )
 
 @Serializable
-data class GeminiPart(
-    val text: String? = null,
-    val inlineData: GeminiInlineData? = null,
-    val functionCall: GeminiFunctionCall? = null,
-    val functionResponse: GeminiFunctionResponse? = null,
-    val thoughtSignature: String? = null
+data class OpenAiToolCall(
+    val id: String,
+    val type: String = "function",
+    val function: OpenAiToolCallFunction
 )
 
 @Serializable
-data class GeminiInlineData(
+data class OpenAiMessage(
+    val role: String,
+    val content: JsonElement? = null,
+    val tool_calls: List<OpenAiToolCall>? = null,
+    val tool_call_id: String? = null,
+    val name: String? = null
+)
+
+@Serializable
+data class OpenAiResponseFormat(
+    val type: String
+)
+
+@Serializable
+data class OpenAiChatRequest(
+    val model: String,
+    val messages: List<OpenAiMessage>,
+    val tools: List<OpenAiTool>? = null,
+    val response_format: OpenAiResponseFormat? = null
+)
+
+@Serializable
+data class OpenAiChoice(
+    val message: OpenAiMessage? = null
+)
+
+@Serializable
+data class OpenAiError(
+    val message: String? = null
+)
+
+@Serializable
+data class OpenAiChatResponse(
+    val choices: List<OpenAiChoice>? = null,
+    val error: OpenAiError? = null
+)
+
+// Native Gemini inline PDF extraction fallback DTOs (used only when Gemini endpoint handles raw PDF bytes)
+@Serializable
+data class GeminiPdfInlineData(
     val mimeType: String,
     val data: String
 )
 
 @Serializable
-data class GeminiContent(
+data class GeminiPdfPart(
+    val text: String? = null,
+    val inlineData: GeminiPdfInlineData? = null
+)
+
+@Serializable
+data class GeminiPdfContent(
     val role: String = "user",
-    val parts: List<GeminiPart>
+    val parts: List<GeminiPdfPart>
 )
 
 @Serializable
-data class GeminiFunctionDeclaration(
-    val name: String,
-    val description: String,
-    val parametersJsonSchema: JsonObject? = null
-)
-
-@Serializable
-data class GeminiTool(
-    val functionDeclarations: List<GeminiFunctionDeclaration>
-)
-
-@Serializable
-data class GeminiGenerationConfig(
+data class GeminiPdfGenerationConfig(
     val responseMimeType: String? = null
 )
 
 @Serializable
-data class GeminiRequest(
-    val systemInstruction: GeminiContent? = null,
-    val contents: List<GeminiContent>,
-    val tools: List<GeminiTool>? = null,
-    val generationConfig: GeminiGenerationConfig? = null
+data class GeminiPdfRequest(
+    val contents: List<GeminiPdfContent>,
+    val generationConfig: GeminiPdfGenerationConfig? = null
+)
+
+@Serializable
+data class GeminiPdfCandidate(
+    val content: GeminiPdfContent? = null
+)
+
+@Serializable
+data class GeminiPdfResponse(
+    val candidates: List<GeminiPdfCandidate>? = null,
+    val error: OpenAiError? = null
 )
 
 @Serializable
@@ -113,22 +165,6 @@ data class LibreViewPdfExtractedReport(
     val observations: List<LibreViewPdfObservation> = emptyList()
 )
 
-@Serializable
-data class GeminiResponse(
-    val candidates: List<GeminiCandidate>? = null,
-    val error: GeminiError? = null
-)
-
-@Serializable
-data class GeminiCandidate(
-    val content: GeminiContent? = null
-)
-
-@Serializable
-data class GeminiError(
-    val message: String? = null
-)
-
 data class ToolExecutionResult(
     val output: JsonObject,
     val label: String? = null
@@ -143,14 +179,38 @@ class GeminiDirectService @Inject constructor(
         private const val MAX_IMAGE_DIMENSION = 1024
         private const val JPEG_QUALITY = 75
         private const val MAX_TOOL_ROUNDS = 4
+
+        fun resolveChatCompletionsUrl(baseUrl: String): String {
+            val clean = baseUrl.trim().trimEnd('/').ifBlank { AiProviderPreset.OPENROUTER.defaultBaseUrl }
+            return if (clean.endsWith("/chat/completions", ignoreCase = true)) {
+                clean
+            } else {
+                "$clean/chat/completions"
+            }
+        }
+
+        fun normalizeModelForEndpoint(model: String, baseUrl: String): String {
+            val trimmed = model.trim().removePrefix("models/")
+            val cleanBase = baseUrl.trim().lowercase()
+            return if (cleanBase.contains("generativelanguage.googleapis.com")) {
+                trimmed.removePrefix("google/").ifBlank { "gemini-2.5-flash" }
+            } else {
+                trimmed.ifBlank { AiProviderPreset.OPENROUTER.defaultModel }
+            }
+        }
     }
 
-    private fun buildTools(): List<GeminiTool> {
-        val declarations = listOf(
-            GeminiFunctionDeclaration(
+    private fun buildTools(): List<OpenAiTool> {
+        fun tool(name: String, description: String, parameters: JsonObject) = OpenAiTool(
+            type = "function",
+            function = OpenAiFunctionDef(name = name, description = description, parameters = parameters)
+        )
+
+        return listOf(
+            tool(
                 name = "record_meal",
                 description = "Logs a meal with carbohydrates (in grams) and food description in the user's diary.",
-                parametersJsonSchema = buildJsonObject {
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("carbs_grams") {
@@ -163,15 +223,15 @@ class GeminiDirectService @Inject constructor(
                         }
                     }
                     putJsonArray("required") {
-                        add(kotlinx.serialization.json.JsonPrimitive("carbs_grams"))
-                        add(kotlinx.serialization.json.JsonPrimitive("description"))
+                        add(JsonPrimitive("carbs_grams"))
+                        add(JsonPrimitive("description"))
                     }
                 }
             ),
-            GeminiFunctionDeclaration(
+            tool(
                 name = "record_insulin",
                 description = "Logs an insulin dose in units in the user's diary.",
-                parametersJsonSchema = buildJsonObject {
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("units") {
@@ -180,23 +240,24 @@ class GeminiDirectService @Inject constructor(
                         }
                         putJsonObject("type") {
                             put("type", "string")
-                            put("description", "Insulin type: 'Rápida' (rapid/bolus) or 'Basal'.")
+                            put("description", "Insulin type: 'Rápida' (rapid/bolus), 'Basal', or 'Pré-mistura'.")
                             putJsonArray("enum") {
-                                add(kotlinx.serialization.json.JsonPrimitive("Rápida"))
-                                add(kotlinx.serialization.json.JsonPrimitive("Basal"))
+                                add(JsonPrimitive("Rápida"))
+                                add(JsonPrimitive("Basal"))
+                                add(JsonPrimitive("Pré-mistura"))
                             }
                         }
                     }
                     putJsonArray("required") {
-                        add(kotlinx.serialization.json.JsonPrimitive("units"))
-                        add(kotlinx.serialization.json.JsonPrimitive("type"))
+                        add(JsonPrimitive("units"))
+                        add(JsonPrimitive("type"))
                     }
                 }
             ),
-            GeminiFunctionDeclaration(
+            tool(
                 name = "calibrate_glucose",
                 description = "Logs a manual fingerstick/capillary blood glucose calibration reading in mg/dL.",
-                parametersJsonSchema = buildJsonObject {
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("value_mg_dl") {
@@ -205,14 +266,14 @@ class GeminiDirectService @Inject constructor(
                         }
                     }
                     putJsonArray("required") {
-                        add(kotlinx.serialization.json.JsonPrimitive("value_mg_dl"))
+                        add(JsonPrimitive("value_mg_dl"))
                     }
                 }
             ),
-            GeminiFunctionDeclaration(
+            tool(
                 name = "record_context_event",
                 description = "Logs a metabolic context note such as exercise, stress, illness, or symptom.",
-                parametersJsonSchema = buildJsonObject {
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("event_type") {
@@ -225,15 +286,15 @@ class GeminiDirectService @Inject constructor(
                         }
                     }
                     putJsonArray("required") {
-                        add(kotlinx.serialization.json.JsonPrimitive("event_type"))
-                        add(kotlinx.serialization.json.JsonPrimitive("description"))
+                        add(JsonPrimitive("event_type"))
+                        add(JsonPrimitive("description"))
                     }
                 }
             ),
-            GeminiFunctionDeclaration(
+            tool(
                 name = "search_taco",
                 description = "Searches the local Brazilian TACO nutrition database for food carbohydrate, fiber, and calorie values.",
-                parametersJsonSchema = buildJsonObject {
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {
                         putJsonObject("query") {
@@ -242,20 +303,19 @@ class GeminiDirectService @Inject constructor(
                         }
                     }
                     putJsonArray("required") {
-                        add(kotlinx.serialization.json.JsonPrimitive("query"))
+                        add(JsonPrimitive("query"))
                     }
                 }
             ),
-            GeminiFunctionDeclaration(
+            tool(
                 name = "get_metabolic_summary",
-                description = "Retrieves the user's latest glucose, active insulin (IOB), 24h & 14d TIR/CV/GMI metrics, target range, recent meals/insulins, and physiological context.",
-                parametersJsonSchema = buildJsonObject {
+                description = "Retrieves the user's latest glucose, active insulin (IOB), 24h & 14d TIR/CV/GMI metrics, target range, active insulins, monthly consumption, and physiological context.",
+                parameters = buildJsonObject {
                     put("type", "object")
                     putJsonObject("properties") {}
                 }
             )
         )
-        return listOf(GeminiTool(functionDeclarations = declarations))
     }
 
     private fun encodeCompressedImage(file: File): String {
@@ -304,136 +364,167 @@ class GeminiDirectService @Inject constructor(
         }
     }
 
-    private fun executeRequest(
-        url: String,
+    private fun executeOpenAiRequest(
+        httpClient: OkHttpClient = client,
+        baseUrl: String,
         apiKey: String,
-        requestBody: GeminiRequest
-    ): GeminiResponse {
+        requestBody: OpenAiChatRequest
+    ): OpenAiChatResponse {
+        val url = resolveChatCompletionsUrl(baseUrl)
         val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .post(body)
-            .build()
+            .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+            .addHeader("Content-Type", "application/json")
 
-        client.newCall(request).execute().use { response ->
+        if (baseUrl.contains("openrouter.ai", ignoreCase = true)) {
+            reqBuilder.addHeader("HTTP-Referer", "https://github.com/caiow/leni")
+            reqBuilder.addHeader("X-Title", "Leni Metabolic Intelligence")
+        }
+
+        httpClient.newCall(reqBuilder.post(body).build()).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val apiError = runCatching {
-                    json.decodeFromString<GeminiResponse>(raw).error?.message
+                    json.decodeFromString<OpenAiChatResponse>(raw).error?.message
                 }.getOrNull()
                 throw IllegalStateException(
-                    apiError ?: "Erro HTTP ${response.code} na API Gemini: ${raw.take(200).ifBlank { response.message }}"
+                    apiError ?: "Erro HTTP ${response.code} na API IA (/v1): ${raw.take(200).ifBlank { response.message }}"
                 )
             }
             val parsed = runCatching {
-                json.decodeFromString<GeminiResponse>(raw)
+                json.decodeFromString<OpenAiChatResponse>(raw)
             }.getOrElse {
-                throw IllegalStateException("Resposta inválida (não-JSON) da API Gemini.")
+                throw IllegalStateException("Resposta inválida (não-JSON) da API IA.")
             }
             if (parsed.error != null) {
-                throw IllegalStateException(parsed.error.message ?: "Erro na API Gemini")
+                throw IllegalStateException(parsed.error.message ?: "Erro na API IA")
             }
             return parsed
         }
     }
 
+    private fun extractMessageText(message: OpenAiMessage?): String {
+        val el = message?.content ?: return ""
+        return when (el) {
+            is JsonPrimitive -> el.content
+            else -> el.toString()
+        }.trim()
+    }
+
     suspend fun generateReplyWithTools(
         apiKey: String,
-        model: String = "gemini-2.5-flash",
+        model: String = AiProviderPreset.OPENROUTER.defaultModel,
+        baseUrl: String = AiProviderPreset.OPENROUTER.defaultBaseUrl,
         systemPrompt: String,
         history: List<ChatMessage>,
         attachment: File? = null,
-        toolExecutor: suspend (name: String, args: JsonObject?) -> ToolExecutionResult
+        enableTools: Boolean = true,
+        toolExecutor: suspend (name: String, args: JsonObject?) -> ToolExecutionResult = { _, _ ->
+            ToolExecutionResult(buildJsonObject { put("status", "ignored") })
+        }
     ): Result<ChatReply> = runCatching {
         if (apiKey.isBlank()) {
             return@runCatching ChatReply(
-                text = "⚠️ Configure sua GEMINI_API_KEY na aba Configs para conversar com o Copiloto."
+                text = "⚠️ Configure sua chave de API na aba IA & Sistema (OpenRouter, Gemini /v1 ou Custom) para conversar com o Copiloto."
             )
         }
 
-        val cleanModel = model.trim().ifBlank { "gemini-2.5-flash" }.removePrefix("models/")
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
-        val tools = buildTools()
+        val resolvedModel = normalizeModelForEndpoint(model, baseUrl)
+        val tools = if (enableTools) buildTools() else null
 
-        val contents = history
+        val filteredHistory = history
             .filter { it.id != "welcome" }
             .takeLast(8)
-            .mapIndexed { index, msg ->
-                val isLast = index == (history.filter { it.id != "welcome" }.takeLast(8).lastIndex)
-                val parts = mutableListOf<GeminiPart>()
-                if (isLast && msg.role == "user" && attachment != null && attachment.exists()) {
-                    val b64 = encodeCompressedImage(attachment)
-                    parts += GeminiPart(inlineData = GeminiInlineData("image/jpeg", b64))
-                }
-                parts += GeminiPart(text = msg.content)
-                GeminiContent(
-                    role = if (msg.role == "model") "model" else "user",
-                    parts = parts
-                )
-            }
-            .toMutableList()
 
-        if (contents.isEmpty()) {
-            contents += GeminiContent(role = "user", parts = listOf(GeminiPart(text = "Olá")))
+        val messages = mutableListOf<OpenAiMessage>()
+        messages += OpenAiMessage(role = "system", content = JsonPrimitive(systemPrompt))
+
+        filteredHistory.forEachIndexed { index, msg ->
+            val isLast = index == filteredHistory.lastIndex
+            val role = if (msg.role == "model" || msg.role == "assistant") "assistant" else "user"
+            val contentElement: JsonElement = if (isLast && role == "user" && attachment != null && attachment.exists()) {
+                val b64 = encodeCompressedImage(attachment)
+                buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", msg.content.ifBlank { "Analise esta foto de refeição." })
+                    })
+                    add(buildJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") {
+                            put("url", "data:image/jpeg;base64,$b64")
+                        }
+                    })
+                }
+            } else {
+                JsonPrimitive(msg.content)
+            }
+            messages += OpenAiMessage(role = role, content = contentElement)
+        }
+
+        if (filteredHistory.isEmpty()) {
+            messages += OpenAiMessage(role = "user", content = JsonPrimitive("Olá"))
         }
 
         val executedLabels = mutableListOf<String>()
-        val sysInstruction = GeminiContent(role = "system", parts = listOf(GeminiPart(text = systemPrompt)))
 
         repeat(MAX_TOOL_ROUNDS) {
-            val response = executeRequest(
-                url = url,
+            val response = executeOpenAiRequest(
+                baseUrl = baseUrl,
                 apiKey = apiKey,
-                requestBody = GeminiRequest(
-                    systemInstruction = sysInstruction,
-                    contents = contents,
+                requestBody = OpenAiChatRequest(
+                    model = resolvedModel,
+                    messages = messages,
                     tools = tools
                 )
             )
-            val modelContent = response.candidates?.firstOrNull()?.content
+            val assistantMsg = response.choices?.firstOrNull()?.message
                 ?: return@runCatching ChatReply("Sem resposta do assistente.", executedLabels.distinct())
 
-            val functionCalls = modelContent.parts.mapNotNull { it.functionCall }
-            if (functionCalls.isEmpty()) {
-                val text = modelContent.parts.mapNotNull { it.text }.joinToString("\n").trim()
+            val toolCalls = assistantMsg.tool_calls.orEmpty()
+            if (!enableTools || toolCalls.isEmpty()) {
+                val text = extractMessageText(assistantMsg)
                 return@runCatching ChatReply(
                     text = text.ifBlank { "Sem resposta do assistente." },
                     executedTools = executedLabels.distinct()
                 )
             }
 
-            contents += modelContent
-            val responseParts = mutableListOf<GeminiPart>()
-            for (fc in functionCalls) {
-                val result = toolExecutor(fc.name, fc.args)
+            messages += OpenAiMessage(
+                role = "assistant",
+                content = assistantMsg.content,
+                tool_calls = toolCalls
+            )
+
+            for (tc in toolCalls) {
+                val parsedArgs = runCatching {
+                    if (tc.function.arguments.isBlank()) null
+                    else json.parseToJsonElement(tc.function.arguments).jsonObject
+                }.getOrNull()
+
+                val result = toolExecutor(tc.function.name, parsedArgs)
                 result.label?.let { executedLabels += it }
-                responseParts += GeminiPart(
-                    functionResponse = GeminiFunctionResponse(
-                        name = fc.name,
-                        response = result.output,
-                        id = fc.id
-                    )
+
+                messages += OpenAiMessage(
+                    role = "tool",
+                    tool_call_id = tc.id,
+                    name = tc.function.name,
+                    content = JsonPrimitive(result.output.toString())
                 )
             }
-            contents += GeminiContent(role = "user", parts = responseParts)
         }
 
-        val finalResp = executeRequest(
-            url = url,
+        val finalResp = executeOpenAiRequest(
+            baseUrl = baseUrl,
             apiKey = apiKey,
-            requestBody = GeminiRequest(
-                systemInstruction = sysInstruction,
-                contents = contents,
+            requestBody = OpenAiChatRequest(
+                model = resolvedModel,
+                messages = messages,
                 tools = tools
             )
         )
-        val finalText = finalResp.candidates?.firstOrNull()?.content?.parts
-            ?.mapNotNull { it.text }
-            ?.joinToString("\n")
-            ?.trim()
-            .orEmpty()
-
+        val finalText = extractMessageText(finalResp.choices?.firstOrNull()?.message)
         ChatReply(
             text = finalText.ifBlank { "Ações concluídas." },
             executedTools = executedLabels.distinct()
@@ -442,21 +533,20 @@ class GeminiDirectService @Inject constructor(
 
     suspend fun extractLibreViewPdfReport(
         apiKey: String,
-        model: String = "gemini-2.5-flash",
+        model: String = AiProviderPreset.OPENROUTER.defaultModel,
+        baseUrl: String = AiProviderPreset.OPENROUTER.defaultBaseUrl,
         pdfBytes: ByteArray,
         isPortuguese: Boolean
     ): LibreViewPdfExtractedReport {
         if (apiKey.isBlank()) {
             throw IllegalStateException(
                 if (isPortuguese) {
-                    "Configure sua GEMINI_API_KEY na aba IA & Sistema para extrair relatórios PDF do LibreView (arquivos .csv funcionam 100% offline)."
+                    "Configure sua chave de API na aba IA & Sistema para extrair relatórios PDF do LibreView (arquivos .csv funcionam 100% offline)."
                 } else {
-                    "Configure GEMINI_API_KEY in AI & System to extract LibreView PDF reports (.csv files work 100% offline)."
+                    "Configure an API key in AI & System to extract LibreView PDF reports (.csv files work 100% offline)."
                 }
             )
         }
-        val cleanModel = model.trim().ifBlank { "gemini-2.5-flash" }.removePrefix("models/")
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         val pdfBase64 = Base64.encodeToString(pdfBytes, Base64.NO_WRAP)
 
         val prompt = buildString {
@@ -491,55 +581,94 @@ class GeminiDirectService @Inject constructor(
         }
 
         val longTimeoutClient = client.newBuilder()
-            .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .build()
 
-        val requestBody = GeminiRequest(
-            contents = listOf(
-                GeminiContent(
-                    role = "user",
-                    parts = listOf(
-                        GeminiPart(inlineData = GeminiInlineData(mimeType = "application/pdf", data = pdfBase64)),
-                        GeminiPart(text = prompt)
+        // If user selected Google Gemini endpoint, native generateContent accepts inline PDF directly
+        if (baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true)) {
+            val geminiModel = normalizeModelForEndpoint(model, baseUrl)
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:generateContent"
+            val requestBody = GeminiPdfRequest(
+                contents = listOf(
+                    GeminiPdfContent(
+                        role = "user",
+                        parts = listOf(
+                            GeminiPdfPart(inlineData = GeminiPdfInlineData(mimeType = "application/pdf", data = pdfBase64)),
+                            GeminiPdfPart(text = prompt)
+                        )
                     )
-                )
-            ),
-            generationConfig = GeminiGenerationConfig(responseMimeType = "application/json")
-        )
+                ),
+                generationConfig = GeminiPdfGenerationConfig(responseMimeType = "application/json")
+            )
+            val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", apiKey.trim())
+                .post(body)
+                .build()
 
-        val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .post(body)
-            .build()
-
-        longTimeoutClient.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val apiError = runCatching {
-                    json.decodeFromString<GeminiResponse>(raw).error?.message
-                }.getOrNull()
-                throw IllegalStateException(
-                    apiError ?: "HTTP ${response.code} Gemini API: ${raw.take(200).ifBlank { response.message }}"
-                )
+            longTimeoutClient.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val apiError = runCatching {
+                        json.decodeFromString<GeminiPdfResponse>(raw).error?.message
+                    }.getOrNull()
+                    throw IllegalStateException(
+                        apiError ?: "HTTP ${response.code} Gemini API: ${raw.take(200).ifBlank { response.message }}"
+                    )
+                }
+                val parsedResp = json.decodeFromString<GeminiPdfResponse>(raw)
+                if (parsedResp.error != null) {
+                    throw IllegalStateException(parsedResp.error.message ?: "Gemini API error")
+                }
+                val jsonText = parsedResp.candidates?.firstOrNull()?.content?.parts
+                    ?.mapNotNull { it.text }
+                    ?.joinToString("")
+                    ?.let(::stripMarkdownJsonFences)
+                    ?: throw IllegalStateException("Empty Gemini response for LibreView PDF.")
+                return json.decodeFromString(jsonText)
             }
-            val parsedResp = json.decodeFromString<GeminiResponse>(raw)
-            if (parsedResp.error != null) {
-                throw IllegalStateException(parsedResp.error.message ?: "Gemini API error")
-            }
-            val jsonText = parsedResp.candidates?.firstOrNull()?.content?.parts
-                ?.mapNotNull { it.text }
-                ?.joinToString("")
-                ?.trim()
-                ?.removePrefix("```json")
-                ?.removePrefix("```")
-                ?.removeSuffix("```")
-                ?.trim()
-                ?: throw IllegalStateException("Empty Gemini response for LibreView PDF.")
-
-            return json.decodeFromString(jsonText)
         }
+
+        // OpenRouter / OpenAI-compatible file attachment flow (/v1/chat/completions)
+        val openAiModel = normalizeModelForEndpoint(model, baseUrl)
+        val contentArray = buildJsonArray {
+            add(buildJsonObject {
+                put("type", "text")
+                put("text", prompt)
+            })
+            add(buildJsonObject {
+                put("type", "file")
+                putJsonObject("file") {
+                    put("filename", "libreview_report.pdf")
+                    put("file_data", "data:application/pdf;base64,$pdfBase64")
+                }
+            })
+        }
+
+        val resp = executeOpenAiRequest(
+            httpClient = longTimeoutClient,
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            requestBody = OpenAiChatRequest(
+                model = openAiModel,
+                messages = listOf(OpenAiMessage(role = "user", content = contentArray)),
+                response_format = OpenAiResponseFormat(type = "json_object")
+            )
+        )
+        val jsonText = stripMarkdownJsonFences(extractMessageText(resp.choices?.firstOrNull()?.message))
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("Empty AI response for LibreView PDF.")
+        }
+        return json.decodeFromString(jsonText)
+    }
+
+    private fun stripMarkdownJsonFences(raw: String): String {
+        return raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
     }
 }

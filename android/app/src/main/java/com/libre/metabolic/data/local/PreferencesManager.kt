@@ -39,20 +39,65 @@ data class AlertAndCalcConfig(
 )
 
 @Serializable
+enum class AiProviderPreset(
+    val id: String,
+    val label: String,
+    val defaultBaseUrl: String,
+    val defaultModel: String,
+    val suggestedModels: List<String>
+) {
+    OPENROUTER(
+        id = "openrouter",
+        label = "OpenRouter",
+        defaultBaseUrl = "https://openrouter.ai/api/v1",
+        defaultModel = "google/gemini-2.5-flash",
+        suggestedModels = listOf(
+            "google/gemini-2.5-flash",
+            "openai/gpt-4o-mini",
+            "anthropic/claude-3.5-sonnet",
+            "meta-llama/llama-3.3-70b-instruct"
+        )
+    ),
+    GEMINI(
+        id = "gemini",
+        label = "Google Gemini (OpenAI /v1)",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+        defaultModel = "gemini-2.5-flash",
+        suggestedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+    ),
+    CUSTOM(
+        id = "custom",
+        label = "Custom (/v1 OpenAI)",
+        defaultBaseUrl = "https://api.openai.com/v1",
+        defaultModel = "gpt-4o-mini",
+        suggestedModels = emptyList()
+    );
+
+    companion object {
+        fun fromId(raw: String?): AiProviderPreset =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: GEMINI
+    }
+}
+
+@Serializable
 data class InsulinRegimenConfig(
-    val rapidName: String = "Ultrarrápida (Asparte / Lispro)",
-    val rapidOnsetMinutes: Int = 15,
+    val rapidName: String = "NovoRapid (Asparte)",
+    val rapidOnsetMinutes: Int = 10,
     val rapidPeakMinutes: Int = 90,
     val rapidDurationMinutes: Int = 240,
+    val rapidFraction: Double = 1.0,
     val rapidUnitsPerContainer: Double = 300.0,
     val rapidContainerType: String = "Caneta 3 mL (300U)",
     val rapidContainerOpenedAtMs: Long = 0L,
-    val basalName: String = "Basal Longa (Glargina / Degludeca)",
+    val rapidClinicalNotes: String = "",
+    val basalName: String = "Lantus / Basaglar (Glargina U100)",
     val basalDurationHours: Int = 24,
     val basalDailyScheduledUnits: Double = 0.0,
     val basalUnitsPerContainer: Double = 300.0,
     val basalContainerType: String = "Caneta 3 mL (300U)",
-    val basalContainerOpenedAtMs: Long = 0L
+    val basalContainerOpenedAtMs: Long = 0L,
+    val basalClinicalNotes: String = "",
+    val isPremixed: Boolean = false
 )
 
 data class UiCustomizationConfig(
@@ -80,6 +125,9 @@ class PreferencesManager @Inject constructor(
     companion object {
         private val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         private val GEMINI_MODEL_KEY = stringPreferencesKey("gemini_model")
+        private val AI_PROVIDER_PRESET_KEY = stringPreferencesKey("ai_provider_preset")
+        private val AI_BASE_URL_KEY = stringPreferencesKey("ai_base_url")
+        private val LAST_AI_INSIGHT_RUN_MS_KEY = longPreferencesKey("last_ai_insight_run_ms")
 
         private val LIBRE_ENABLED_KEY = booleanPreferencesKey("libre_enabled")
         private val LIBRE_EMAIL_KEY = stringPreferencesKey("libre_email")
@@ -124,15 +172,19 @@ class PreferencesManager @Inject constructor(
         private val RAPID_ONSET_MIN_KEY = intPreferencesKey("insulin_rapid_onset_min")
         private val RAPID_PEAK_MIN_KEY = intPreferencesKey("insulin_rapid_peak_min")
         private val RAPID_DURATION_MIN_KEY = intPreferencesKey("insulin_rapid_duration_min")
+        private val RAPID_FRACTION_KEY = doublePreferencesKey("insulin_rapid_fraction")
         private val RAPID_CONTAINER_UNITS_KEY = doublePreferencesKey("insulin_rapid_container_units")
         private val RAPID_CONTAINER_TYPE_KEY = stringPreferencesKey("insulin_rapid_container_type")
         private val RAPID_CONTAINER_OPENED_MS_KEY = longPreferencesKey("insulin_rapid_opened_ms")
+        private val RAPID_NOTES_KEY = stringPreferencesKey("insulin_rapid_notes")
         private val BASAL_INSULIN_NAME_KEY = stringPreferencesKey("insulin_basal_name")
         private val BASAL_DURATION_HOURS_KEY = intPreferencesKey("insulin_basal_duration_hours")
         private val BASAL_DAILY_UNITS_KEY = doublePreferencesKey("insulin_basal_daily_units")
         private val BASAL_CONTAINER_UNITS_KEY = doublePreferencesKey("insulin_basal_container_units")
         private val BASAL_CONTAINER_TYPE_KEY = stringPreferencesKey("insulin_basal_container_type")
         private val BASAL_CONTAINER_OPENED_MS_KEY = longPreferencesKey("insulin_basal_opened_ms")
+        private val BASAL_NOTES_KEY = stringPreferencesKey("insulin_basal_notes")
+        private val INSULIN_IS_PREMIXED_KEY = booleanPreferencesKey("insulin_is_premixed")
 
         private fun normalizeOrder(savedCsv: String?, defaults: List<String>): List<String> {
             if (savedCsv.isNullOrBlank()) return defaults
@@ -150,6 +202,14 @@ class PreferencesManager @Inject constructor(
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
     val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
     val geminiModelFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_MODEL_KEY] ?: "gemini-2.5-flash" }
+    val aiProviderPresetFlow: Flow<AiProviderPreset> = context.dataStore.data.map {
+        AiProviderPreset.fromId(it[AI_PROVIDER_PRESET_KEY])
+    }
+    val aiBaseUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        val preset = AiProviderPreset.fromId(prefs[AI_PROVIDER_PRESET_KEY])
+        prefs[AI_BASE_URL_KEY]?.takeIf { u -> u.isNotBlank() } ?: preset.defaultBaseUrl
+    }
+    val lastAiInsightRunMsFlow: Flow<Long> = context.dataStore.data.map { it[LAST_AI_INSIGHT_RUN_MS_KEY] ?: 0L }
 
     val libreEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[LIBRE_ENABLED_KEY] ?: true }
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
@@ -210,19 +270,23 @@ class PreferencesManager @Inject constructor(
 
     val insulinRegimenFlow: Flow<InsulinRegimenConfig> = context.dataStore.data.map { prefs ->
         InsulinRegimenConfig(
-            rapidName = prefs[RAPID_INSULIN_NAME_KEY] ?: "Ultrarrápida (Asparte / Lispro)",
-            rapidOnsetMinutes = (prefs[RAPID_ONSET_MIN_KEY] ?: 15).coerceIn(1, 120),
-            rapidPeakMinutes = (prefs[RAPID_PEAK_MIN_KEY] ?: 90).coerceIn(15, 240),
+            rapidName = prefs[RAPID_INSULIN_NAME_KEY] ?: "NovoRapid (Asparte)",
+            rapidOnsetMinutes = (prefs[RAPID_ONSET_MIN_KEY] ?: 10).coerceIn(1, 120),
+            rapidPeakMinutes = (prefs[RAPID_PEAK_MIN_KEY] ?: 90).coerceIn(10, 240),
             rapidDurationMinutes = (prefs[RAPID_DURATION_MIN_KEY] ?: 240).coerceIn(60, 480),
+            rapidFraction = (prefs[RAPID_FRACTION_KEY] ?: 1.0).coerceIn(0.1, 1.0),
             rapidUnitsPerContainer = (prefs[RAPID_CONTAINER_UNITS_KEY] ?: 300.0).coerceAtLeast(10.0),
             rapidContainerType = prefs[RAPID_CONTAINER_TYPE_KEY] ?: "Caneta 3 mL (300U)",
             rapidContainerOpenedAtMs = prefs[RAPID_CONTAINER_OPENED_MS_KEY] ?: 0L,
-            basalName = prefs[BASAL_INSULIN_NAME_KEY] ?: "Basal Longa (Glargina / Degludeca)",
-            basalDurationHours = (prefs[BASAL_DURATION_HOURS_KEY] ?: 24).coerceIn(6, 72),
+            rapidClinicalNotes = prefs[RAPID_NOTES_KEY] ?: "",
+            basalName = prefs[BASAL_INSULIN_NAME_KEY] ?: "Lantus / Basaglar (Glargina U100)",
+            basalDurationHours = (prefs[BASAL_DURATION_HOURS_KEY] ?: 24).coerceIn(6, 168),
             basalDailyScheduledUnits = (prefs[BASAL_DAILY_UNITS_KEY] ?: 0.0).coerceAtLeast(0.0),
             basalUnitsPerContainer = (prefs[BASAL_CONTAINER_UNITS_KEY] ?: 300.0).coerceAtLeast(10.0),
             basalContainerType = prefs[BASAL_CONTAINER_TYPE_KEY] ?: "Caneta 3 mL (300U)",
-            basalContainerOpenedAtMs = prefs[BASAL_CONTAINER_OPENED_MS_KEY] ?: 0L
+            basalContainerOpenedAtMs = prefs[BASAL_CONTAINER_OPENED_MS_KEY] ?: 0L,
+            basalClinicalNotes = prefs[BASAL_NOTES_KEY] ?: "",
+            isPremixed = prefs[INSULIN_IS_PREMIXED_KEY] ?: false
         )
     }
 
@@ -232,21 +296,25 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit {
             it[RAPID_INSULIN_NAME_KEY] = config.rapidName.trim().ifBlank { "Ultrarrápida" }
             it[RAPID_ONSET_MIN_KEY] = config.rapidOnsetMinutes.coerceIn(1, 120)
-            it[RAPID_PEAK_MIN_KEY] = config.rapidPeakMinutes.coerceIn(15, 240)
+            it[RAPID_PEAK_MIN_KEY] = config.rapidPeakMinutes.coerceIn(10, 240)
             it[RAPID_DURATION_MIN_KEY] = config.rapidDurationMinutes.coerceIn(60, 480)
+            it[RAPID_FRACTION_KEY] = config.rapidFraction.coerceIn(0.1, 1.0)
             it[RAPID_CONTAINER_UNITS_KEY] = config.rapidUnitsPerContainer.coerceAtLeast(10.0)
             it[RAPID_CONTAINER_TYPE_KEY] = config.rapidContainerType.trim().ifBlank { "Caneta 3 mL (300U)" }
             if (config.rapidContainerOpenedAtMs > 0L) {
                 it[RAPID_CONTAINER_OPENED_MS_KEY] = config.rapidContainerOpenedAtMs
             }
+            it[RAPID_NOTES_KEY] = config.rapidClinicalNotes.trim()
             it[BASAL_INSULIN_NAME_KEY] = config.basalName.trim().ifBlank { "Basal Longa" }
-            it[BASAL_DURATION_HOURS_KEY] = config.basalDurationHours.coerceIn(6, 72)
+            it[BASAL_DURATION_HOURS_KEY] = config.basalDurationHours.coerceIn(6, 168)
             it[BASAL_DAILY_UNITS_KEY] = config.basalDailyScheduledUnits.coerceAtLeast(0.0)
             it[BASAL_CONTAINER_UNITS_KEY] = config.basalUnitsPerContainer.coerceAtLeast(10.0)
             it[BASAL_CONTAINER_TYPE_KEY] = config.basalContainerType.trim().ifBlank { "Caneta 3 mL (300U)" }
             if (config.basalContainerOpenedAtMs > 0L) {
                 it[BASAL_CONTAINER_OPENED_MS_KEY] = config.basalContainerOpenedAtMs
             }
+            it[BASAL_NOTES_KEY] = config.basalClinicalNotes.trim()
+            it[INSULIN_IS_PREMIXED_KEY] = config.isPremixed
         }
     }
 
@@ -260,6 +328,12 @@ class PreferencesManager @Inject constructor(
 
     suspend fun getGeminiApiKey(): String = geminiApiKeyFlow.first()
     suspend fun getGeminiModel(): String = geminiModelFlow.first()
+    suspend fun getAiProviderPreset(): AiProviderPreset = aiProviderPresetFlow.first()
+    suspend fun getAiBaseUrl(): String = aiBaseUrlFlow.first()
+    suspend fun getLastAiInsightRunMs(): Long = lastAiInsightRunMsFlow.first()
+    suspend fun setLastAiInsightRunMs(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[LAST_AI_INSIGHT_RUN_MS_KEY] = nowMs }
+    }
     suspend fun isLibreEnabled(): Boolean = libreEnabledFlow.first()
     suspend fun getLibreEmail(): String = libreEmailFlow.first()
     suspend fun getLibrePassword(): String = librePasswordFlow.first()
@@ -272,9 +346,19 @@ class PreferencesManager @Inject constructor(
     suspend fun getUiCustomization(): UiCustomizationConfig = uiCustomizationFlow.first()
 
     suspend fun setGeminiConfig(key: String, model: String) {
+        val currentPreset = getAiProviderPreset()
+        val currentUrl = getAiBaseUrl()
+        setAiConfig(currentPreset.id, currentUrl, key, model)
+    }
+
+    suspend fun setAiConfig(presetId: String, baseUrl: String, key: String, model: String) {
+        val preset = AiProviderPreset.fromId(presetId)
+        val cleanUrl = baseUrl.trim().trimEnd('/').ifBlank { preset.defaultBaseUrl }
         context.dataStore.edit {
+            it[AI_PROVIDER_PRESET_KEY] = preset.id
+            it[AI_BASE_URL_KEY] = cleanUrl
             it[GEMINI_API_KEY] = key.trim()
-            it[GEMINI_MODEL_KEY] = model.trim().ifBlank { "gemini-2.5-flash" }
+            it[GEMINI_MODEL_KEY] = model.trim().ifBlank { preset.defaultModel }
         }
     }
 

@@ -23,6 +23,7 @@ interface MetabolicRepository {
     suspend fun getInsights(): Result<List<InsightItem>>
     suspend fun getTimeline(): Result<List<TimelineEvent>>
     suspend fun syncLibre(): Result<Unit>
+    suspend fun runPeriodicAiInsightIfDue(): Result<Boolean>
     suspend fun syncHealthConnectToBackend(): Result<Int>
     suspend fun syncHealthConnectDetailed(): Result<HealthConnectSyncSummary>
     suspend fun calibrateGlucose(value: Double): Result<Unit>

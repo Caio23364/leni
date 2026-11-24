@@ -124,7 +124,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                     activeInsulin = AnalyticsEngine.calculateActiveInsulin(
                         insulins = recentInsulins,
                         diaMinutes = regimen.rapidDurationMinutes.toDouble(),
-                        insulinName = regimen.rapidName
+                        insulinName = regimen.rapidName,
+                        rapidFraction = regimen.rapidFraction
                     ),
                     profile = MetabolicProfile(
                         targetMin = profileEntity.targetMin,
@@ -147,7 +148,8 @@ class MetabolicRepositoryImpl @Inject constructor(
             AnalyticsEngine.calculateActiveInsulin(
                 insulins = recentInsulins,
                 diaMinutes = regimen.rapidDurationMinutes.toDouble(),
-                insulinName = regimen.rapidName
+                insulinName = regimen.rapidName,
+                rapidFraction = regimen.rapidFraction
             )
         }
     }
@@ -467,6 +469,7 @@ class MetabolicRepositoryImpl @Inject constructor(
             coroutineScope {
                 val apiKeyDeferred = async { preferencesManager.getGeminiApiKey() }
                 val modelDeferred = async { preferencesManager.getGeminiModel() }
+                val baseUrlDeferred = async { preferencesManager.getAiBaseUrl() }
                 val regimenDeferred = async { preferencesManager.getInsulinRegimen() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
                 val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
@@ -479,6 +482,7 @@ class MetabolicRepositoryImpl @Inject constructor(
 
                 val apiKey = apiKeyDeferred.await()
                 val model = modelDeferred.await()
+                val baseUrl = baseUrlDeferred.await()
                 val regimen = regimenDeferred.await()
                 val readings = readingsDeferred.await()
                 val insulins30d = insulins30dDeferred.await()
@@ -496,7 +500,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val iob = AnalyticsEngine.calculateActiveInsulin(
                     insulins = recentInsulins,
                     diaMinutes = regimen.rapidDurationMinutes.toDouble(),
-                    insulinName = regimen.rapidName
+                    insulinName = regimen.rapidName,
+                    rapidFraction = regimen.rapidFraction
                 )
                 val consumption = AnalyticsEngine.calculateInsulinConsumption(insulins30d, regimen)
                 val latest = readings.lastOrNull()
@@ -506,6 +511,12 @@ class MetabolicRepositoryImpl @Inject constructor(
 
                 val rapidSummary = buildString {
                     append("${regimen.rapidName} (Início ~${regimen.rapidOnsetMinutes} min, Pico ~${regimen.rapidPeakMinutes} min, Duração/DIA ${regimen.rapidDurationMinutes} min, ${regimen.rapidContainerType})")
+                    if (regimen.isPremixed) {
+                        append(" [PRÉ-MISTURA ${(regimen.rapidFraction * 100).toInt()}% rápida]")
+                    }
+                    if (regimen.rapidClinicalNotes.isNotBlank()) {
+                        append(" | Nota clínica: ${regimen.rapidClinicalNotes}")
+                    }
                     consumption.rapid.estimatedContainersPerMonth?.let {
                         append(" | Média ${consumption.rapid.avgDailyUnits}U/dia, ~${consumption.rapid.estimatedDaysPerContainer} dias/caneta (${it}/mês)")
                     }
@@ -515,6 +526,9 @@ class MetabolicRepositoryImpl @Inject constructor(
                 }
                 val basalSummary = buildString {
                     append("${regimen.basalName} (Duração ~${regimen.basalDurationHours}h, ${regimen.basalContainerType})")
+                    if (regimen.basalClinicalNotes.isNotBlank()) {
+                        append(" | Nota clínica: ${regimen.basalClinicalNotes}")
+                    }
                     consumption.basal.estimatedContainersPerMonth?.let {
                         append(" | Média ${consumption.basal.avgDailyUnits}U/dia, ~${consumption.basal.estimatedDaysPerContainer} dias/caneta (${it}/mês)")
                     }
@@ -529,7 +543,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     Seja conciso, calmo, claro e bem estruturado (use listas curtas com `-` e **negrito** apenas em números ou pontos-chave).
                     Você possui ferramentas (tools) para registrar ações reais no diário do usuário:
                     - Use `record_meal` quando o usuário pedir para registrar/anotar uma refeição ou carboidratos.
-                    - Use `record_insulin` quando pedir para registrar/aplicar uma dose de insulina ('Rápida' ou 'Basal').
+                    - Use `record_insulin` quando pedir para registrar/aplicar uma dose de insulina ('Rápida', 'Basal' ou 'Pré-mistura').
                     - Use `calibrate_glucose` quando informar uma glicemia capilar/ponta de dedo para calibrar.
                     - Use `record_context_event` para registrar exercício, estresse, sintomas ou notas.
                     - Use `search_taco` para consultar alimentos na Tabela TACO brasileira quando não estiverem no contexto abaixo.
@@ -540,7 +554,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
                     - Faixa-alvo: ${profile.targetMin.toInt()}–${profile.targetMax.toInt()} mg/dL
                     - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes, DIA ${regimen.rapidDurationMinutes} min)
-                    - Insulina Rápida do usuário: $rapidSummary
+                    - Insulina Rápida / Bolus do usuário: $rapidSummary
                     - Insulina Basal do usuário: $basalSummary
                     - TIR 24h: ${metrics.tir}% | TITR (70-140): ${metrics.titr}% | GRI: ${metrics.gri} (Zona ${metrics.griZone}) | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
@@ -552,6 +566,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 geminiDirectService.generateReplyWithTools(
                     apiKey = apiKey,
                     model = model,
+                    baseUrl = baseUrl,
                     systemPrompt = systemPrompt,
                     history = history,
                     attachment = attachment,
@@ -559,6 +574,94 @@ class MetabolicRepositoryImpl @Inject constructor(
                 )
             }
         }
+
+    override suspend fun runPeriodicAiInsightIfDue(): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uiConfig = preferencesManager.getUiCustomization()
+            if (!uiConfig.aiModuleEnabled || !uiConfig.patternInsightsModuleEnabled) {
+                return@runCatching false
+            }
+            val apiKey = preferencesManager.getGeminiApiKey().trim()
+            if (apiKey.isBlank()) {
+                return@runCatching false
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val lastAiRunMs = preferencesManager.getLastAiInsightRunMs()
+            val since72h = Instant.ofEpochMilli(nowMs).minus(72, ChronoUnit.HOURS).toEpochMilli()
+            val readings72h = glucoseDao.getAllValidReadingsSince(since72h).map { it.toDomain() }
+
+            if (!AnalyticsEngine.isEligibleForFourHourAiInsight(readings72h, lastAiRunMs, nowMs)) {
+                return@runCatching false
+            }
+
+            val since24h = Instant.ofEpochMilli(nowMs).minus(24, ChronoUnit.HOURS)
+            val readings24h = readings72h.filter { !it.timestamp.isBefore(since24h) }
+            val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
+            val regimen = preferencesManager.getInsulinRegimen()
+            val metrics24h = AnalyticsEngine.calculateMetrics(
+                glucoseValues = readings24h.map { it.value },
+                targetMin = profile.targetMin,
+                targetMax = profile.targetMax
+            )
+            val recentMeals = mealDao.getRecentMeals().take(3)
+                .joinToString("; ") { "${it.carbsGrams ?: 0.0}g (${it.description.orEmpty()})" }
+            val recentInsulins = insulinDao.getRecentInsulins().take(3)
+                .joinToString("; ") { "${it.units ?: 0.0}U ${it.type}" }
+            val physio = if (preferencesManager.healthConnectEnabledFlow.first()) {
+                healthConnectManager.readPhysiologicalContext(24)
+            } else {
+                com.libre.metabolic.data.health.PhysiologicalContext()
+            }
+
+            val model = preferencesManager.getGeminiModel()
+            val baseUrl = preferencesManager.getAiBaseUrl()
+            val sysPrompt = """
+                Você é o motor de insights periódicos (4h) do app Leni.
+                Gere um insight BREVE (2 a 3 frases objetivas em Português Brasileiro, sem cumprimentos e sem prescrever doses médicas) analisando a janela metabólica atual e apontando o padrão mais útil para o usuário.
+            """.trimIndent()
+            val userSummaryPrompt = buildString {
+                appendLine("Resumo 24h após janela inicial de 48h:")
+                appendLine("- Leituras 24h: ${readings24h.size} | Média: ${metrics24h.mean} mg/dL | TIR: ${metrics24h.tir}% | TBR: ${metrics24h.hypo}% | TAR: ${metrics24h.hyper}% | CV: ${metrics24h.cv}% | GRI: ${metrics24h.gri} (${metrics24h.griZone})")
+                appendLine("- Insulinas configuradas: Rápida ${regimen.rapidName} | Basal ${regimen.basalName}")
+                if (recentMeals.isNotBlank()) appendLine("- Refeições recentes: $recentMeals")
+                if (recentInsulins.isNotBlank()) appendLine("- Insulinas recentes: $recentInsulins")
+                physio.sleepHoursLastNight?.let { appendLine("- Sono: ${"%.1f".format(it)}h | Passos: ${physio.stepsCount} | Exercício: ${physio.recentExerciseMinutes} min") }
+            }
+
+            val reply = geminiDirectService.generateReplyWithTools(
+                apiKey = apiKey,
+                model = model,
+                baseUrl = baseUrl,
+                systemPrompt = sysPrompt,
+                history = listOf(
+                    ChatMessage(
+                        id = "periodic_4h",
+                        role = "user",
+                        content = userSummaryPrompt
+                    )
+                ),
+                enableTools = false
+            ).getOrThrow()
+
+            val cleanText = reply.text.trim()
+            if (cleanText.isNotBlank() && !cleanText.startsWith("⚠️")) {
+                preferencesManager.setLastAiInsightRunMs(nowMs)
+                contextEventDao.insert(
+                    ContextEventEntity(
+                        timestampEpochMs = nowMs,
+                        insightId = null,
+                        eventType = "🤖 Insight IA (4h)",
+                        description = if (cleanText.length > 180) "${cleanText.take(177)}..." else cleanText,
+                        alertPrompt = cleanText
+                    )
+                )
+                true
+            } else {
+                false
+            }
+        }
+    }
 
     private suspend fun executeChatTool(name: String, args: JsonObject?): ToolExecutionResult {
         return when (name) {
@@ -589,7 +692,11 @@ class MetabolicRepositoryImpl @Inject constructor(
             "record_insulin" -> {
                 val units = args?.get("units")?.jsonPrimitive?.doubleOrNull
                 val rawType = args?.get("type")?.jsonPrimitive?.contentOrNull ?: "Rápida"
-                val type = if (rawType.equals("Basal", ignoreCase = true)) "Basal" else "Rápida"
+                val type = when {
+                    rawType.equals("Basal", ignoreCase = true) -> "Basal"
+                    rawType.contains("mist", ignoreCase = true) || rawType.contains("pre", ignoreCase = true) -> "Pré-mistura"
+                    else -> "Rápida"
+                }
                 if (units == null || units <= 0.0) {
                     ToolExecutionResult(buildJsonObject { put("error", "units inválido") })
                 } else {
@@ -677,10 +784,13 @@ class MetabolicRepositoryImpl @Inject constructor(
                         put("active_insulin_u", dash?.activeInsulin?.activeUnits ?: 0.0)
                         put("rapid_insulin_name", regimen.rapidName)
                         put("rapid_duration_minutes", regimen.rapidDurationMinutes)
+                        put("rapid_is_premixed", regimen.isPremixed)
+                        put("rapid_clinical_notes", regimen.rapidClinicalNotes)
                         put("rapid_containers_per_month", consumption?.rapid?.estimatedContainersPerMonth ?: 0.0)
                         put("rapid_days_per_container", consumption?.rapid?.estimatedDaysPerContainer ?: 0.0)
                         put("basal_insulin_name", regimen.basalName)
                         put("basal_duration_hours", regimen.basalDurationHours)
+                        put("basal_clinical_notes", regimen.basalClinicalNotes)
                         put("basal_containers_per_month", consumption?.basal?.estimatedContainersPerMonth ?: 0.0)
                         put("target_min", dash?.profile?.targetMin ?: 70.0)
                         put("target_max", dash?.profile?.targetMax ?: 180.0)

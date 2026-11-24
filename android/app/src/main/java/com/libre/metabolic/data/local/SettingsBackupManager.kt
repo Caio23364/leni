@@ -21,6 +21,8 @@ data class LeniSettingsBackup(
     val version: Int = 2,
     val geminiApiKey: String = "",
     val geminiModel: String = "gemini-2.5-flash",
+    val aiProviderPreset: String = "gemini",
+    val aiBaseUrl: String = AiProviderPreset.GEMINI.defaultBaseUrl,
     val libreEnabled: Boolean = true,
     val libreEmail: String = "",
     val libreRegion: String = "la",
@@ -71,6 +73,8 @@ class SettingsBackupManager @Inject constructor(
             val backup = LeniSettingsBackup(
                 geminiApiKey = "",
                 geminiModel = preferencesManager.getGeminiModel(),
+                aiProviderPreset = preferencesManager.getAiProviderPreset().id,
+                aiBaseUrl = preferencesManager.getAiBaseUrl(),
                 libreEnabled = preferencesManager.isLibreEnabled(),
                 libreEmail = preferencesManager.getLibreEmail(),
                 libreRegion = preferencesManager.getLibreRegion(),
@@ -125,7 +129,7 @@ class SettingsBackupManager @Inject constructor(
         runCatching {
             val b = json.decodeFromString<LeniSettingsBackup>(rawJson)
             val apiKey = if (b.geminiApiKey.isNotBlank()) b.geminiApiKey else preferencesManager.getGeminiApiKey()
-            preferencesManager.setGeminiConfig(apiKey, b.geminiModel)
+            preferencesManager.setAiConfig(b.aiProviderPreset, b.aiBaseUrl, apiKey, b.geminiModel)
             preferencesManager.setLibreEnabled(b.libreEnabled)
             preferencesManager.setLibreCredentials(b.libreEmail, preferencesManager.getLibrePassword(), b.libreRegion)
             preferencesManager.setNightscoutEnabled(b.nightscoutEnabled)

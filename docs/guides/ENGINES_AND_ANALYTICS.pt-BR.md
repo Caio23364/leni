@@ -105,9 +105,10 @@ Limiar clínico internacional de estabilidade: $\text{CV} \le 36\%$ (`Estável` 
 - **Calculadora de Bolus:** Soma duas partes fáceis de entender — a dose para cobrir os **carboidratos** da refeição (`Bolus Refeição`) mais a dose para corrigir a glicemia atual até a meta (`Bolus Correção`), **descontando automaticamente a Insulina Ativa** da parte de correção para não haver overdose.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Modelo Linear de Decaimento Configurável (`DIA` do usuário)** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
-  - Consulta `insulin_events` na janela configurada pelo usuário (`DIA`, padrão `240.0 min`, limitado a `60..480` min) e considera exclusivamente insulina rápida/bolus (`type.equals("Rápida", ignoreCase = true)`), ignorando insulina basal.
-  - Para cada dose $U_k$ registrada há $\Delta t_k \in [0, \text{DIA}]$ minutos:
+- **Modelo Linear de Decaimento Configurável (`DIA` do usuário & Pré-Misturadas)** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) & [`InsulinCatalog`](../../android/app/src/main/java/com/libre/metabolic/domain/model/InsulinCatalog.kt)):
+  - Suporta **18 formulações clínicas** pesquisáveis em Guia → Insulinas (Basais: `NPH`, `Glargina U100/U300`, `Detemir`, `Degludeca`, `Icodec semanal 7d`; Rápidas/Ultrarrápidas: `Regular`, `Lispro`, `Lyumjev`, `Asparte`, `Glulisina`, `Fiasp`, `Afrezza inalável`; Pré-Misturadas: `Humulin/Novolin 70/30`, `NovoMix 30`, `Humalog Mix 25/50`, `Ryzodeg 70/30`).
+  - Consulta `insulin_events` na janela configurada pelo usuário (`DIA`, padrão `240.0 min`, limitado a `60..480` min) e considera insulina `Rápida` (`fração = 1.0`) e `Pré-mistura` (`U_efetiva = U_k × rapidFraction`, ex.: `0.30` na NovoMix 30 / Ryzodeg 70/30), ignorando insulina `Basal` pura no cálculo de IOB.
+  - Para cada dose $U_k$ (ou $U_k \cdot f_{\text{rápida}}$) registrada há $\Delta t_k \in [0, \text{DIA}]$ minutos:
 
 ```math
 \text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{\text{DIA}}\right), \qquad \text{Tempo Restante} = \max_k (\text{DIA} - \Delta t_k)

@@ -96,7 +96,7 @@ flowchart LR
         AE["AnalyticsEngine<br/>(TIR/TBR/TAR, CV, GMI, IOB 4h,<br/>Lag Time, Nuvem de Predição)"]
         PE["PatternEngine<br/>(Modo Aprendizado 48h, Picos, Hipo,<br/>Correlações Sono / HRV / Treino)"]
         COR["FoodQueryCorrector<br/>(Acentos + Levenshtein On-Device)"]
-        AI["Gemini Direct Service<br/>(Fotos Multimodais + 6 Tools + RAG TACO)"]
+        AI["Cliente IA OpenAI /v1<br/>(OpenRouter / Gemini / Custom +<br/>Insights 4h pós-48h + RAG TACO)"]
     end
 
     subgraph Surfaces["📲 Interfaces & Companheiros"]

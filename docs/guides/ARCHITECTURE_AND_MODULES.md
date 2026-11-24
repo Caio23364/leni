@@ -108,35 +108,36 @@ Implemented across [`BarcodeScannerSheet.kt`](../../android/app/src/main/java/co
 
 ---
 
-## 6. Gemini AI Copilot, Photo Compression & TACO FTS4 RAG
+## 6. Universal OpenAI `/v1` AI Copilot, 4h Periodic Insights, Photo Compression & TACO FTS4 RAG
 
 ### 🟢 Layman's Explanation
-Snap a photo of your plate or chat naturally with the AI Copilot (*"Just ate rice, beans and grilled chicken, and took 4 units"*). Behind the scenes, Leni compresses your photo to save mobile data, pulls real Brazilian nutritional facts from the built-in **TACO table**, and lets the AI actually **log** meals, insulin, capillary readings, or notes right into your local diary — without sending your whole history unless relevant!
+Snap a photo of your plate or chat naturally with the AI Copilot (*"Just ate rice, beans and grilled chicken, and took 4 units"*) using **OpenRouter**, **Google Gemini**, or any **custom `/v1` OpenAI-compatible server**. Behind the scenes, Leni compresses your photo to save mobile data, pulls real Brazilian nutritional facts from the built-in **TACO table**, lets the AI **log** meals/insulin/readings directly into your local diary, and—once your initial **48-hour observation period** is complete—writes a **brief 2–3 sentence clinical pattern insight every 4 hours** into Recent Events!
 
 ### 🔬 Detailed Technical Breakdown
 Implemented in [`GeminiDirectService.kt`](../../android/app/src/main/java/com/libre/metabolic/data/remote/GeminiDirectService.kt) and [`TacoKnowledgeBase.kt`](../../android/app/src/main/java/com/libre/metabolic/data/local/TacoKnowledgeBase.kt):
+- **Universal OpenAI `/v1/chat/completions` Protocol (`AiProviderPreset`):** Supports selectable presets for **OpenRouter** (`https://openrouter.ai/api/v1`), **Google Gemini OpenAI** (`https://generativelanguage.googleapis.com/v1beta/openai`), and **Custom Base URLs**, sending `Authorization: Bearer <key>` headers, standard OpenAI `tools` JSON schemas, and automatic native Gemini inline PDF extraction fallback for LibreView `.pdf` imports when configured with Google's endpoint.
+- **4-Hour Periodic Brief AI Insights (`runPeriodicAiInsightIfDue`):** Strictly gated by `AnalyticsEngine.isEligibleForFourHourAiInsight` (`>= 48h` initial reading span AND `>= 4h` elapsed since `lastAiInsightRunMs`), writing concise AI takeaways into `context_events` with full replayable `alertPrompt`.
 - **On-Device TACO FTS4 RAG:** During Gradle build (`syncTacoKnowledgeBase`), `docs/knowledge_base.txt` is bundled into `assets/`. On first use (mutex-guarded), `TacoKnowledgeBase` chunks lines into `~450-char` entries inside Room `taco_chunks_fts` and runs `OR`-joined prefix queries (`token*`).
-- **Privacy & Bandwidth Optimization:** Compresses attached meal images to `max 1024px` JPEG (`75%` quality) and passes the user's Gemini API key via the `x-goog-api-key` HTTP header rather than query URL parameters.
 - **6 Native Function-Calling Tools** (up to `MAX_TOOL_ROUNDS = 4` turns per prompt):
   1. `record_meal` (`carbs_grams`, `description`)
-  2. `record_insulin` (`units`, `type`: `"Rápida"` / `"Basal"`)
+  2. `record_insulin` (`units`, `type`: `"Rápida"` / `"Basal"` / `"Pré-mistura"`)
   3. `calibrate_glucose` (`value_mg_dl`)
   4. `record_context_event` (`event_type`, `description`)
   5. `search_taco` (`query` → hits local FTS4 DB directly)
-  6. `get_metabolic_summary` (injects live TIR, CV, GMI, IOB, BMI & Health Connect metrics)
+  6. `get_metabolic_summary` (injects live TIR, TITR, GRI, CV, GMI, IOB, user insulin brands/clinical notes, monthly pen supply, BMI & Health Connect metrics)
 
 ---
 
-## 7. Background Sync, Alerts, Android Auto & Glance Widget
+## 7. 6-Minute Sensor Sync, Background Loop, Alerts, Android Auto & Glance Widget
 
 ### 🟢 Layman's Explanation
 Even when the app is closed, Leni works quietly in the background:
-- Every **15 minutes** (when connected), it syncs your data, refreshes your **Home Screen Widget**, and checks your safety thresholds.
+- When a CGM sensor (**LibreLinkUp** or **Nightscout**) is connected, Leni pulls new readings every **6 minutes** automatically (alongside a 15-minute WorkManager safety fallback), refreshes your **Home Screen Widget**, and checks safety thresholds and the 4-hour AI insight timer.
 - If blood sugar drops below your **Hypo Alert** threshold or rises above your **Severe Hyper Alert** threshold, you get an immediate high-priority notification — and on **Android Auto**, you can hear the alert safely and reply by voice (*"Had 15g carbs"* / *"Taken 2U"*) while keeping your hands on the wheel!
 
 ### 🔬 Detailed Technical Breakdown
-Implemented in [`MetabolicApp.kt`](../../android/app/src/main/java/com/libre/metabolic/MetabolicApp.kt), [`GlucoseSyncWorker.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/GlucoseSyncWorker.kt), [`AlertNotifier.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/AlertNotifier.kt), [`car/`](../../android/app/src/main/java/com/libre/metabolic/car/MetabolicCarAppService.kt), and [`GlucoseGlanceWidget.kt`](../../android/app/src/main/java/com/libre/metabolic/widget/GlucoseGlanceWidget.kt):
-- **Periodic Sync:** `PeriodicWorkRequestBuilder<GlucoseSyncWorker>(15, TimeUnit.MINUTES)` with `NetworkType.CONNECTED` constraint (`ExistingPeriodicWorkPolicy.KEEP`). Cleans readings older than 365 days and refreshes `GlucoseGlanceWidget().updateAll(context)`.
+Implemented in [`MetabolicApp.kt`](../../android/app/src/main/java/com/libre/metabolic/MetabolicApp.kt), [`GlucoseSyncWorker.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/GlucoseSyncWorker.kt), [`HomeViewModel.kt`](../../android/app/src/main/java/com/libre/metabolic/ui/screens/home/HomeViewModel.kt), [`AlertNotifier.kt`](../../android/app/src/main/java/com/libre/metabolic/worker/AlertNotifier.kt), [`car/`](../../android/app/src/main/java/com/libre/metabolic/car/MetabolicCarAppService.kt), and [`GlucoseGlanceWidget.kt`](../../android/app/src/main/java/com/libre/metabolic/widget/GlucoseGlanceWidget.kt):
+- **6-Minute Sensor Sync + 15-Min Periodic Safety Net:** `HomeViewModel` runs a `delay(6 * 60_000L)` foreground ticker while `libreEnabled || nightscoutEnabled` is true, paired with `GlucoseSyncWorker.scheduleNextSixMinuteSync` (`OneTimeWorkRequest` with 6-minute initial delay re-armed per run) and `PeriodicWorkRequestBuilder<GlucoseSyncWorker>(15, TimeUnit.MINUTES)` fallback. Retains 365 days of local readings and updates `GlucoseGlanceWidget().updateAll(context)`.
 - **AlertNotifier & Cooldowns:**
   - Enforces Android 13+ `POST_NOTIFICATIONS` check and a **45-minute per-alert-type cooldown** (`HYPO_NOTIFICATION_ID`, `HYPER_NOTIFICATION_ID`, `SIGNAL_LOSS_NOTIFICATION_ID`) stored in `SharedPreferences` — with `bypassCooldown = true` on manual capillary entries below/above thresholds for instant safety alerts.
   - Attaches `NotificationCompat.CarExtender` / `MessagingStyle` + `RemoteInput` voice reply routed to `CarVoiceReplyReceiver`.

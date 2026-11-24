@@ -14,6 +14,8 @@ import com.libre.metabolic.data.remote.FoodQueryCorrector
 import com.libre.metabolic.data.remote.MedicationLabelInfo
 import com.libre.metabolic.data.remote.OpenFdaClient
 import com.libre.metabolic.data.remote.OpenFoodFactsClient
+import com.libre.metabolic.domain.model.InsulinCatalogEntry
+import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -127,6 +129,42 @@ class ToolsViewModel @Inject constructor(
             refreshInsulinConsumption()
             _uiState.update { it.copy(insulinSavedMessage = "Insulinas e duração atualizadas (IA, gráfico e consumo)!") }
         }
+    }
+
+    fun applyCatalogEntry(entry: InsulinCatalogEntry) {
+        val current = insulinRegimen.value
+        val updated = when (entry.category) {
+            InsulinCategory.BASAL -> current.copy(
+                basalName = entry.displayName,
+                basalDurationHours = (entry.durationMinutes / 60).coerceAtLeast(1),
+                basalUnitsPerContainer = entry.defaultContainerUnits,
+                basalContainerType = entry.defaultContainerLabel,
+                basalClinicalNotes = entry.clinicalNotes
+            )
+            InsulinCategory.RAPID -> current.copy(
+                rapidName = entry.displayName,
+                rapidOnsetMinutes = entry.onsetMinutes,
+                rapidPeakMinutes = entry.peakMinutes,
+                rapidDurationMinutes = entry.durationMinutes,
+                rapidUnitsPerContainer = entry.defaultContainerUnits,
+                rapidContainerType = entry.defaultContainerLabel,
+                rapidFraction = 1.0,
+                isPremixed = false,
+                rapidClinicalNotes = entry.clinicalNotes
+            )
+            InsulinCategory.PREMIXED -> current.copy(
+                rapidName = entry.displayName,
+                rapidOnsetMinutes = entry.onsetMinutes,
+                rapidPeakMinutes = entry.peakMinutes,
+                rapidDurationMinutes = entry.durationMinutes,
+                rapidUnitsPerContainer = entry.defaultContainerUnits,
+                rapidContainerType = entry.defaultContainerLabel,
+                rapidFraction = entry.rapidFraction,
+                isPremixed = true,
+                rapidClinicalNotes = entry.clinicalNotes
+            )
+        }
+        saveInsulinRegimen(updated)
     }
 
     fun markRapidContainerOpenedNow() {

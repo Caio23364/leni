@@ -38,11 +38,13 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +81,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.data.health.HealthConnectStatus
+import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.ui.theme.GlucoseInRange
 import kotlinx.coroutines.Dispatchers
@@ -1236,12 +1239,17 @@ private fun CarSettingsTab(viewModel: SettingsViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
+    val savedPreset by viewModel.aiProviderPreset.collectAsStateWithLifecycle()
+    val savedBaseUrl by viewModel.aiBaseUrl.collectAsStateWithLifecycle()
     val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
     val savedModel by viewModel.geminiModel.collectAsStateWithLifecycle()
     val uiCustom by viewModel.uiCustomization.collectAsStateWithLifecycle()
 
+    var selectedPreset by remember(savedPreset) { mutableStateOf(savedPreset) }
+    var baseUrlText by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
     var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
     var modelText by remember(savedModel) { mutableStateOf(savedModel) }
 
@@ -1318,6 +1326,42 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                         exit = shrinkVertically(animationSpec = tween(240)) + fadeOut()
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_ai_provider_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AiProviderPreset.entries.forEach { preset ->
+                                    FilterChip(
+                                        selected = selectedPreset == preset,
+                                        onClick = {
+                                            selectedPreset = preset
+                                            if (preset != AiProviderPreset.CUSTOM) {
+                                                baseUrlText = preset.defaultBaseUrl
+                                                modelText = preset.defaultModel
+                                            }
+                                        },
+                                        label = { Text(preset.label) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = baseUrlText,
+                                onValueChange = {
+                                    baseUrlText = it
+                                    if (selectedPreset != AiProviderPreset.CUSTOM && it.trim() != selectedPreset.defaultBaseUrl) {
+                                        selectedPreset = AiProviderPreset.CUSTOM
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.settings_ai_base_url)) },
+                                placeholder = { Text("https://openrouter.ai/api/v1") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
                             PasswordInputField(
                                 value = apiKeyText,
                                 onValueChange = { apiKeyText = it },
@@ -1331,8 +1375,34 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
+                            val modelSuggestions = selectedPreset.suggestedModels.ifEmpty {
+                                listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                modelSuggestions.forEach { suggestion ->
+                                    AssistChip(
+                                        onClick = { modelText = suggestion },
+                                        label = { Text(suggestion, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_ai_periodic_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Button(
-                                onClick = { viewModel.saveGeminiConfig(apiKeyText, modelText) },
+                                onClick = {
+                                    viewModel.saveAiConfig(
+                                        presetId = selectedPreset.id,
+                                        baseUrl = baseUrlText,
+                                        key = apiKeyText,
+                                        model = modelText
+                                    )
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(stringResource(R.string.settings_ai_save))

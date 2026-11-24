@@ -1,15 +1,19 @@
 package com.libre.metabolic
 
 import com.libre.metabolic.data.health.PhysiologicalContext
+import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodProductInfo
 import com.libre.metabolic.data.remote.FoodQueryCorrector
+import com.libre.metabolic.data.remote.GeminiDirectService
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
+import com.libre.metabolic.domain.model.InsulinCatalog
+import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
@@ -17,6 +21,7 @@ import com.libre.metabolic.ui.components.downsampleReadings
 import com.libre.metabolic.ui.screens.tools.PortionBasis
 import com.libre.metabolic.ui.screens.tools.ToolsViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -363,5 +368,61 @@ class AnalyticsAndToolsTest {
         assertEquals(100.0, optimal.titr, 0.1)
         assertEquals(0.0, optimal.gri, 0.1)
         assertEquals("A", optimal.griZone)
+    }
+
+    @Test
+    fun `insulin catalog search covers all 18 formulations across basal rapid and premixed`() {
+        assertEquals(18, InsulinCatalog.entries.size)
+        assertTrue(InsulinCatalog.search("zulrik").any { it.id == "basal_glargina_u100" })
+        assertTrue(InsulinCatalog.search("awiqli").any { it.id == "basal_icodec" && it.durationLabel.contains("7 dias") })
+        assertTrue(InsulinCatalog.search("ryzodeg").any { it.id == "mix_ryzodeg" && it.category == InsulinCategory.PREMIXED })
+        assertTrue(InsulinCatalog.search("afrezza").any { it.id == "rapid_afrezza" && it.clinicalNotes.contains("DPOC", ignoreCase = true) })
+        assertTrue(InsulinCatalog.search("SUS", category = InsulinCategory.BASAL).any { it.id == "basal_nph" })
+    }
+
+    @Test
+    fun `premixed insulin uses rapidFraction in active insulin IOB calculation`() {
+        val nowMs = 1_700_000_000_000L
+        val doseAtStart = InsulinMarker(
+            id = 1L,
+            timestamp = Instant.ofEpochMilli(nowMs),
+            units = 10.0,
+            type = "Pré-mistura"
+        )
+        val iob = AnalyticsEngine.calculateActiveInsulin(
+            insulins = listOf(doseAtStart),
+            diaMinutes = 240.0,
+            insulinName = "Ryzodeg",
+            rapidFraction = 0.30,
+            nowMs = nowMs
+        )
+        assertEquals(3.0, iob.activeUnits, 0.05)
+    }
+
+    @Test
+    fun `four hour periodic AI insight enforces 48h observation span and 4h cooldown`() {
+        val nowMs = 1_700_000_000_000L
+        val tooShortSpan = listOf(
+            GlucoseReading(1L, Instant.ofEpochMilli(nowMs - 36L * 3_600_000L), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, Instant.ofEpochMilli(nowMs), 115.0, GlucoseTrend.STABLE)
+        )
+        assertFalse(AnalyticsEngine.isEligibleForFourHourAiInsight(tooShortSpan, lastAiRunMs = 0L, nowMs = nowMs))
+
+        val validSpan = listOf(
+            GlucoseReading(1L, Instant.ofEpochMilli(nowMs - 50L * 3_600_000L), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, Instant.ofEpochMilli(nowMs), 115.0, GlucoseTrend.STABLE)
+        )
+        assertTrue(AnalyticsEngine.isEligibleForFourHourAiInsight(validSpan, lastAiRunMs = 0L, nowMs = nowMs))
+        assertFalse(AnalyticsEngine.isEligibleForFourHourAiInsight(validSpan, lastAiRunMs = nowMs - 2L * 3_600_000L, nowMs = nowMs))
+        assertTrue(AnalyticsEngine.isEligibleForFourHourAiInsight(validSpan, lastAiRunMs = nowMs - 4L * 3_600_000L, nowMs = nowMs))
+    }
+
+    @Test
+    fun `openai v1 preset resolution and endpoint URL formatting work cleanly`() {
+        assertEquals(AiProviderPreset.GEMINI, AiProviderPreset.fromId("unknown"))
+        assertEquals(AiProviderPreset.OPENROUTER, AiProviderPreset.fromId("openrouter"))
+        assertEquals(AiProviderPreset.CUSTOM, AiProviderPreset.fromId("custom"))
+        assertEquals("https://openrouter.ai/api/v1/chat/completions", GeminiDirectService.resolveChatCompletionsUrl("https://openrouter.ai/api/v1/"))
+        assertEquals("gemini-2.5-flash", GeminiDirectService.normalizeModelForEndpoint("google/gemini-2.5-flash", AiProviderPreset.GEMINI.defaultBaseUrl))
     }
 }

@@ -15,13 +15,16 @@ import com.libre.metabolic.domain.model.TimeRangeFilter
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -67,8 +70,33 @@ class HomeViewModel @Inject constructor(
     ) { libre, ns, hc -> libre || ns || hc }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val hasCgmSensorConnected: StateFlow<Boolean> = combine(
+        preferencesManager.libreEnabledFlow,
+        preferencesManager.nightscoutEnabledFlow
+    ) { libre, ns -> libre || ns }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     init {
         refreshAll()
+        startSixMinuteSensorLoop()
+    }
+
+    private fun startSixMinuteSensorLoop() {
+        viewModelScope.launch {
+            hasCgmSensorConnected.collectLatest { connected ->
+                if (!connected) return@collectLatest
+                // Initial check for 4h AI insight (no-op if < 48h observation or < 4h since last run)
+                repository.runPeriodicAiInsightIfDue().onSuccess { generated ->
+                    if (generated) refreshAll()
+                }
+                while (isActive) {
+                    delay(6 * 60_000L)
+                    repository.syncLibre()
+                    repository.runPeriodicAiInsightIfDue()
+                    refreshAll()
+                }
+            }
+        }
     }
 
     fun refreshAll() {

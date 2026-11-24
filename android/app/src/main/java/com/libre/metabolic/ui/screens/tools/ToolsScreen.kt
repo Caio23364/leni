@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,6 +77,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.data.local.InsulinRegimenConfig
+import com.libre.metabolic.domain.model.InsulinCatalog
+import com.libre.metabolic.domain.model.InsulinCatalogEntry
+import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.model.InsulinConsumptionItem
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
 import kotlin.math.roundToInt
@@ -746,23 +750,6 @@ private fun MedicationsInfoTab(state: ToolsUiState, viewModel: ToolsViewModel) {
     }
 }
 
-private data class RapidPreset(
-    val label: String,
-    val fullName: String,
-    val onsetMin: Int,
-    val peakMin: Int,
-    val diaMin: Int,
-    val containerUnits: Double
-)
-
-private data class BasalPreset(
-    val label: String,
-    val fullName: String,
-    val durationHours: Int,
-    val containerUnits: Double,
-    val containerType: String
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InsulinsInfoTab(
@@ -773,6 +760,10 @@ private fun InsulinsInfoTab(
     LaunchedEffect(Unit) {
         viewModel.refreshInsulinConsumption()
     }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<InsulinCategory?>(null) }
+    var showFineTuning by remember { mutableStateOf(false) }
 
     var rapidName by remember(regimen) { mutableStateOf(regimen.rapidName) }
     var rapidOnset by remember(regimen) { mutableStateOf(regimen.rapidOnsetMinutes.toString()) }
@@ -789,32 +780,9 @@ private fun InsulinsInfoTab(
     var basalUnitsPerCont by remember(regimen) { mutableStateOf(regimen.basalUnitsPerContainer.toInt().toString()) }
     var basalContType by remember(regimen) { mutableStateOf(regimen.basalContainerType) }
 
-    val rapidPresets = remember {
-        listOf(
-            RapidPreset("NovoRapid", "NovoRapid (Asparte)", 15, 75, 240, 300.0),
-            RapidPreset("Fiasp", "Fiasp (Asparte Rápida)", 5, 60, 180, 300.0),
-            RapidPreset("Humalog", "Humalog (Lispro)", 15, 75, 240, 300.0),
-            RapidPreset("Apidra", "Apidra (Glulisina)", 15, 65, 240, 300.0),
-            RapidPreset("Regular", "Regular (Humulin R / Novolin R)", 30, 150, 360, 1000.0)
-        )
+    val filteredCatalog = remember(searchQuery, selectedCategory) {
+        InsulinCatalog.search(query = searchQuery, category = selectedCategory)
     }
-
-    val basalPresets = remember {
-        listOf(
-            BasalPreset("Lantus", "Lantus / Basaglar (Glargina)", 24, 300.0, "Caneta 3 mL (300U)"),
-            BasalPreset("Tresiba", "Tresiba (Degludeca)", 42, 300.0, "Caneta 3 mL (300U)"),
-            BasalPreset("Toujeo", "Toujeo (Glargina U300)", 36, 450.0, "Caneta 1,5 mL (450U)"),
-            BasalPreset("Levemir", "Levemir (Detemir)", 20, 300.0, "Caneta 3 mL (300U)"),
-            BasalPreset("NPH", "NPH (Humulin N / Novolin N)", 14, 1000.0, "Frasco/Ampola 10 mL (1000U)")
-        )
-    }
-
-    val insulins = listOf(
-        Triple("Ultrarrápida (Lispro, Asparte, Glulisina, Fiasp)", "Início: 5–15 min • Pico: 1–2h • Duração: 3–5h", "Indicada para cobertura imediata de refeições e correções rápidas de hiperglicemia."),
-        Triple("Rápida (Regular)", "Início: 30 min • Pico: 2–3h • Duração: 5–8h", "Requer aplicação cerca de 30 minutos antes das refeições."),
-        Triple("Intermediária (NPH)", "Início: 1–2h • Pico: 4–8h • Duração: 12–18h", "Insulina basal com pico de ação pronunciado; atenção ao risco de hipoglicemia no pico."),
-        Triple("Basal Longa / Ultralonga (Glargina, Detemir, Degludeca)", "Início: 1–2h • Sem pico • Duração: 24–42h", "Mantém a glicemia estável nos períodos de jejum e entre refeições.")
-    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -839,165 +807,239 @@ private fun InsulinsInfoTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Text(
-                        text = stringResource(R.string.insulin_rapid_section),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        rapidPresets.forEach { preset ->
-                            FilterChip(
-                                selected = rapidName.contains(preset.label, ignoreCase = true),
-                                onClick = {
-                                    rapidName = preset.fullName
-                                    rapidOnset = preset.onsetMin.toString()
-                                    rapidPeak = preset.peakMin.toString()
-                                    rapidDuration = preset.diaMin.toString()
-                                    rapidUnitsPerCont = preset.containerUnits.toInt().toString()
-                                    rapidContType = if (preset.containerUnits >= 900.0) {
-                                        "Frasco/Ampola 10 mL (1000U)"
-                                    } else {
-                                        "Caneta 3 mL (${preset.containerUnits.toInt()}U)"
-                                    }
-                                },
-                                label = { Text(preset.label) }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = rapidName,
-                        onValueChange = { rapidName = it },
-                        label = { Text(stringResource(R.string.insulin_rapid_name_label)) },
-                        singleLine = true,
+                    // Active summary pills so user immediately sees what powers IOB, chart, alerts & AI
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = rapidOnset,
-                            onValueChange = { rapidOnset = it },
-                            label = { Text(stringResource(R.string.insulin_onset_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = rapidDuration,
-                            onValueChange = { rapidDuration = it },
-                            label = { Text(stringResource(R.string.insulin_dia_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = rapidUnitsPerCont,
-                            onValueChange = { rapidUnitsPerCont = it },
-                            label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = rapidContType,
-                            onValueChange = { rapidContType = it },
-                            label = { Text(stringResource(R.string.insulin_container_label)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.4f)
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                    Text(
-                        text = stringResource(R.string.insulin_basal_section),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        basalPresets.forEach { preset ->
-                            FilterChip(
-                                selected = basalName.contains(preset.label, ignoreCase = true),
-                                onClick = {
-                                    basalName = preset.fullName
-                                    basalDurationHours = preset.durationHours.toString()
-                                    basalUnitsPerCont = preset.containerUnits.toInt().toString()
-                                    basalContType = preset.containerType
-                                },
-                                label = { Text(preset.label) }
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "⚡ Bolus / Refeição: ${regimen.rapidName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = basalName,
-                        onValueChange = { basalName = it },
-                        label = { Text(stringResource(R.string.insulin_basal_name_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = basalDurationHours,
-                            onValueChange = { basalDurationHours = it },
-                            label = { Text(stringResource(R.string.insulin_basal_duration_h)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = basalDailyUnits,
-                            onValueChange = { basalDailyUnits = it },
-                            label = { Text(stringResource(R.string.insulin_basal_daily_u)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = basalUnitsPerCont,
-                            onValueChange = { basalUnitsPerCont = it },
-                            label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = basalContType,
-                            onValueChange = { basalContType = it },
-                            label = { Text(stringResource(R.string.insulin_container_label)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.4f)
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            viewModel.saveInsulinRegimen(
-                                regimen.copy(
-                                    rapidName = rapidName,
-                                    rapidOnsetMinutes = rapidOnset.toIntOrNull() ?: regimen.rapidOnsetMinutes,
-                                    rapidPeakMinutes = rapidPeak.toIntOrNull() ?: regimen.rapidPeakMinutes,
-                                    rapidDurationMinutes = rapidDuration.toIntOrNull() ?: regimen.rapidDurationMinutes,
-                                    rapidUnitsPerContainer = rapidUnitsPerCont.toDoubleOrNull() ?: regimen.rapidUnitsPerContainer,
-                                    rapidContainerType = rapidContType,
-                                    basalName = basalName,
-                                    basalDurationHours = basalDurationHours.toIntOrNull() ?: regimen.basalDurationHours,
-                                    basalDailyScheduledUnits = basalDailyUnits.toDoubleOrNull() ?: 0.0,
-                                    basalUnitsPerContainer = basalUnitsPerCont.toDoubleOrNull() ?: regimen.basalUnitsPerContainer,
-                                    basalContainerType = basalContType
+                            Text(
+                                text = "Início ~${regimen.rapidOnsetMinutes} min • Pico ~${regimen.rapidPeakMinutes} min • DIA ${regimen.rapidDurationMinutes} min" +
+                                    if (regimen.isPremixed) " • Pré-mistura (${(regimen.rapidFraction * 100).toInt()}% rápida)" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (regimen.rapidClinicalNotes.isNotBlank()) {
+                                Text(
+                                    text = regimen.rapidClinicalNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                            Text(
+                                text = "🛡️ Basal / Contínua: ${regimen.basalName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
+                            Text(
+                                text = "Duração ~${regimen.basalDurationHours}h • ${regimen.basalContainerType}" +
+                                    if (regimen.basalDailyScheduledUnits > 0.0) " • ${regimen.basalDailyScheduledUnits.toInt()}U/dia" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (regimen.basalClinicalNotes.isNotBlank()) {
+                                Text(
+                                    text = regimen.basalClinicalNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Category filter + Searchable Autocomplete Picker
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text("Todas (${InsulinCatalog.entries.size})") }
+                        )
+                        InsulinCategory.entries.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                                label = { Text(cat.labelPt) }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Pesquisar marca ou princípio ativo") },
+                        placeholder = { Text("Ex: Tresiba, Lantus, Zulrik, Fiasp, Ryzodeg, SUS...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Limpar")
+                                }
+                            }
                         },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Scrollable filtered catalog selector list (1-tap apply to whole app)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(stringResource(R.string.insulin_save_regimen))
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp),
+                            contentPadding = PaddingValues(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filteredCatalog, key = { it.id }) { entry ->
+                                val isCurrentSelected = regimen.rapidName == entry.displayName ||
+                                    regimen.basalName == entry.displayName
+                                InsulinCatalogSelectorRow(
+                                    entry = entry,
+                                    isSelected = isCurrentSelected,
+                                    onSelect = {
+                                        viewModel.applyCatalogEntry(entry)
+                                        searchQuery = ""
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Collapsible fine-tuning & fixed basal dose
+                    TextButtonOrToggle(
+                        expanded = showFineTuning,
+                        onClick = { showFineTuning = !showFineTuning }
+                    )
+
+                    AnimatedVisibility(visible = showFineTuning) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = rapidName,
+                                onValueChange = { rapidName = it },
+                                label = { Text(stringResource(R.string.insulin_rapid_name_label)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = rapidOnset,
+                                    onValueChange = { rapidOnset = it },
+                                    label = { Text(stringResource(R.string.insulin_onset_label)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = rapidDuration,
+                                    onValueChange = { rapidDuration = it },
+                                    label = { Text(stringResource(R.string.insulin_dia_label)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = rapidUnitsPerCont,
+                                    onValueChange = { rapidUnitsPerCont = it },
+                                    label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = rapidContType,
+                                    onValueChange = { rapidContType = it },
+                                    label = { Text(stringResource(R.string.insulin_container_label)) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                            OutlinedTextField(
+                                value = basalName,
+                                onValueChange = { basalName = it },
+                                label = { Text(stringResource(R.string.insulin_basal_name_label)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = basalDurationHours,
+                                    onValueChange = { basalDurationHours = it },
+                                    label = { Text(stringResource(R.string.insulin_basal_duration_h)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = basalDailyUnits,
+                                    onValueChange = { basalDailyUnits = it },
+                                    label = { Text(stringResource(R.string.insulin_basal_daily_u)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = basalUnitsPerCont,
+                                    onValueChange = { basalUnitsPerCont = it },
+                                    label = { Text(stringResource(R.string.insulin_units_per_pen_label)) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = basalContType,
+                                    onValueChange = { basalContType = it },
+                                    label = { Text(stringResource(R.string.insulin_container_label)) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    viewModel.saveInsulinRegimen(
+                                        regimen.copy(
+                                            rapidName = rapidName,
+                                            rapidOnsetMinutes = rapidOnset.toIntOrNull() ?: regimen.rapidOnsetMinutes,
+                                            rapidPeakMinutes = rapidPeak.toIntOrNull() ?: regimen.rapidPeakMinutes,
+                                            rapidDurationMinutes = rapidDuration.toIntOrNull() ?: regimen.rapidDurationMinutes,
+                                            rapidUnitsPerContainer = rapidUnitsPerCont.toDoubleOrNull() ?: regimen.rapidUnitsPerContainer,
+                                            rapidContainerType = rapidContType,
+                                            basalName = basalName,
+                                            basalDurationHours = basalDurationHours.toIntOrNull() ?: regimen.basalDurationHours,
+                                            basalDailyScheduledUnits = basalDailyUnits.toDoubleOrNull() ?: 0.0,
+                                            basalUnitsPerContainer = basalUnitsPerCont.toDoubleOrNull() ?: regimen.basalUnitsPerContainer,
+                                            basalContainerType = basalContType
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.insulin_save_regimen))
+                            }
+                        }
                     }
 
                     state.insulinSavedMessage?.let { msg ->
@@ -1039,20 +1081,91 @@ private fun InsulinsInfoTab(
             }
         }
 
-        item { Text(stringResource(R.string.tools_insulins_title), style = MaterialTheme.typography.titleLarge) }
-        items(insulins.size) { idx ->
-            val (title, timing, desc) = insulins[idx]
+        item {
+            Text(
+                text = "Guia Farmacológico Completo (${filteredCatalog.size})",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+        items(filteredCatalog, key = { "guide_${it.id}" }) { entry ->
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(timing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "${entry.activeIngredient} (${entry.brands.joinToString(", ")})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${entry.category.labelPt} • ${entry.subCategory} • Início: ${entry.onsetLabel} • Pico: ${entry.peakLabel} • Duração: ${entry.durationLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = entry.clinicalNotes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InsulinCatalogSelectorRow(
+    entry: InsulinCatalogEntry,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        else MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = entry.brands.joinToString(", "),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (isSelected) "✓ Em uso" else entry.subCategory,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = "${entry.activeIngredient} • Início ${entry.onsetLabel} • Duração ${entry.durationLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TextButtonOrToggle(expanded: Boolean, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            if (expanded) "Ocultar ajuste fino & dose basal diária"
+            else "Ajuste fino (DIA, unidades/caneta e dose basal fixa)"
+        )
     }
 }
 

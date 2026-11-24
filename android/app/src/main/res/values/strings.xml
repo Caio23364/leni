@@ -250,9 +250,12 @@
     <string name="settings_car_guide_title">Como ativar no painel do veículo</string>
     <string name="settings_car_guide_body">1. Para alertas de voz e resposta rápida no volante, basta manter a opção acima ativada.\n2. Para abrir a tela dedicada no painel via USB/Wireless, ative \"Fontes desconhecidas\" nas configurações de desenvolvedor do Android Auto.</string>
 
-    <string name="settings_ai_title">Copiloto IA (Google Gemini)</string>
-    <string name="settings_ai_key">Chave GEMINI_API_KEY</string>
-    <string name="settings_ai_model">Modelo (ex: gemini-2.5-flash)</string>
+    <string name="settings_ai_title">Copiloto IA (OpenAI /v1)</string>
+    <string name="settings_ai_provider_label">Provedor / Endpoint Compatível</string>
+    <string name="settings_ai_base_url">URL Base (/v1)</string>
+    <string name="settings_ai_key">Chave de API (Bearer)</string>
+    <string name="settings_ai_model">Modelo (ex: google/gemini-2.5-flash)</string>
+    <string name="settings_ai_periodic_hint">Sensores conectados sincronizam a cada 6 min e a IA gera um insight breve a cada 4h (após 48h iniciais de observação).</string>
     <string name="settings_ai_save">Salvar Configurações de IA</string>
     <string name="settings_battery_title">Sincronização em Segundo Plano</string>
     <string name="settings_battery_ok">Otimização de bateria desativada. Alertas protegidos.</string>

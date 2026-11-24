@@ -468,15 +468,19 @@ fun MealDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InsulinDialog(
     rapidLabel: String = "Rápida",
     basalLabel: String = "Basal",
+    isPremixed: Boolean = false,
+    rapidHint: String = "",
+    basalHint: String = "",
     onDismiss: () -> Unit,
     onConfirm: (Double?, String) -> Unit
 ) {
     var units by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("Rápida") }
+    var type by remember { mutableStateOf(if (isPremixed) "Pré-mistura" else "Rápida") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.dialog_insulin_title)) },
@@ -487,18 +491,40 @@ fun InsulinDialog(
                     onValueChange = { units = it },
                     label = { Text(stringResource(R.string.dialog_insulin_units)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     FilterChip(
                         selected = type == "Rápida",
                         onClick = { type = "Rápida" },
                         label = { Text(if (rapidLabel.equals("Rápida", true)) "Rápida" else "Rápida • $rapidLabel") }
                     )
+                    if (isPremixed) {
+                        FilterChip(
+                            selected = type == "Pré-mistura",
+                            onClick = { type = "Pré-mistura" },
+                            label = { Text("Pré-mistura • $rapidLabel") }
+                        )
+                    }
                     FilterChip(
                         selected = type == "Basal",
                         onClick = { type = "Basal" },
                         label = { Text(if (basalLabel.equals("Basal", true)) "Basal" else "Basal • $basalLabel") }
+                    )
+                }
+                val activeHint = when (type) {
+                    "Basal" -> basalHint
+                    else -> rapidHint
+                }
+                if (activeHint.isNotBlank()) {
+                    Text(
+                        text = "💡 $activeHint",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

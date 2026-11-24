@@ -1,11 +1,13 @@
 package com.libre.metabolic.ui.screens.settings
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.health.HealthConnectPermissionDetail
 import com.libre.metabolic.data.health.HealthConnectStatus
+import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
 import com.libre.metabolic.data.local.LibreViewImportResult
@@ -14,7 +16,9 @@ import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.SettingsBackupManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.domain.repository.MetabolicRepository
+import com.libre.metabolic.worker.GlucoseSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +49,7 @@ data class SettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val preferencesManager: PreferencesManager,
     private val healthConnectManager: HealthConnectManager,
     private val repository: MetabolicRepository,
@@ -55,11 +60,17 @@ class SettingsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
+    val aiProviderPreset: StateFlow<AiProviderPreset> = preferencesManager.aiProviderPresetFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER)
+
+    val aiBaseUrl: StateFlow<String> = preferencesManager.aiBaseUrlFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER.defaultBaseUrl)
+
     val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val geminiModel: StateFlow<String> = preferencesManager.geminiModelFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-2.5-flash")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER.defaultModel)
 
     val libreEnabled: StateFlow<Boolean> = preferencesManager.libreEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -165,20 +176,26 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun saveGeminiConfig(key: String, model: String) {
+    fun saveAiConfig(presetId: String, baseUrl: String, key: String, model: String) {
         viewModelScope.launch {
-            preferencesManager.setGeminiConfig(key, model)
-            _uiState.update { it.copy(statusMessage = "Configurações de IA salvas!") }
+            preferencesManager.setAiConfig(presetId, baseUrl, key, model)
+            _uiState.update { it.copy(statusMessage = "Configurações de IA (/v1) salvas!") }
         }
     }
 
     fun setLibreEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.setLibreEnabled(enabled) }
+        viewModelScope.launch {
+            preferencesManager.setLibreEnabled(enabled)
+            val nsOn = preferencesManager.isNightscoutEnabled()
+            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, enabled || nsOn)
+        }
     }
 
     fun saveAndSyncLibre(email: String, password: String, region: String) {
         viewModelScope.launch {
             preferencesManager.setLibreCredentials(email, password, region)
+            val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
+            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, hasSensor)
             _uiState.update { it.copy(statusMessage = "Sincronizando com LibreLinkUp...") }
             repository.syncLibre()
                 .onSuccess {
@@ -191,12 +208,18 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setNightscoutEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.setNightscoutEnabled(enabled) }
+        viewModelScope.launch {
+            preferencesManager.setNightscoutEnabled(enabled)
+            val libreOn = preferencesManager.isLibreEnabled()
+            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, libreOn || enabled)
+        }
     }
 
     fun saveAndSyncNightscout(url: String, secret: String) {
         viewModelScope.launch {
             preferencesManager.setNightscoutCredentials(url, secret)
+            val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
+            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, hasSensor)
             _uiState.update { it.copy(statusMessage = "Sincronizando com Nightscout...") }
             repository.syncLibre()
                 .onSuccess {

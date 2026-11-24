@@ -191,18 +191,24 @@ object AnalyticsEngine {
         insulins: List<InsulinMarker>,
         diaMinutes: Double = 240.0,
         insulinName: String = "",
+        rapidFraction: Double = 1.0,
         nowMs: Long = System.currentTimeMillis()
     ): ActiveInsulin {
         var active = 0.0
         var maxDurationLeft = 0.0
         val durationMins = diaMinutes.coerceIn(60.0, 480.0)
+        val safeFraction = rapidFraction.coerceIn(0.1, 1.0)
 
         for (ins in insulins) {
             val units = ins.units ?: continue
-            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
+            val isRapid = ins.type.equals("Rápida", ignoreCase = true) || ins.type.equals("Rapid", ignoreCase = true)
+            val isPremixed = ins.type.contains("Pré-mistura", ignoreCase = true) || ins.type.contains("Bifásica", ignoreCase = true)
+            if (!isRapid && !isPremixed) continue
+
+            val effectiveUnits = if (isPremixed) units * safeFraction else units
             val elapsedMins = (nowMs - ins.timestamp.toEpochMilli()) / 60000.0
             if (elapsedMins in 0.0..durationMins) {
-                active += units * (1.0 - elapsedMins / durationMins)
+                active += effectiveUnits * (1.0 - elapsedMins / durationMins)
                 maxDurationLeft = max(maxDurationLeft, durationMins - elapsedMins)
             }
         }
@@ -213,6 +219,23 @@ object AnalyticsEngine {
             insulinName = insulinName,
             configuredDiaMinutes = durationMins.roundToInt()
         )
+    }
+
+    /**
+     * Enforces both rules for periodic 4-hour AI brief analysis:
+     * 1) The 48-hour initial observation span must be completed (same threshold as PatternEngine).
+     * 2) At least 4 hours must have elapsed since the previous automated AI insight run.
+     */
+    fun isEligibleForFourHourAiInsight(
+        readings: List<GlucoseReading>,
+        lastAiRunMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (readings.size < 2) return false
+        val sorted = readings.sortedBy { it.timestamp }
+        val observationHours = java.time.Duration.between(sorted.first().timestamp, sorted.last().timestamp).toHours()
+        if (observationHours < 48L) return false
+        return lastAiRunMs <= 0L || (nowMs - lastAiRunMs) >= 4L * 60L * 60L * 1000L
     }
 
     /**

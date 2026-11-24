@@ -456,10 +456,12 @@ class LibreViewImporter @Inject constructor(
         }
 
         val apiKey = preferencesManager.geminiApiKeyFlow.first().trim()
-        val model = preferencesManager.geminiModelFlow.first().trim().ifBlank { "gemini-2.5-flash" }
+        val model = preferencesManager.geminiModelFlow.first().trim()
+        val baseUrl = preferencesManager.getAiBaseUrl()
         val report = geminiDirectService.extractLibreViewPdfReport(
             apiKey = apiKey,
             model = model,
+            baseUrl = baseUrl,
             pdfBytes = pdfBytes,
             isPortuguese = isPortuguese
         )

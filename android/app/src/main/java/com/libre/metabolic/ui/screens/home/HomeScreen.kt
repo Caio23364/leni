@@ -368,8 +368,11 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
     if (showInsulinDialog) {
         InsulinDialog(
-            rapidLabel = insulinRegimen.rapidName.substringBefore(" (").ifBlank { "Rápida" },
-            basalLabel = insulinRegimen.basalName.substringBefore(" (").ifBlank { "Basal" },
+            rapidLabel = insulinRegimen.rapidName.substringBefore(" —").substringBefore(" (").ifBlank { "Rápida" },
+            basalLabel = insulinRegimen.basalName.substringBefore(" —").substringBefore(" (").ifBlank { "Basal" },
+            isPremixed = insulinRegimen.isPremixed,
+            rapidHint = insulinRegimen.rapidClinicalNotes,
+            basalHint = insulinRegimen.basalClinicalNotes,
             onDismiss = { showInsulinDialog = false },
             onConfirm = { units, type ->
                 viewModel.recordInsulin(units, type)

@@ -105,10 +105,10 @@ Clinical stability threshold per International Consensus: $\text{CV} \le 36\%$ (
 - **Bolus Calculator:** Combines two simple pieces — insulin to cover the **carbohydrates** you are about to eat (`Meal Bolus`) plus any extra insulin needed to bring high blood sugar down to your target (`Correction Bolus`) — **minus your remaining Active Insulin** so you don't double-dose!
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **Configurable Linear IOB Decay Model** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
-  - Queries `insulin_events` over the user's configured rapid insulin duration (`DIA`, default `240.0 minutes`, clamped `60..480` min).
-  - Filters strictly for rapid/bolus entries (`type.equals("Rápida", ignoreCase = true)`) — long-acting/basal doses are excluded from bolus IOB.
-  - For each bolus dose $U_k$ administered $\Delta t_k \in [0, \text{DIA}]$ minutes ago:
+- **Configurable Linear IOB Decay Model (User `DIA` & Premixed Fraction)** ([`AnalyticsEngine.calculateActiveInsulin`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) & [`InsulinCatalog`](../../android/app/src/main/java/com/libre/metabolic/domain/model/InsulinCatalog.kt)):
+  - Backed by a searchable **18-formulation catalog** in Tools → Insulins (Basal: `NPH`, `Glargine U100/U300`, `Detemir`, `Degludec`, `Icodec 7-day weekly`; Rapid/Ultrarapid: `Regular`, `Lispro`, `Lyumjev`, `Aspart`, `Glulisine`, `Fiasp`, `Afrezza Inhaled`; Premixed/Biphasic: `Humulin/Novolin 70/30`, `NovoMix 30`, `Humalog Mix 25/50`, `Ryzodeg 70/30`).
+  - Queries `insulin_events` over the user's configured duration of action (`DIA`, default `240.0 minutes`, clamped `60..480` min), weighting `Rápida` at `1.0` and `Pré-mistura` by `rapidFraction` (e.g., `0.30` for NovoMix 30 / Ryzodeg 70/30), while excluding pure basal insulin from bolus IOB.
+  - For each effective bolus dose $U_k$ (or $U_k \cdot f_{\text{rapid}}$) administered $\Delta t_k \in [0, \text{DIA}]$ minutes ago:
 
 ```math
 \text{IOB} = \sum_{k} U_k \cdot \left(1 - \frac{\Delta t_k}{\text{DIA}}\right), \qquad \text{Duration Left} = \max_k (\text{DIA} - \Delta t_k)

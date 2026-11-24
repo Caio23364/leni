@@ -250,9 +250,12 @@
     <string name="settings_car_guide_title">How to enable on vehicle display</string>
     <string name="settings_car_guide_body">1. For voice alerts and hands-free reply, keep the toggle above enabled.\n2. To open the dedicated dashboard screen, enable \"Unknown sources\" in Android Auto developer settings.</string>
 
-    <string name="settings_ai_title">AI Copilot (Google Gemini)</string>
-    <string name="settings_ai_key">GEMINI_API_KEY</string>
-    <string name="settings_ai_model">Model (e.g. gemini-2.5-flash)</string>
+    <string name="settings_ai_title">AI Copilot (OpenAI /v1)</string>
+    <string name="settings_ai_provider_label">Provider / Compatible Endpoint</string>
+    <string name="settings_ai_base_url">Base URL (/v1)</string>
+    <string name="settings_ai_key">API Key (Bearer)</string>
+    <string name="settings_ai_model">Model (e.g. google/gemini-2.5-flash)</string>
+    <string name="settings_ai_periodic_hint">Connected sensors pull every 6 min and AI writes a brief insight every 4h (after the initial 48h observation period).</string>
     <string name="settings_ai_save">Save AI Settings</string>
     <string name="settings_battery_title">Background Sync Reliability</string>
     <string name="settings_battery_ok">Battery optimization disabled. Alerts are protected.</string>
