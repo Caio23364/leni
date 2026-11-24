@@ -19,6 +19,7 @@
 
     <string name="action_sync">Sincronizar</string>
     <string name="action_syncing">Sincronizando...</string>
+    <string name="action_capillary">Glicemia Capilar</string>
     <string name="action_meal">Refeição</string>
     <string name="action_insulin">Insulina</string>
     <string name="action_save">Salvar</string>
@@ -41,6 +42,10 @@
 
     <!-- Home & Chart & Dialogs -->
     <string name="home_chart_title">Curva Glicêmica</string>
+    <string name="home_hypo_banner">🚨 Glicose baixa (%1$d mg/dL • limite %2$d). Consuma carboidrato rápido!</string>
+    <string name="home_hyper_banner">⚠️ Glicose elevada (%1$d mg/dL • alerta %2$d). Hidrate-se e avalie correção.</string>
+    <string name="home_hidden_all_title">Tela inicial minimalista</string>
+    <string name="home_hidden_all_sub">Todos os blocos foram ocultados. Reative-os em Configs &gt; Personalizar.</string>
     <string name="home_timeline_title">Últimos Eventos</string>
     <string name="home_timeline_empty_title">Nenhum evento registrado</string>
     <string name="home_timeline_empty_subtitle">Adicione refeições, insulina ou sincronize seu sensor acima.</string>
@@ -51,6 +56,8 @@
     <string name="chart_empty">Sem leituras disponíveis neste período.</string>
     <string name="chart_selected_point">Ponto selecionado: %1$d mg/dL %2$s às %3$s</string>
     <string name="chart_target_range">Alvo: %1$d–%2$d mg/dL</string>
+    <string name="chart_legend_capillary">○ Capilar</string>
+    <string name="chart_capillary_tag">Capilar</string>
     <string name="chart_legend_meal">● Refeição</string>
     <string name="chart_legend_insulin">● Insulina</string>
     <string name="event_at_time">%1$s às %2$s</string>
@@ -102,6 +109,11 @@
     <string name="tools_tab_sensors">Sensores</string>
     <string name="tools_tab_labels">Bulas</string>
     <string name="tools_calc_title">Calculadora de Insulina para Refeições</string>
+    <string name="tools_food_search_hint">Buscar alimento ou produto (ex: pão, arroz, iogurte)</string>
+    <string name="tools_food_search_btn">Pesquisar produto</string>
+    <string name="tools_did_you_mean">Você quis dizer:</string>
+    <string name="tools_search_results_title">%1$d produtos encontrados (toque para usar)</string>
+    <string name="tools_taco_local_match">Referência Local — Tabela TACO</string>
     <string name="tools_scan_barcode">Escanear Código de Barras (Open Food Facts)</string>
     <string name="tools_register_meal">Registrar Refeição no Diário</string>
     <string name="tools_carbs_label">Carboidratos da refeição (g)</string>
@@ -172,10 +184,19 @@
     <string name="settings_hc_grant">Conceder Permissões</string>
     <string name="settings_hc_import_now">Importar Agora</string>
     <string name="settings_hc_manage">Gerenciar</string>
+    <string name="hc_perm_glucose">Glicose</string>
+    <string name="hc_perm_sleep">Sono</string>
+    <string name="hc_perm_steps">Passos</string>
+    <string name="hc_perm_heart_rate">Freq. Cardíaca</string>
+    <string name="hc_perm_exercise">Exercício</string>
+    <string name="hc_perm_hrv">HRV</string>
+    <string name="hc_perm_weight">Peso</string>
+    <string name="hc_perm_height">Altura</string>
 
     <string name="settings_targets_title">Metas Glicêmicas &amp; Alertas (mg/dL)</string>
     <string name="settings_target_min">Alvo Mínimo (Hipo)</string>
     <string name="settings_target_max">Alvo Máximo (Hiper)</string>
+    <string name="settings_hypo_alert">Alerta Hipo</string>
     <string name="settings_hyper_alert">Alerta Hiper Severa</string>
     <string name="settings_alerts_enable">Ativar notificações de alerta glicêmico</string>
 
@@ -205,7 +226,9 @@
     <string name="custom_mod_patterns_title">Motor de Insights &amp; Padrões</string>
     <string name="custom_mod_patterns_sub">Perguntas contextuais e correlações na tela inicial</string>
     <string name="custom_mod_barcode_title">Scanner de Código de Barras</string>
-    <string name="custom_mod_barcode_sub">Botão de câmera e consulta Open Food Facts na Calculadora</string>
+    <string name="custom_mod_barcode_sub">Botão de câmera na Calculadora</string>
+    <string name="custom_mod_food_search_title">Busca de Alimentos por Nome</string>
+    <string name="custom_mod_food_search_sub">Pesquisa por texto com correção ortográfica e TACO na Calculadora</string>
     <string name="custom_mod_openfda_title">Consulta de Bulas (OpenFDA)</string>
     <string name="custom_mod_openfda_sub">Aba de medicamentos e impacto glicêmico no Guia</string>
     <string name="custom_nav_title">Barra de Navegação Inferior</string>

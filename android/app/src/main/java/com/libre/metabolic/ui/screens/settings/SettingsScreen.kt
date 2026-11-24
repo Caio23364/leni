@@ -208,12 +208,7 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { granted ->
-        viewModel.checkHealthConnectStatus()
-        if (granted.isEmpty()) {
-            viewModel.openHealthConnectSettingsOrStore()
-        } else {
-            viewModel.syncHealthConnectNow()
-        }
+        viewModel.onHealthConnectPermissionsResult(granted)
     }
 
     val libreViewFileLauncher = rememberLauncherForActivityResult(
@@ -508,6 +503,41 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                                     }
                                 }
                             }
+
+                            if (state.healthConnectPermissionDetails.isNotEmpty()) {
+                                val permNames = mapOf(
+                                    "glucose" to stringResource(R.string.hc_perm_glucose),
+                                    "sleep" to stringResource(R.string.hc_perm_sleep),
+                                    "steps" to stringResource(R.string.hc_perm_steps),
+                                    "heart_rate" to stringResource(R.string.hc_perm_heart_rate),
+                                    "exercise" to stringResource(R.string.hc_perm_exercise),
+                                    "hrv" to stringResource(R.string.hc_perm_hrv),
+                                    "weight" to stringResource(R.string.hc_perm_weight),
+                                    "height" to stringResource(R.string.hc_perm_height)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    state.healthConnectPermissionDetails.forEach { detail ->
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (detail.granted) {
+                                                GlucoseInRange.copy(alpha = 0.16f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        ) {
+                                            Text(
+                                                text = (if (detail.granted) "✓ " else "• ") + (permNames[detail.labelKey] ?: detail.labelKey),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (detail.granted) GlucoseInRange else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -588,6 +618,9 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
 
     var targetMinText by remember(state.targetMinInput) { mutableStateOf(state.targetMinInput) }
     var targetMaxText by remember(state.targetMaxInput) { mutableStateOf(state.targetMaxInput) }
+    var hypoAlertText by remember(alertConfig.hypoAlertThreshold) {
+        mutableStateOf(alertConfig.hypoAlertThreshold.toInt().toString())
+    }
     var hyperAlertText by remember(alertConfig.hyperAlertThreshold) {
         mutableStateOf(alertConfig.hyperAlertThreshold.toInt().toString())
     }
@@ -659,14 +692,24 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                         enter = expandVertically(animationSpec = tween(240)) + fadeIn(),
                         exit = shrinkVertically(animationSpec = tween(220)) + fadeOut()
                     ) {
-                        OutlinedTextField(
-                            value = hyperAlertText,
-                            onValueChange = { hyperAlertText = it },
-                            label = { Text(stringResource(R.string.settings_hyper_alert)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = hypoAlertText,
+                                onValueChange = { hypoAlertText = it },
+                                label = { Text(stringResource(R.string.settings_hypo_alert)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = hyperAlertText,
+                                onValueChange = { hyperAlertText = it },
+                                label = { Text(stringResource(R.string.settings_hyper_alert)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
                     }
                 }
             }
@@ -785,6 +828,7 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                             viewModel.saveTargetsAndCalcDefaults(
                                 targetMinStr = targetMinText,
                                 targetMaxStr = targetMaxText,
+                                hypoAlertStr = hypoAlertText,
                                 hyperAlertStr = hyperAlertText,
                                 alertsEnabled = alertsEnabled,
                                 icrStr = icrText,
@@ -901,6 +945,13 @@ private fun CustomizeAndModulesTab(viewModel: SettingsViewModel) {
                         subtitle = stringResource(R.string.custom_mod_barcode_sub),
                         checked = uiCustom.barcodeModuleEnabled,
                         onCheckedChange = { viewModel.updateModuleToggle("barcode", it) }
+                    )
+                    HorizontalDivider()
+                    ModuleToggleRow(
+                        title = stringResource(R.string.custom_mod_food_search_title),
+                        subtitle = stringResource(R.string.custom_mod_food_search_sub),
+                        checked = uiCustom.foodSearchModuleEnabled,
+                        onCheckedChange = { viewModel.updateModuleToggle("foodsearch", it) }
                     )
                     HorizontalDivider()
                     ModuleToggleRow(

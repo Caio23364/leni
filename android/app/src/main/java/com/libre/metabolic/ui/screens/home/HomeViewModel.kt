@@ -2,8 +2,10 @@ package com.libre.metabolic.ui.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
+import kotlinx.coroutines.flow.combine
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
@@ -50,6 +52,16 @@ class HomeViewModel @Inject constructor(
 
     val uiCustomization: StateFlow<UiCustomizationConfig> = preferencesManager.uiCustomizationFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
+
+    val alertConfig: StateFlow<AlertAndCalcConfig> = preferencesManager.alertAndCalcConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertAndCalcConfig())
+
+    val hasRemoteSensorsEnabled: StateFlow<Boolean> = combine(
+        preferencesManager.libreEnabledFlow,
+        preferencesManager.nightscoutEnabledFlow,
+        preferencesManager.healthConnectEnabledFlow
+    ) { libre, ns, hc -> libre || ns || hc }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     init {
         refreshAll()

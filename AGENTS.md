@@ -18,9 +18,9 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
   - `AnalyticsEngine.kt`: TIR, TBR/TAR, CV, GMI, IOB (4h), *Lag Time* e nuvem de predição.
   - `PatternEngine.kt`: Modo aprendizado nas primeiras 48h + detecção de picos, hipo pós-prandial, omissão/atraso de bolus e correlações com sono/exercício/HRV.
 - **Integrações Nativas & APIs Gratuitas:**
-  - `HealthConnectManager.kt` (`1.1.0-rc01`): `BloodGlucoseRecord`, `SleepSessionRecord`, `ExerciseSessionRecord`, `HeartRateVariabilityRmssdRecord`, `WeightRecord` e `HeightRecord` (com rationale dialog e suporte Android 13/14+).
+  - `HealthConnectManager.kt` (`1.1.0-rc01`): `BloodGlucoseRecord` (paginado), `SleepSessionRecord`, `StepsRecord`, `HeartRateRecord`, `ExerciseSessionRecord`, `HeartRateVariabilityRmssdRecord`, `WeightRecord` e `HeightRecord` (com rationale e aliases Android 13/14+ diretamente na `MainActivity`).
   - `LibreDirectClient.kt` & `NightscoutDirectClient.kt`.
-  - `BarcodeScannerSheet.kt` (`ModalBottomSheet` com `ProcessCameraProvider`, foco por toque, retículo quadrado animado, lanterna e zoom) + `OpenFoodFactsClient.kt` (fallback `world` + `br`, Nutri-Score e porções).
+  - `BarcodeScannerSheet.kt` (`ModalBottomSheet` com `ProcessCameraProvider`, foco por toque, retículo quadrado animado, lanterna e zoom) + `OpenFoodFactsClient.kt` (busca por código de barras e nome com corretor ortográfico `FoodQueryCorrector` "Você quis dizer", fallback `world` + `br`, Nutri-Score e porções).
   - `OpenFdaClient.kt` (com dicionário PT-BR → EN para medicamentos brasileiros).
   - `GeminiDirectService.kt` (Multimodal + TACO FTS4 RAG).
   - `AgpPdfExporter.kt` (`PdfDocument` nativo com barra visual TBR/TIR/TAR, altura e IMC).

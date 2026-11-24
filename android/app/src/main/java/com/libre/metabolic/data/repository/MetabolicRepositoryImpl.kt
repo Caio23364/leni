@@ -1,7 +1,9 @@
 package com.libre.metabolic.data.repository
 
 import com.libre.metabolic.data.health.HealthConnectManager
+import com.libre.metabolic.data.health.HealthConnectSyncSummary
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.worker.AlertNotifier
 import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.ContextEventEntity
@@ -66,7 +68,8 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val geminiDirectService: GeminiDirectService,
     private val libreDirectClient: LibreDirectClient,
     private val nightscoutDirectClient: NightscoutDirectClient,
-    private val tacoKnowledgeBase: TacoKnowledgeBase
+    private val tacoKnowledgeBase: TacoKnowledgeBase,
+    private val alertNotifier: AlertNotifier
 ) : MetabolicRepository {
 
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -85,13 +88,17 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val fourHoursAgo = Instant.now().minus(4, ChronoUnit.HOURS).toEpochMilli()
                 val startOfDayMs = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-                val readingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
+                val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
+                val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
                 val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(fourHoursAgo).map { it.toDomain() } }
                 val todayMealsDeferred = async { mealDao.getMealsSince(startOfDayMs).map { it.toDomain() } }
                 val todayInsulinsDeferred = async { insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) } }
 
-                val readings = readingsDeferred.await()
+                val cgmReadings = cgmReadingsDeferred.await()
+                val allReadings = allReadingsDeferred.await()
+                // If user has no CGM sensor connected, use capillary readings seamlessly
+                val readings = cgmReadings.ifEmpty { allReadings }
                 val recentInsulins = recentInsulinsDeferred.await()
                 val todayMeals = todayMealsDeferred.await()
                 val todayInsulins = todayInsulinsDeferred.await()
@@ -135,16 +142,16 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getChartData(): Result<ChartData> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
-                val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-                val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
-                val insulinsDeferred = async { insulinDao.getInsulinsSince(since24h).map { it.toDomain() } }
-                val mealsDeferred = async { mealDao.getMealsSince(since24h).map { it.toDomain() } }
+                val since7d = Instant.now().minus(7, ChronoUnit.DAYS).toEpochMilli()
+                val readingsDeferred = async { glucoseDao.getAllValidReadingsSince(since7d).map { it.toDomain() } }
+                val insulinsDeferred = async { insulinDao.getInsulinsSince(since7d).map { it.toDomain() } }
+                val mealsDeferred = async { mealDao.getMealsSince(since7d).map { it.toDomain() } }
 
                 val readings = readingsDeferred.await()
                 val insulins = insulinsDeferred.await()
                 val meals = mealsDeferred.await()
 
-                val prediction = if (readings.isNotEmpty()) {
+                val prediction = if (readings.size >= 2) {
                     val latest = readings.last()
                     val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
                     val roc = AnalyticsEngine.checkLagTime(readings.takeLast(2)).rateOfChange
@@ -176,7 +183,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 if (!uiConfig.patternInsightsModuleEnabled) {
                     return@coroutineScope emptyList()
                 }
-                val glucoseDeferred = async { glucoseDao.getReadingsSince(since72h).map { it.toDomain() } }
+                val glucoseDeferred = async { glucoseDao.getAllValidReadingsSince(since72h).map { it.toDomain() } }
                 val mealsDeferred = async { mealDao.getMealsSince(since72h).map { it.toDomain() } }
                 val insulinsDeferred = async { insulinDao.getInsulinsSince(since72h).map { it.toDomain() } }
                 val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
@@ -201,8 +208,19 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val mealsDeferred = async { mealDao.getRecentMeals() }
                 val insulinsDeferred = async { insulinDao.getRecentInsulins() }
                 val contextsDeferred = async { contextEventDao.getRecentEvents() }
+                val capillariesDeferred = async { glucoseDao.getRecentCapillaries() }
 
                 val events = mutableListOf<TimelineEvent>()
+                capillariesDeferred.await().forEach { g ->
+                    events += TimelineEvent(
+                        id = g.timestampEpochMs,
+                        category = "glucose",
+                        timestamp = Instant.ofEpochMilli(g.timestampEpochMs),
+                        type = "🩸 Glicemia Capilar",
+                        description = "${g.value.toInt()} mg/dL",
+                        source = "Ponta de dedo"
+                    )
+                }
                 mealsDeferred.await().forEach { m ->
                     events += TimelineEvent(
                         id = m.id,
@@ -287,21 +305,26 @@ class MetabolicRepositoryImpl @Inject constructor(
                 }
 
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-                glucoseDao.getReadingsSince(since24h).maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                glucoseDao.getAllValidReadingsSince(since24h).maxByOrNull { it.timestampEpochMs }?.let { latest ->
                     preferencesManager.saveLastGlucoseSnapshot(
                         value = latest.value,
                         trendArrow = latest.trendArrow,
                         formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
                     )
+                    val minsAgo = java.time.Duration.between(
+                        Instant.ofEpochMilli(latest.timestampEpochMs),
+                        Instant.now()
+                    ).toMinutes()
+                    alertNotifier.checkAndNotify(latest.value, minsAgo)
                 }
                 Unit
             }
         }
     }
 
-    override suspend fun syncHealthConnectToBackend(): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun syncHealthConnectDetailed(): Result<HealthConnectSyncSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val summary = healthConnectManager.syncFullSnapshot(hoursBack = 72)
+            val summary = healthConnectManager.syncFullSnapshot(hoursBack = 168)
 
             if (summary.latestWeightKg != null || summary.latestHeightCm != null) {
                 val currentProfile = profileDao.getProfile() ?: MetabolicProfileEntity()
@@ -313,28 +336,31 @@ class MetabolicRepositoryImpl @Inject constructor(
             }
 
             val hcReadings = summary.glucoseReadings
-            if (hcReadings.isEmpty()) return@runCatching 0
+            if (hcReadings.isNotEmpty()) {
+                val entities = hcReadings.map { dto ->
+                    val instant = runCatching { Instant.parse(dto.time) }.getOrElse { Instant.now() }
+                    GlucoseEntity(
+                        timestampEpochMs = instant.toEpochMilli(),
+                        value = dto.level,
+                        trendArrow = dto.trendArrow ?: "→"
+                    )
+                }
+                glucoseDao.insertAll(entities)
 
-            val entities = hcReadings.map { dto ->
-                val instant = runCatching { Instant.parse(dto.time) }.getOrElse { Instant.now() }
-                GlucoseEntity(
-                    timestampEpochMs = instant.toEpochMilli(),
-                    value = dto.level,
-                    trendArrow = dto.trendArrow ?: "→"
-                )
+                entities.maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                    preferencesManager.saveLastGlucoseSnapshot(
+                        value = latest.value,
+                        trendArrow = latest.trendArrow,
+                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                    )
+                }
             }
-            glucoseDao.insertAll(entities)
-
-            entities.maxByOrNull { it.timestampEpochMs }?.let { latest ->
-                preferencesManager.saveLastGlucoseSnapshot(
-                    value = latest.value,
-                    trendArrow = latest.trendArrow,
-                    formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
-                )
-            }
-            entities.size
+            summary
         }
     }
+
+    override suspend fun syncHealthConnectToBackend(): Result<Int> =
+        syncHealthConnectDetailed().map { it.glucoseReadings.size }
 
     override suspend fun calibrateGlucose(value: Double): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -348,6 +374,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 )
             )
             preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))
+            alertNotifier.checkAndNotify(value, minutesSinceLastReading = 0L, bypassCooldown = true)
         }
     }
 
@@ -403,6 +430,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 "meal" -> mealDao.deleteById(id)
                 "insulin" -> insulinDao.deleteById(id)
                 "context" -> contextEventDao.deleteById(id)
+                "glucose" -> glucoseDao.deleteByTimestamp(id)
             }
         }
     }
@@ -458,7 +486,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Faixa-alvo: ${profile.targetMin.toInt()}–${profile.targetMax.toInt()} mg/dL
                     - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes)
                     - TIR 24h: ${metrics.tir}% | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
-                    - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
+                    - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
                     $photoGuidance
                     $tacoContext
@@ -630,7 +658,8 @@ class MetabolicRepositoryImpl @Inject constructor(
         timestamp = Instant.ofEpochMilli(timestampEpochMs),
         value = value,
         trend = GlucoseTrend.fromRaw(trendArrow),
-        isError = isError
+        isError = isError,
+        isCalibration = isCalibration
     )
 
     private fun MealEntity.toDomain() = MealMarker(

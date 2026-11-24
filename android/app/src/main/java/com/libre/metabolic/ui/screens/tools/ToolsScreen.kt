@@ -1,5 +1,15 @@
 package com.libre.metabolic.ui.screens.tools
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,9 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
@@ -25,11 +38,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -44,11 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
+import kotlin.math.roundToInt
 
 private data class ToolsTabItem(val id: String, val label: String)
 
@@ -86,6 +102,7 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
             "calc" -> MealCalculatorTab(
                 state = state,
                 barcodeEnabled = uiConfig.barcodeModuleEnabled,
+                foodSearchEnabled = uiConfig.foodSearchModuleEnabled,
                 viewModel = viewModel
             )
             "insulins" -> InsulinsInfoTab()
@@ -100,10 +117,18 @@ fun ToolsScreen(viewModel: ToolsViewModel) {
 private fun MealCalculatorTab(
     state: ToolsUiState,
     barcodeEnabled: Boolean,
+    foodSearchEnabled: Boolean,
     viewModel: ToolsViewModel
 ) {
     var showScanner by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+
+    val animatedBolus by animateFloatAsState(
+        targetValue = state.totalBolus.toFloat(),
+        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        label = "bolus_counter"
+    )
+    val displayBolus = ((animatedBolus * 10f).roundToInt() / 10.0)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -114,15 +139,117 @@ private fun MealCalculatorTab(
             Text(stringResource(R.string.tools_calc_title), style = MaterialTheme.typography.titleLarge)
         }
 
-        if (barcodeEnabled) {
+        // Flexible Food Search + Barcode block (adapts cleanly when either or both are disabled)
+        if (foodSearchEnabled || barcodeEnabled) {
             item {
-                OutlinedButton(
-                    onClick = { showScanner = true },
-                    modifier = Modifier.fillMaxWidth()
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
                 ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tools_scan_barcode))
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (foodSearchEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = state.foodSearchQuery,
+                                    onValueChange = viewModel::updateFoodSearchQuery,
+                                    label = { Text(stringResource(R.string.tools_food_search_hint)) },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            focusManager.clearFocus()
+                                            viewModel.searchFoodByName()
+                                        }
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        viewModel.searchFoodByName()
+                                    },
+                                    modifier = Modifier.size(52.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Search,
+                                        contentDescription = stringResource(R.string.tools_food_search_btn)
+                                    )
+                                }
+                                if (barcodeEnabled) {
+                                    FilledTonalIconButton(
+                                        onClick = { showScanner = true },
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.QrCodeScanner,
+                                            contentDescription = stringResource(R.string.tools_scan_barcode)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (barcodeEnabled) {
+                            Button(
+                                onClick = { showScanner = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.tools_scan_barcode))
+                            }
+                        }
+
+                        // "Você quis dizer:" clickable suggestions
+                        AnimatedVisibility(
+                            visible = foodSearchEnabled && state.liveDidYouMean.isNotEmpty(),
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.AutoFixHigh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tools_did_you_mean),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    state.liveDidYouMean.forEach { suggestion ->
+                                        SuggestionChip(
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                viewModel.applyDidYouMeanAndSearch(suggestion)
+                                            },
+                                            label = { Text(suggestion, fontWeight = FontWeight.SemiBold) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -156,6 +283,93 @@ private fun MealCalculatorTab(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)
                     )
+                }
+            }
+        }
+
+        if (state.searchResults.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.tools_search_results_title, state.searchResults.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            items(state.searchResults, key = { "${it.barcode}_${it.name}" }) { item ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem()
+                        .clickable { viewModel.selectSearchedProduct(item) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            item.nutriscoreGrade?.let { grade ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = grade,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (item.brand.isNotBlank()) {
+                            Text(
+                                text = item.brand,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "100g: ${item.carbsPer100g}g carbs (${item.netCarbsPer100g}g líq.)" +
+                                (item.carbsPerServing?.let { " • Porção: ${it}g" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+
+        state.tacoSnippet?.let { taco ->
+            if (state.searchResults.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(R.string.tools_taco_local_match),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(taco, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }
@@ -301,13 +515,15 @@ private fun MealCalculatorTab(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.tools_dose_title), style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${state.totalBolus} U",
+                        text = "$displayBolus U",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -322,13 +538,15 @@ private fun MealCalculatorTab(
                         ),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (state.isHighDoseWarning) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.tools_high_dose_warn),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                    AnimatedVisibility(visible = state.isHighDoseWarning) {
+                        Column {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.tools_high_dose_warn),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(

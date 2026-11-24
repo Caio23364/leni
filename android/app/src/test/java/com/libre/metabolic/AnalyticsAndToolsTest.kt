@@ -1,5 +1,8 @@
 package com.libre.metabolic
 
+import com.libre.metabolic.data.local.AlertAndCalcConfig
+import com.libre.metabolic.data.local.UiCustomizationConfig
+import com.libre.metabolic.data.remote.FoodQueryCorrector
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
 import com.libre.metabolic.domain.model.GlucoseReading
@@ -7,7 +10,6 @@ import com.libre.metabolic.domain.model.GlucoseTrend
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
-import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.ui.components.downsampleReadings
 import com.libre.metabolic.ui.screens.tools.ToolsViewModel
 import org.junit.Assert.assertEquals
@@ -179,6 +181,39 @@ class AnalyticsAndToolsTest {
         val defaults = UiCustomizationConfig()
         assertEquals(listOf("home", "metrics", "tools", "ai", "settings"), defaults.navOrder)
         assertEquals(listOf("hero", "insights", "chart", "timeline"), defaults.homeSectionsOrder)
-        assertTrue(defaults.carModuleEnabled && defaults.aiModuleEnabled && defaults.barcodeModuleEnabled)
+        assertTrue(defaults.carModuleEnabled && defaults.aiModuleEnabled && defaults.barcodeModuleEnabled && defaults.foodSearchModuleEnabled)
+    }
+
+    @Test
+    fun `food query corrector produces Did You Mean suggestions for misspelled Portuguese foods`() {
+        val yogurt = FoodQueryCorrector.suggestCorrections("iorgute")
+        assertTrue("Expected iogurte in $yogurt", yogurt.contains("iogurte"))
+
+        val rice = FoodQueryCorrector.suggestCorrections("arros")
+        assertTrue("Expected arroz in $rice", rice.contains("arroz"))
+
+        val bread = FoodQueryCorrector.suggestCorrections("pao frances")
+        assertTrue("Expected pão francês in $bread", bread.any { it.contains("pão") })
+    }
+
+    @Test
+    fun `alert config defaults include dedicated hypo and hyper thresholds`() {
+        val cfg = AlertAndCalcConfig()
+        assertEquals(70.0, cfg.hypoAlertThreshold, 0.01)
+        assertEquals(250.0, cfg.hyperAlertThreshold, 0.01)
+    }
+
+    @Test
+    fun `capillary readings work with analytics metrics when no CGM sensor is present`() {
+        val now = Instant.now()
+        val capillaries = listOf(
+            GlucoseReading(1L, now.minus(4, ChronoUnit.HOURS), 95.0, GlucoseTrend.STABLE, isCalibration = true),
+            GlucoseReading(2L, now.minus(2, ChronoUnit.HOURS), 145.0, GlucoseTrend.STABLE, isCalibration = true),
+            GlucoseReading(3L, now, 65.0, GlucoseTrend.STABLE, isCalibration = true)
+        )
+        val metrics = AnalyticsEngine.calculateMetrics(capillaries.map { it.value }, targetMin = 70.0, targetMax = 180.0)
+        assertEquals(3, metrics.totalReadings)
+        assertEquals(66.7, metrics.tir, 0.2)
+        assertEquals(33.3, metrics.hypo, 0.2)
     }
 }

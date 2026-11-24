@@ -1,5 +1,6 @@
 package com.libre.metabolic.ui.screens.home
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +65,8 @@ fun HomeScreen(viewModel: HomeViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isSickDay by viewModel.isSickDayActive.collectAsStateWithLifecycle()
     val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val alertConfig by viewModel.alertConfig.collectAsStateWithLifecycle()
+    val hasRemoteSensorsEnabled by viewModel.hasRemoteSensorsEnabled.collectAsStateWithLifecycle()
 
     var showCalibrateDialog by remember { mutableStateOf(false) }
     var showMealDialog by remember { mutableStateOf(false) }
@@ -118,9 +122,46 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 }
             }
 
+            if (alertConfig.alertsEnabled && latestReading != null) {
+                if (latestReading.value < alertConfig.hypoAlertThreshold) {
+                    item(key = "hypo_alert_banner") {
+                        BannerAlert(
+                            text = stringResource(
+                                R.string.home_hypo_banner,
+                                latestReading.value.toInt(),
+                                alertConfig.hypoAlertThreshold.toInt()
+                            ),
+                            accentColor = GlucoseHypo,
+                            showIcon = true
+                        )
+                    }
+                } else if (latestReading.value > alertConfig.hyperAlertThreshold) {
+                    item(key = "hyper_alert_banner") {
+                        BannerAlert(
+                            text = stringResource(
+                                R.string.home_hyper_banner,
+                                latestReading.value.toInt(),
+                                alertConfig.hyperAlertThreshold.toInt()
+                            ),
+                            accentColor = GlucoseHyper,
+                            showIcon = true
+                        )
+                    }
+                }
+            }
+
             if (state.isLoading && state.chartData.history.isEmpty()) {
                 item(key = "loading_state") {
                     LoadingStateView()
+                }
+            }
+
+            if (visibleSections.isEmpty()) {
+                item(key = "all_sections_hidden") {
+                    EmptyStateView(
+                        title = stringResource(R.string.home_hidden_all_title),
+                        subtitle = stringResource(R.string.home_hidden_all_sub)
+                    )
                 }
             }
 
@@ -134,6 +175,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                                 targetMin = state.dashboard.profile.targetMin,
                                 targetMax = state.dashboard.profile.targetMax,
                                 isSyncing = state.isSyncing,
+                                hasRemoteSensorsEnabled = hasRemoteSensorsEnabled,
                                 onCardClick = { showCalibrateDialog = true },
                                 onSyncClick = viewModel::performSync,
                                 onMealClick = { showMealDialog = true },
@@ -167,7 +209,9 @@ fun HomeScreen(viewModel: HomeViewModel) {
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         TimeRangeFilter.entries.forEach { range ->

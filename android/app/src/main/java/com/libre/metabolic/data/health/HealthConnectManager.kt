@@ -3,13 +3,16 @@ package com.libre.metabolic.data.health
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -30,8 +33,16 @@ enum class HealthConnectStatus {
     UNAVAILABLE
 }
 
+data class HealthConnectPermissionDetail(
+    val permission: String,
+    val labelKey: String,
+    val granted: Boolean
+)
+
 data class PhysiologicalContext(
     val sleepHoursLastNight: Double? = null,
+    val stepsCount: Long = 0L,
+    val avgHeartRateBpm: Double? = null,
     val avgHrvMs: Double? = null,
     val recentExerciseMinutes: Long = 0L,
     val latestWeightKg: Double? = null,
@@ -40,6 +51,11 @@ data class PhysiologicalContext(
 
 data class HealthConnectSyncSummary(
     val glucoseReadings: List<HealthConnectReadingDto>,
+    val sleepHours: Double?,
+    val stepsCount: Long,
+    val avgHeartRateBpm: Double?,
+    val exerciseMinutes: Long,
+    val avgHrvMs: Double?,
     val latestWeightKg: Double?,
     val latestHeightCm: Double?,
     val grantedPermissionsCount: Int
@@ -53,21 +69,36 @@ class HealthConnectManager @Inject constructor(
         const val PROVIDER_PACKAGE_NAME = "com.google.android.apps.healthdata"
     }
 
+    val glucoseReadPermission = HealthPermission.getReadPermission(BloodGlucoseRecord::class)
+    val sleepReadPermission = HealthPermission.getReadPermission(SleepSessionRecord::class)
+    val stepsReadPermission = HealthPermission.getReadPermission(StepsRecord::class)
+    val heartRateReadPermission = HealthPermission.getReadPermission(HeartRateRecord::class)
+    val exerciseReadPermission = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+    val hrvReadPermission = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
+    val weightReadPermission = HealthPermission.getReadPermission(WeightRecord::class)
+    val heightReadPermission = HealthPermission.getReadPermission(HeightRecord::class)
+
     val permissions = setOf(
-        HealthPermission.getReadPermission(BloodGlucoseRecord::class),
-        HealthPermission.getReadPermission(SleepSessionRecord::class),
-        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-        HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
-        HealthPermission.getReadPermission(WeightRecord::class),
-        HealthPermission.getReadPermission(HeightRecord::class)
+        glucoseReadPermission,
+        sleepReadPermission,
+        stepsReadPermission,
+        heartRateReadPermission,
+        exerciseReadPermission,
+        hrvReadPermission,
+        weightReadPermission,
+        heightReadPermission
     )
 
     fun getAvailabilityStatus(): HealthConnectStatus {
-        val status = runCatching {
-            HealthConnectClient.getSdkStatus(context, PROVIDER_PACKAGE_NAME)
-        }.getOrElse {
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             runCatching { HealthConnectClient.getSdkStatus(context) }
                 .getOrDefault(HealthConnectClient.SDK_UNAVAILABLE)
+        } else {
+            runCatching { HealthConnectClient.getSdkStatus(context, PROVIDER_PACKAGE_NAME) }
+                .getOrElse {
+                    runCatching { HealthConnectClient.getSdkStatus(context) }
+                        .getOrDefault(HealthConnectClient.SDK_UNAVAILABLE)
+                }
         }
         return when (status) {
             HealthConnectClient.SDK_AVAILABLE -> HealthConnectStatus.AVAILABLE
@@ -86,6 +117,20 @@ class HealthConnectManager @Inject constructor(
     suspend fun getGrantedPermissions(): Set<String> {
         val client = getClient() ?: return emptySet()
         return runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+    }
+
+    suspend fun getPermissionDetails(): List<HealthConnectPermissionDetail> {
+        val granted = getGrantedPermissions()
+        return listOf(
+            HealthConnectPermissionDetail(glucoseReadPermission, "glucose", glucoseReadPermission in granted),
+            HealthConnectPermissionDetail(sleepReadPermission, "sleep", sleepReadPermission in granted),
+            HealthConnectPermissionDetail(stepsReadPermission, "steps", stepsReadPermission in granted),
+            HealthConnectPermissionDetail(heartRateReadPermission, "heart_rate", heartRateReadPermission in granted),
+            HealthConnectPermissionDetail(exerciseReadPermission, "exercise", exerciseReadPermission in granted),
+            HealthConnectPermissionDetail(hrvReadPermission, "hrv", hrvReadPermission in granted),
+            HealthConnectPermissionDetail(weightReadPermission, "weight", weightReadPermission in granted),
+            HealthConnectPermissionDetail(heightReadPermission, "height", heightReadPermission in granted)
+        )
     }
 
     suspend fun hasAllPermissions(): Boolean {
@@ -110,89 +155,118 @@ class HealthConnectManager @Inject constructor(
     }
 
     fun openHealthConnectSettingsOrStore() {
-        val openedSettings = runCatching {
-            val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").apply {
-                    putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            } else {
-                Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
-            context.startActivity(intent)
-        }.isSuccess
+        val status = getAvailabilityStatus()
+        if (status == HealthConnectStatus.UPDATE_REQUIRED || status == HealthConnectStatus.UNAVAILABLE) {
+            if (openPlayStoreForHealthConnect()) return
+        }
 
-        if (!openedSettings) {
-            val fallbackSettings = runCatching {
-                context.startActivity(
-                    Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS).apply {
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(
+                    Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").apply {
+                        putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                 )
-            }.isSuccess
-
-            if (!fallbackSettings) {
-                runCatching {
-                    context.startActivity(buildInstallOrUpdateIntent())
-                }.onFailure {
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE_NAME")
-                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        )
-                    }
+            }
+            add(
+                Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(
+                    Intent("android.health.connect.action.HEALTH_HOME_SETTINGS").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
             }
         }
+
+        for (intent in candidates) {
+            if (runCatching { context.startActivity(intent) }.isSuccess) {
+                return
+            }
+        }
+        openPlayStoreForHealthConnect()
     }
 
-    suspend fun readRecentGlucose(hoursBack: Long = 72): List<HealthConnectReadingDto> {
+    private fun openPlayStoreForHealthConnect(): Boolean {
+        if (runCatching { context.startActivity(buildInstallOrUpdateIntent()) }.isSuccess) {
+            return true
+        }
+        return runCatching {
+            context.startActivity(
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE_NAME")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            )
+        }.isSuccess
+    }
+
+    suspend fun readRecentGlucose(hoursBack: Long = 168): List<HealthConnectReadingDto> {
         val client = getClient() ?: return emptyList()
         val granted = getGrantedPermissions()
-        val bgPerm = HealthPermission.getReadPermission(BloodGlucoseRecord::class)
-        if (bgPerm !in granted) return emptyList()
+        if (glucoseReadPermission !in granted) return emptyList()
 
         val endTime = Instant.now()
         val startTime = endTime.minus(hoursBack, ChronoUnit.HOURS)
+        val collected = mutableListOf<HealthConnectReadingDto>()
+        var pageToken: String? = null
 
-        val request = ReadRecordsRequest(
-            recordType = BloodGlucoseRecord::class,
-            timeRangeFilter = TimeRangeFilter.between(startTime, endTime)
-        )
-
-        val response = runCatching { client.readRecords(request) }.getOrNull() ?: return emptyList()
-        return response.records.map { record ->
-            HealthConnectReadingDto(
-                time = record.time.toString(),
-                level = round(record.level.inMilligramsPerDeciliter * 10.0) / 10.0,
-                trendArrow = null
+        do {
+            val request = ReadRecordsRequest(
+                recordType = BloodGlucoseRecord::class,
+                timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
+                pageToken = pageToken
             )
-        }
+            val response = client.readRecords(request)
+            response.records.forEach { record ->
+                val mgDl = round(record.level.inMilligramsPerDeciliter * 10.0) / 10.0
+                if (mgDl in 20.0..650.0) {
+                    collected += HealthConnectReadingDto(
+                        time = record.time.toString(),
+                        level = mgDl,
+                        trendArrow = null
+                    )
+                }
+            }
+            pageToken = response.pageToken
+        } while (!pageToken.isNullOrBlank())
+
+        return collected
     }
 
-    suspend fun syncFullSnapshot(hoursBack: Long = 72): HealthConnectSyncSummary = coroutineScope {
+    suspend fun syncFullSnapshot(hoursBack: Long = 168): HealthConnectSyncSummary = coroutineScope {
         val status = getAvailabilityStatus()
         if (status == HealthConnectStatus.UPDATE_REQUIRED) {
             throw IllegalStateException("Health Connect precisa ser instalado ou atualizado na Google Play Store.")
         }
-        val client = getClient()
-            ?: throw IllegalStateException("Health Connect indisponível neste dispositivo.")
+        if (status == HealthConnectStatus.UNAVAILABLE) {
+            throw IllegalStateException("Health Connect não está disponível ou ativado neste aparelho.")
+        }
 
         val granted = getGrantedPermissions()
         if (granted.isEmpty()) {
-            throw IllegalStateException("Nenhuma permissão concedida no Health Connect. Toque em 'Conceder Permissões'.")
+            throw IllegalStateException("Nenhuma permissão concedida. Toque em 'Conceder Permissões' ou abra 'Gerenciar'.")
         }
 
-        val glucoseDeferred = async { readRecentGlucose(hoursBack) }
+        val glucoseDeferred = async {
+            if (glucoseReadPermission in granted) {
+                readRecentGlucose(hoursBack)
+            } else emptyList()
+        }
         val physioDeferred = async { readPhysiologicalContext(hoursBack = 24) }
         val physio = physioDeferred.await()
 
         HealthConnectSyncSummary(
             glucoseReadings = glucoseDeferred.await(),
+            sleepHours = physio.sleepHoursLastNight,
+            stepsCount = physio.stepsCount,
+            avgHeartRateBpm = physio.avgHeartRateBpm,
+            exerciseMinutes = physio.recentExerciseMinutes,
+            avgHrvMs = physio.avgHrvMs,
             latestWeightKg = physio.latestWeightKg,
             latestHeightCm = physio.latestHeightCm,
             grantedPermissionsCount = permissions.count { it in granted }
@@ -207,7 +281,7 @@ class HealthConnectManager @Inject constructor(
         val range = TimeRangeFilter.between(startTime, endTime)
 
         val sleepDeferred = async {
-            if (granted.contains(HealthPermission.getReadPermission(SleepSessionRecord::class))) {
+            if (sleepReadPermission in granted) {
                 runCatching {
                     val records = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, range)).records
                     if (records.isEmpty()) null
@@ -216,8 +290,28 @@ class HealthConnectManager @Inject constructor(
             } else null
         }
 
+        val stepsDeferred = async {
+            if (stepsReadPermission in granted) {
+                runCatching {
+                    client.readRecords(ReadRecordsRequest(StepsRecord::class, range)).records
+                        .sumOf { it.count }
+                }.getOrDefault(0L)
+            } else 0L
+        }
+
+        val heartRateDeferred = async {
+            if (heartRateReadPermission in granted) {
+                runCatching {
+                    val samples = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, range)).records
+                        .flatMap { it.samples }
+                    if (samples.isEmpty()) null
+                    else round(samples.map { it.beatsPerMinute }.average() * 10.0) / 10.0
+                }.getOrNull()
+            } else null
+        }
+
         val exerciseDeferred = async {
-            if (granted.contains(HealthPermission.getReadPermission(ExerciseSessionRecord::class))) {
+            if (exerciseReadPermission in granted) {
                 runCatching {
                     client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
                         .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
@@ -226,7 +320,7 @@ class HealthConnectManager @Inject constructor(
         }
 
         val hrvDeferred = async {
-            if (granted.contains(HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class))) {
+            if (hrvReadPermission in granted) {
                 runCatching {
                     val recs = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
                     if (recs.isEmpty()) null else recs.map { it.heartRateVariabilityMillis }.average()
@@ -235,7 +329,7 @@ class HealthConnectManager @Inject constructor(
         }
 
         val weightDeferred = async {
-            if (granted.contains(HealthPermission.getReadPermission(WeightRecord::class))) {
+            if (weightReadPermission in granted) {
                 runCatching {
                     val monthRange = TimeRangeFilter.between(endTime.minus(90, ChronoUnit.DAYS), endTime)
                     client.readRecords(ReadRecordsRequest(WeightRecord::class, monthRange)).records
@@ -246,18 +340,20 @@ class HealthConnectManager @Inject constructor(
         }
 
         val heightDeferred = async {
-            if (granted.contains(HealthPermission.getReadPermission(HeightRecord::class))) {
+            if (heightReadPermission in granted) {
                 runCatching {
                     val yearRange = TimeRangeFilter.between(endTime.minus(365 * 5L, ChronoUnit.DAYS), endTime)
                     client.readRecords(ReadRecordsRequest(HeightRecord::class, yearRange)).records
                         .maxByOrNull { it.time }?.height?.inMeters
-                        ?.let { round(it * 1000.0) / 10.0 } // meters -> cm (1 decimal)
+                        ?.let { round(it * 1000.0) / 10.0 }
                 }.getOrNull()
             } else null
         }
 
         PhysiologicalContext(
             sleepHoursLastNight = sleepDeferred.await(),
+            stepsCount = stepsDeferred.await(),
+            avgHeartRateBpm = heartRateDeferred.await(),
             avgHrvMs = hrvDeferred.await(),
             recentExerciseMinutes = exerciseDeferred.await(),
             latestWeightKg = weightDeferred.await(),

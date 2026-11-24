@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <array name="health_permissions">
-        <item>androidx.health.permission.BloodGlucose.READ</item>
-        <item>androidx.health.permission.SleepSession.READ</item>
-        <item>androidx.health.permission.ExerciseSession.READ</item>
-        <item>androidx.health.permission.HeartRateVariabilityRmssd.READ</item>
-        <item>androidx.health.permission.Weight.READ</item>
-        <item>androidx.health.permission.Height.READ</item>
+        <item>android.permission.health.READ_BLOOD_GLUCOSE</item>
+        <item>android.permission.health.READ_SLEEP</item>
+        <item>android.permission.health.READ_STEPS</item>
+        <item>android.permission.health.READ_HEART_RATE</item>
+        <item>android.permission.health.READ_EXERCISE</item>
+        <item>android.permission.health.READ_HEART_RATE_VARIABILITY</item>
+        <item>android.permission.health.READ_WEIGHT</item>
+        <item>android.permission.health.READ_HEIGHT</item>
     </array>
 </resources>

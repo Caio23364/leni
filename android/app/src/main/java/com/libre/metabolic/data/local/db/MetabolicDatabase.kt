@@ -92,6 +92,15 @@ interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 AND isCalibration = 0 ORDER BY timestampEpochMs ASC")
     suspend fun getReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
 
+    @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 ORDER BY timestampEpochMs ASC")
+    suspend fun getAllValidReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
+
+    @Query("SELECT * FROM glucose_readings WHERE isCalibration = 1 ORDER BY timestampEpochMs DESC LIMIT 10")
+    suspend fun getRecentCapillaries(): List<GlucoseEntity>
+
+    @Query("DELETE FROM glucose_readings WHERE timestampEpochMs = :timestampEpochMs")
+    suspend fun deleteByTimestamp(timestampEpochMs: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(readings: List<GlucoseEntity>)
 

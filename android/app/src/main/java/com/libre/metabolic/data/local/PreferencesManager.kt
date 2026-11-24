@@ -29,6 +29,7 @@ data class CarConfig(
 
 data class AlertAndCalcConfig(
     val alertsEnabled: Boolean = true,
+    val hypoAlertThreshold: Double = 70.0,
     val hyperAlertThreshold: Double = 250.0,
     val defaultIcr: Double = 15.0,
     val defaultFsi: Double = 50.0,
@@ -43,6 +44,7 @@ data class UiCustomizationConfig(
     val aiModuleEnabled: Boolean = true,
     val patternInsightsModuleEnabled: Boolean = true,
     val barcodeModuleEnabled: Boolean = true,
+    val foodSearchModuleEnabled: Boolean = true,
     val openFdaModuleEnabled: Boolean = true,
     val carModuleEnabled: Boolean = true
 ) {
@@ -72,6 +74,7 @@ class PreferencesManager @Inject constructor(
         private val HEALTH_CONNECT_ENABLED_KEY = booleanPreferencesKey("health_connect_enabled")
 
         private val ALERTS_ENABLED_KEY = booleanPreferencesKey("alerts_enabled")
+        private val HYPO_ALERT_THRESHOLD_KEY = doublePreferencesKey("hypo_alert_threshold")
         private val HYPER_ALERT_THRESHOLD_KEY = doublePreferencesKey("hyper_alert_threshold")
         private val DEFAULT_ICR_KEY = doublePreferencesKey("default_icr")
         private val DEFAULT_FSI_KEY = doublePreferencesKey("default_fsi")
@@ -89,6 +92,7 @@ class PreferencesManager @Inject constructor(
         private val AI_MODULE_ENABLED_KEY = booleanPreferencesKey("module_ai_enabled")
         private val PATTERN_MODULE_ENABLED_KEY = booleanPreferencesKey("module_patterns_enabled")
         private val BARCODE_MODULE_ENABLED_KEY = booleanPreferencesKey("module_barcode_enabled")
+        private val FOOD_SEARCH_MODULE_ENABLED_KEY = booleanPreferencesKey("module_food_search_enabled")
         private val OPENFDA_MODULE_ENABLED_KEY = booleanPreferencesKey("module_openfda_enabled")
 
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
@@ -144,6 +148,7 @@ class PreferencesManager @Inject constructor(
             aiModuleEnabled = prefs[AI_MODULE_ENABLED_KEY] ?: true,
             patternInsightsModuleEnabled = prefs[PATTERN_MODULE_ENABLED_KEY] ?: true,
             barcodeModuleEnabled = prefs[BARCODE_MODULE_ENABLED_KEY] ?: true,
+            foodSearchModuleEnabled = prefs[FOOD_SEARCH_MODULE_ENABLED_KEY] ?: true,
             openFdaModuleEnabled = prefs[OPENFDA_MODULE_ENABLED_KEY] ?: true,
             carModuleEnabled = prefs[CAR_MODULE_ENABLED_KEY] ?: true
         )
@@ -152,6 +157,7 @@ class PreferencesManager @Inject constructor(
     val alertAndCalcConfigFlow: Flow<AlertAndCalcConfig> = context.dataStore.data.map { prefs ->
         AlertAndCalcConfig(
             alertsEnabled = prefs[ALERTS_ENABLED_KEY] ?: true,
+            hypoAlertThreshold = prefs[HYPO_ALERT_THRESHOLD_KEY] ?: 70.0,
             hyperAlertThreshold = prefs[HYPER_ALERT_THRESHOLD_KEY] ?: 250.0,
             defaultIcr = prefs[DEFAULT_ICR_KEY] ?: 15.0,
             defaultFsi = prefs[DEFAULT_FSI_KEY] ?: 50.0,
@@ -264,6 +270,7 @@ class PreferencesManager @Inject constructor(
             it[AI_MODULE_ENABLED_KEY] = config.aiModuleEnabled
             it[PATTERN_MODULE_ENABLED_KEY] = config.patternInsightsModuleEnabled
             it[BARCODE_MODULE_ENABLED_KEY] = config.barcodeModuleEnabled
+            it[FOOD_SEARCH_MODULE_ENABLED_KEY] = config.foodSearchModuleEnabled
             it[OPENFDA_MODULE_ENABLED_KEY] = config.openFdaModuleEnabled
             it[CAR_MODULE_ENABLED_KEY] = config.carModuleEnabled
         }
@@ -276,6 +283,7 @@ class PreferencesManager @Inject constructor(
 
     suspend fun setAlertAndCalcConfig(
         alertsEnabled: Boolean,
+        hypoThreshold: Double,
         hyperThreshold: Double,
         defaultIcr: Double,
         defaultFsi: Double,
@@ -283,6 +291,7 @@ class PreferencesManager @Inject constructor(
     ) {
         context.dataStore.edit {
             it[ALERTS_ENABLED_KEY] = alertsEnabled
+            it[HYPO_ALERT_THRESHOLD_KEY] = hypoThreshold.coerceIn(40.0, 120.0)
             it[HYPER_ALERT_THRESHOLD_KEY] = hyperThreshold.coerceIn(140.0, 400.0)
             it[DEFAULT_ICR_KEY] = defaultIcr.coerceAtLeast(1.0)
             it[DEFAULT_FSI_KEY] = defaultFsi.coerceAtLeast(1.0)

@@ -28,6 +28,7 @@ data class LeniSettingsBackup(
     val nightscoutUrl: String = "",
     val healthConnectEnabled: Boolean = true,
     val alertsEnabled: Boolean = true,
+    val hypoAlertThreshold: Double = 70.0,
     val hyperAlertThreshold: Double = 250.0,
     val defaultIcr: Double = 15.0,
     val defaultFsi: Double = 50.0,
@@ -48,6 +49,7 @@ data class LeniSettingsBackup(
     val aiModuleEnabled: Boolean = true,
     val patternInsightsModuleEnabled: Boolean = true,
     val barcodeModuleEnabled: Boolean = true,
+    val foodSearchModuleEnabled: Boolean = true,
     val openFdaModuleEnabled: Boolean = true
 )
 
@@ -75,6 +77,7 @@ class SettingsBackupManager @Inject constructor(
                 nightscoutUrl = preferencesManager.getNightscoutUrl(),
                 healthConnectEnabled = preferencesManager.healthConnectEnabledFlow.first(),
                 alertsEnabled = alertCalc.alertsEnabled,
+                hypoAlertThreshold = alertCalc.hypoAlertThreshold,
                 hyperAlertThreshold = alertCalc.hyperAlertThreshold,
                 defaultIcr = alertCalc.defaultIcr,
                 defaultFsi = alertCalc.defaultFsi,
@@ -95,6 +98,7 @@ class SettingsBackupManager @Inject constructor(
                 aiModuleEnabled = uiCustom.aiModuleEnabled,
                 patternInsightsModuleEnabled = uiCustom.patternInsightsModuleEnabled,
                 barcodeModuleEnabled = uiCustom.barcodeModuleEnabled,
+                foodSearchModuleEnabled = uiCustom.foodSearchModuleEnabled,
                 openFdaModuleEnabled = uiCustom.openFdaModuleEnabled
             )
 
@@ -127,6 +131,7 @@ class SettingsBackupManager @Inject constructor(
             preferencesManager.setHealthConnectEnabled(b.healthConnectEnabled)
             preferencesManager.setAlertAndCalcConfig(
                 b.alertsEnabled,
+                b.hypoAlertThreshold,
                 b.hyperAlertThreshold,
                 b.defaultIcr,
                 b.defaultFsi,
@@ -142,6 +147,7 @@ class SettingsBackupManager @Inject constructor(
                     aiModuleEnabled = b.aiModuleEnabled,
                     patternInsightsModuleEnabled = b.patternInsightsModuleEnabled,
                     barcodeModuleEnabled = b.barcodeModuleEnabled,
+                    foodSearchModuleEnabled = b.foodSearchModuleEnabled,
                     openFdaModuleEnabled = b.openFdaModuleEnabled,
                     carModuleEnabled = b.carModuleEnabled
                 )

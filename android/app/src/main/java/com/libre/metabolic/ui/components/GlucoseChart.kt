@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +78,7 @@ fun downsampleReadings(readings: List<GlucoseReading>, maxPoints: Int = 120): Li
     return result
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GlucoseChart(
     readings: List<GlucoseReading>,
@@ -107,6 +110,7 @@ fun GlucoseChart(
     }
 
     val sampledReadings = remember(readings) { downsampleReadings(readings, maxPoints = 120) }
+    val hasCapillary = remember(sampledReadings) { sampledReadings.any { it.isCalibration } }
     var selectedReading by remember(sampledReadings) { mutableStateOf<GlucoseReading?>(null) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
 
@@ -117,11 +121,20 @@ fun GlucoseChart(
         (predictions.maxOfOrNull { it.max } ?: 220.0) + 10.0
     )
 
-    val startMs = sampledReadings.first().timestamp.toEpochMilli()
-    val endMs = maxOf(
-        sampledReadings.last().timestamp.toEpochMilli(),
-        predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: sampledReadings.last().timestamp.toEpochMilli()
-    ).coerceAtLeast(startMs + 60_000L)
+    val isSinglePoint = sampledReadings.size == 1 && predictions.isEmpty()
+    val startMs = if (isSinglePoint) {
+        sampledReadings.first().timestamp.toEpochMilli() - 30 * 60_000L
+    } else {
+        sampledReadings.first().timestamp.toEpochMilli()
+    }
+    val endMs = if (isSinglePoint) {
+        sampledReadings.first().timestamp.toEpochMilli() + 30 * 60_000L
+    } else {
+        maxOf(
+            sampledReadings.last().timestamp.toEpochMilli(),
+            predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: sampledReadings.last().timestamp.toEpochMilli()
+        ).coerceAtLeast(startMs + 60_000L)
+    }
 
     val filteredMeals = remember(meals, startMs, endMs) {
         meals.filter {
@@ -146,13 +159,14 @@ fun GlucoseChart(
 
     Column(modifier = modifier.fillMaxWidth()) {
         selectedReading?.let { sel ->
+            val capTag = if (sel.isCalibration) " (${stringResource(R.string.chart_capillary_tag)})" else ""
             Text(
                 text = stringResource(
                     R.string.chart_selected_point,
                     sel.value.toInt(),
                     sel.trend.arrow,
                     timeFormatter.format(sel.timestamp)
-                ),
+                ) + capTag,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -240,25 +254,52 @@ fun GlucoseChart(
                 )
             }
 
-            curvePath.reset()
-            sampledReadings.forEachIndexed { index, r ->
-                val x = xFor(r.timestamp)
-                val y = yFor(r.value)
-                if (index == 0) {
-                    curvePath.moveTo(x, y)
-                } else {
-                    val prev = sampledReadings[index - 1]
-                    val prevX = xFor(prev.timestamp)
-                    val prevY = yFor(prev.value)
-                    val midX = (prevX + x) / 2f
-                    curvePath.cubicTo(midX, prevY, midX, y, x, y)
+            if (sampledReadings.size >= 2) {
+                curvePath.reset()
+                sampledReadings.forEachIndexed { index, r ->
+                    val x = xFor(r.timestamp)
+                    val y = yFor(r.value)
+                    if (index == 0) {
+                        curvePath.moveTo(x, y)
+                    } else {
+                        val prev = sampledReadings[index - 1]
+                        val prevX = xFor(prev.timestamp)
+                        val prevY = yFor(prev.value)
+                        val midX = (prevX + x) / 2f
+                        curvePath.cubicTo(midX, prevY, midX, y, x, y)
+                    }
+                }
+                drawPath(
+                    path = curvePath,
+                    color = GlucoseInRange,
+                    style = curveStroke
+                )
+            } else {
+                val single = sampledReadings.first()
+                val singleY = yFor(single.value)
+                drawLine(
+                    color = GlucoseInRange.copy(alpha = 0.35f),
+                    start = Offset(0f, singleY),
+                    end = Offset(width, singleY),
+                    strokeWidth = 2f,
+                    pathEffect = dashEffect
+                )
+            }
+
+            // Highlight capillary fingerstick points distinctly
+            sampledReadings.forEach { r ->
+                if (r.isCalibration) {
+                    val cx = xFor(r.timestamp)
+                    val cy = yFor(r.value)
+                    val capColor = when {
+                        r.value < targetMin -> GlucoseHypo
+                        r.value > targetMax -> GlucoseHyper
+                        else -> GlucoseInRange
+                    }
+                    drawCircle(color = capColor, radius = 10f, center = Offset(cx, cy))
+                    drawCircle(color = Color.White, radius = 5f, center = Offset(cx, cy))
                 }
             }
-            drawPath(
-                path = curvePath,
-                color = GlucoseInRange,
-                style = curveStroke
-            )
 
             filteredMeals.forEach { meal ->
                 drawCircle(color = MealAccent, radius = 9f, center = Offset(xFor(meal.timestamp), height - 14f))
@@ -293,18 +334,21 @@ fun GlucoseChart(
             }
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 stringResource(R.string.chart_target_range, targetMin.toInt(), targetMax.toInt()),
                 style = MaterialTheme.typography.labelMedium,
                 color = mutedColor
             )
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasCapillary) {
+                    Text(stringResource(R.string.chart_legend_capillary), style = MaterialTheme.typography.labelMedium, color = GlucoseInRange)
+                }
                 Text(stringResource(R.string.chart_legend_meal), style = MaterialTheme.typography.labelMedium, color = MealAccent)
-                Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.chart_legend_insulin), style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
             }
         }

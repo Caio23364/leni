@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.health.HealthConnectManager
+import com.libre.metabolic.data.health.HealthConnectPermissionDetail
 import com.libre.metabolic.data.health.HealthConnectStatus
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
@@ -30,7 +31,8 @@ data class SettingsUiState(
     val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
     val hasHealthConnectPermissions: Boolean = false,
     val grantedHealthConnectCount: Int = 0,
-    val totalHealthConnectCount: Int = 6,
+    val totalHealthConnectCount: Int = 8,
+    val healthConnectPermissionDetails: List<HealthConnectPermissionDetail> = emptyList(),
     val targetMinInput: String = "70",
     val targetMaxInput: String = "180",
     val ageInput: String = "",
@@ -110,19 +112,34 @@ class SettingsViewModel @Inject constructor(
     fun checkHealthConnectStatus() {
         viewModelScope.launch {
             val status = healthConnectManager.getAvailabilityStatus()
-            val grantedSet = if (status == HealthConnectStatus.AVAILABLE) {
-                healthConnectManager.getGrantedPermissions()
-            } else emptySet()
-            val grantedCount = healthConnectPermissions.count { it in grantedSet }
-            val allGranted = grantedCount == healthConnectPermissions.size
+            val details = if (status == HealthConnectStatus.AVAILABLE) {
+                healthConnectManager.getPermissionDetails()
+            } else emptyList()
+            val grantedCount = details.count { it.granted }
+            val allGranted = details.isNotEmpty() && grantedCount == details.size
             _uiState.update {
                 it.copy(
                     healthConnectStatus = status,
                     hasHealthConnectPermissions = allGranted,
                     grantedHealthConnectCount = grantedCount,
-                    totalHealthConnectCount = healthConnectPermissions.size
+                    totalHealthConnectCount = healthConnectPermissions.size,
+                    healthConnectPermissionDetails = details
                 )
             }
+        }
+    }
+
+    fun onHealthConnectPermissionsResult(granted: Set<String>) {
+        checkHealthConnectStatus()
+        if (granted.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Se o diálogo do Health Connect não abriu ou foi bloqueado, habilite as permissões manualmente na tela que abrimos."
+                )
+            }
+            openHealthConnectSettingsOrStore()
+        } else {
+            syncHealthConnectNow()
         }
     }
 
@@ -197,12 +214,26 @@ class SettingsViewModel @Inject constructor(
 
     fun syncHealthConnectNow() {
         viewModelScope.launch {
-            repository.syncHealthConnectToBackend()
-                .onSuccess { count ->
+            repository.syncHealthConnectDetailed()
+                .onSuccess { summary ->
                     loadProfile()
                     checkHealthConnectStatus()
+                    val extras = buildList {
+                        summary.latestWeightKg?.let { add("Peso ${it}kg") }
+                        summary.latestHeightCm?.let { add("Altura ${it.toInt()}cm") }
+                        summary.sleepHours?.let { add("Sono ${"%.1f".format(it)}h") }
+                        if (summary.stepsCount > 0) add("${summary.stepsCount} passos")
+                        summary.avgHeartRateBpm?.let { add("FC ${it.toInt()} bpm") }
+                        if (summary.exerciseMinutes > 0) add("Treino ${summary.exerciseMinutes}min")
+                        summary.avgHrvMs?.let { add("HRV ${it.toInt()}ms") }
+                    }
+                    val extraText = if (extras.isNotEmpty()) " • ${extras.joinToString(", ")}" else ""
+                    val glucoseCount = summary.glucoseReadings.size
+                    val hint = if (glucoseCount == 0) {
+                        " (Nenhuma glicemia gravada no Health Connect ainda; verifique se o app do sensor escreve nele)"
+                    } else ""
                     _uiState.update {
-                        it.copy(statusMessage = "$count leituras sincronizadas do Health Connect (perfil e métricas atualizados).")
+                        it.copy(statusMessage = "Health Connect: $glucoseCount glicemias$extraText$hint")
                     }
                 }
                 .onFailure { err ->
@@ -214,6 +245,7 @@ class SettingsViewModel @Inject constructor(
     fun saveTargetsAndCalcDefaults(
         targetMinStr: String,
         targetMaxStr: String,
+        hypoAlertStr: String,
         hyperAlertStr: String,
         alertsEnabled: Boolean,
         icrStr: String,
@@ -228,6 +260,7 @@ class SettingsViewModel @Inject constructor(
             val rawMax = targetMaxStr.toDoubleOrNull() ?: 180.0
             val safeMin = rawMin.coerceIn(50.0, 140.0)
             val safeMax = rawMax.coerceIn(safeMin + 20.0, 300.0)
+            val hypo = hypoAlertStr.toDoubleOrNull() ?: safeMin
             val hyper = hyperAlertStr.toDoubleOrNull() ?: 250.0
             val icr = icrStr.toDoubleOrNull() ?: 15.0
             val fsi = fsiStr.toDoubleOrNull() ?: 50.0
@@ -240,6 +273,7 @@ class SettingsViewModel @Inject constructor(
 
             preferencesManager.setAlertAndCalcConfig(
                 alertsEnabled = alertsEnabled,
+                hypoThreshold = hypo,
                 hyperThreshold = hyper,
                 defaultIcr = icr,
                 defaultFsi = fsi,
@@ -251,7 +285,7 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     targetMinInput = safeMin.toInt().toString(),
                     targetMaxInput = safeMax.toInt().toString(),
-                    statusMessage = "Metas, Calculadora, Altura/IMC e Perfil atualizados!"
+                    statusMessage = "Metas, Alertas Hipo/Hiper, Altura/IMC e Perfil atualizados!"
                 )
             }
         }
@@ -323,6 +357,7 @@ class SettingsViewModel @Inject constructor(
                 "ai" -> current.copy(aiModuleEnabled = enabled)
                 "patterns" -> current.copy(patternInsightsModuleEnabled = enabled)
                 "barcode" -> current.copy(barcodeModuleEnabled = enabled)
+                "foodsearch" -> current.copy(foodSearchModuleEnabled = enabled)
                 "openfda" -> current.copy(openFdaModuleEnabled = enabled)
                 "car" -> current.copy(carModuleEnabled = enabled)
                 else -> current

@@ -61,7 +61,11 @@ class AlertNotifier @Inject constructor(
         manager.createNotificationChannel(channel)
     }
 
-    suspend fun checkAndNotify(glucoseValue: Double, minutesSinceLastReading: Long) {
+    suspend fun checkAndNotify(
+        glucoseValue: Double,
+        minutesSinceLastReading: Long,
+        bypassCooldown: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -75,16 +79,16 @@ class AlertNotifier @Inject constructor(
 
         val carConfig = preferencesManager.getCarConfig()
         val enableCarVoice = carConfig.moduleEnabled && carConfig.notificationsEnabled
-        val profile = profileDao.getProfile()
-        val hypoThreshold = profile?.targetMin ?: 70.0
+        val hypoThreshold = alertConfig.hypoAlertThreshold
         val hyperThreshold = alertConfig.hyperAlertThreshold
 
-        if (minutesSinceLastReading > 45) {
+        if (minutesSinceLastReading > 45 && !bypassCooldown) {
             sendCarReadyNotification(
                 id = SIGNAL_LOSS_NOTIFICATION_ID,
                 title = "Sinal do sensor ausente",
                 body = "Última leitura há $minutesSinceLastReading min. Verifique seu sensor.",
-                enableCarVoice = enableCarVoice
+                enableCarVoice = enableCarVoice,
+                bypassCooldown = false
             )
             return
         }
@@ -94,13 +98,15 @@ class AlertNotifier @Inject constructor(
                 id = HYPO_NOTIFICATION_ID,
                 title = "Alerta de Hipoglicemia (${glucoseValue.toInt()} mg/dL)",
                 body = "Glicose abaixo de ${hypoThreshold.toInt()} mg/dL. Ingira ${carConfig.quickCarbGrams.toInt()}g de carboidrato rápido.",
-                enableCarVoice = enableCarVoice
+                enableCarVoice = enableCarVoice,
+                bypassCooldown = bypassCooldown
             )
             glucoseValue > hyperThreshold -> sendCarReadyNotification(
                 id = HYPER_NOTIFICATION_ID,
                 title = "Alerta de Hiperglicemia (${glucoseValue.toInt()} mg/dL)",
                 body = "Glicose acima de ${hyperThreshold.toInt()} mg/dL. Hidrate-se e verifique insulina ativa.",
-                enableCarVoice = enableCarVoice
+                enableCarVoice = enableCarVoice,
+                bypassCooldown = bypassCooldown
             )
         }
     }
@@ -118,10 +124,11 @@ class AlertNotifier @Inject constructor(
         id: Int,
         title: String,
         body: String,
-        enableCarVoice: Boolean
+        enableCarVoice: Boolean,
+        bypassCooldown: Boolean = false
     ) {
         val now = System.currentTimeMillis()
-        if (!canNotify(id, now)) return
+        if (!bypassCooldown && !canNotify(id, now)) return
         val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("metabolic://home"), context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

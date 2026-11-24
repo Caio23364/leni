@@ -3,8 +3,10 @@ package com.libre.metabolic.ui.screens.tools
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodProductInfo
+import com.libre.metabolic.data.remote.FoodQueryCorrector
 import com.libre.metabolic.data.remote.MedicationLabelInfo
 import com.libre.metabolic.data.remote.OpenFdaClient
 import com.libre.metabolic.data.remote.OpenFoodFactsClient
@@ -33,6 +35,11 @@ data class ToolsUiState(
     val activeInsulinDeducted: Double = 0.0,
     val totalBolus: Double = 0.0,
     val isHighDoseWarning: Boolean = false,
+    val foodSearchQuery: String = "",
+    val liveDidYouMean: List<String> = emptyList(),
+    val searchResults: List<FoodProductInfo> = emptyList(),
+    val tacoSnippet: String? = null,
+    val hasSearchedFood: Boolean = false,
     val isScanningLookup: Boolean = false,
     val scannedProduct: FoodProductInfo? = null,
     val scannerError: String? = null,
@@ -47,6 +54,7 @@ data class ToolsUiState(
 class ToolsViewModel @Inject constructor(
     private val openFoodFactsClient: OpenFoodFactsClient,
     private val openFdaClient: OpenFdaClient,
+    private val tacoKnowledgeBase: TacoKnowledgeBase,
     private val repository: MetabolicRepository,
     private val preferencesManager: PreferencesManager
 ) : ViewModel() {
@@ -87,9 +95,101 @@ class ToolsViewModel @Inject constructor(
     fun updateFsi(value: String) = updateAndRecalculate { copy(fsiInput = value) }
     fun updateMedicationQuery(value: String) = _uiState.update { it.copy(medicationQuery = value) }
 
+    fun updateFoodSearchQuery(value: String) {
+        val suggestions = if (value.trim().any { !it.isDigit() }) {
+            FoodQueryCorrector.suggestCorrections(value)
+        } else emptyList()
+
+        _uiState.update {
+            it.copy(
+                foodSearchQuery = value,
+                liveDidYouMean = suggestions,
+                scannerError = null
+            )
+        }
+    }
+
+    fun applyDidYouMeanAndSearch(suggestion: String) {
+        _uiState.update {
+            it.copy(
+                foodSearchQuery = suggestion,
+                liveDidYouMean = emptyList()
+            )
+        }
+        searchFoodByName(suggestion)
+    }
+
+    fun searchFoodByName(overrideQuery: String? = null) {
+        val query = (overrideQuery ?: _uiState.value.foodSearchQuery).trim()
+        if (query.isBlank()) return
+
+        // If user typed a pure numeric barcode (8..14 digits), use direct barcode lookup
+        if (query.all { it.isDigit() } && query.length in 8..14) {
+            lookupBarcode(query)
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isScanningLookup = true,
+                    scannerError = null,
+                    mealSavedMessage = null,
+                    hasSearchedFood = true
+                )
+            }
+            val tacoText = runCatching { tacoKnowledgeBase.search(query) }.getOrNull()?.takeIf { it.isNotBlank() }
+            openFoodFactsClient.searchProductsByName(query)
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(
+                            isScanningLookup = false,
+                            searchResults = res.products,
+                            liveDidYouMean = res.didYouMean,
+                            tacoSnippet = tacoText,
+                            scannerError = if (res.products.isEmpty() && tacoText == null) {
+                                "Nenhum produto encontrado para \"$query\"."
+                            } else null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val suggestions = FoodQueryCorrector.suggestCorrections(query)
+                    _uiState.update {
+                        it.copy(
+                            isScanningLookup = false,
+                            searchResults = emptyList(),
+                            liveDidYouMean = suggestions,
+                            tacoSnippet = tacoText,
+                            scannerError = if (tacoText == null) err.message else null
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectSearchedProduct(product: FoodProductInfo) {
+        val suggestedCarbs = product.carbsPerServing ?: product.netCarbsPer100g
+        updateAndRecalculate {
+            copy(
+                scannedProduct = product,
+                searchResults = emptyList(),
+                mealSavedMessage = null,
+                carbsInput = suggestedCarbs.roundToInt().toString()
+            )
+        }
+    }
+
     fun lookupBarcode(barcode: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanningLookup = true, scannerError = null, mealSavedMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isScanningLookup = true,
+                    scannerError = null,
+                    mealSavedMessage = null,
+                    searchResults = emptyList()
+                )
+            }
             openFoodFactsClient.fetchProduct(barcode)
                 .onSuccess { product ->
                     val suggestedCarbs = product.carbsPerServing ?: product.netCarbsPer100g

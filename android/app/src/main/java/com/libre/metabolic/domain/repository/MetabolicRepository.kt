@@ -1,5 +1,6 @@
 package com.libre.metabolic.domain.repository
 
+import com.libre.metabolic.data.health.HealthConnectSyncSummary
 import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
@@ -21,6 +22,7 @@ interface MetabolicRepository {
     suspend fun getTimeline(): Result<List<TimelineEvent>>
     suspend fun syncLibre(): Result<Unit>
     suspend fun syncHealthConnectToBackend(): Result<Int>
+    suspend fun syncHealthConnectDetailed(): Result<HealthConnectSyncSummary>
     suspend fun calibrateGlucose(value: Double): Result<Unit>
     suspend fun recordMeal(carbs: Double?, description: String?): Result<Unit>
     suspend fun recordInsulin(units: Double?, type: String): Result<Unit>

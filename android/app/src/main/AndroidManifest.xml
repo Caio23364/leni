@@ -9,9 +9,10 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Health Connect Permissions -->
     <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
     <uses-permission android:name="android.permission.health.READ_WEIGHT" />
@@ -19,12 +20,16 @@
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.android.vending" />
         <intent>
             <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
             <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+        </intent>
+        <intent>
+            <action android:name="android.health.connect.action.MANAGE_HEALTH_PERMISSIONS" />
         </intent>
     </queries>
 
@@ -55,7 +60,6 @@
                 <data android:scheme="metabolic" />
             </intent-filter>
 
-            <!-- Health Connect rationale intent (Android <= 13) -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
@@ -65,9 +69,8 @@
                 android:resource="@array/health_permissions" />
         </activity>
 
-        <!-- Android 14+ Health Connect permission rationale -->
         <activity-alias
-            android:name=".ViewPermissionUsageActivity"
+            android:name="ViewPermissionUsageActivity"
             android:exported="true"
             android:targetActivity=".MainActivity"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
@@ -77,7 +80,26 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Disable default WorkManager initializer for HiltWorkerFactory -->
+        <activity-alias
+            android:name="PreUOnboardingActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="com.google.android.apps.healthdata.permission.START_ONBOARDING">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_ONBOARDING" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="UAndAboveOnboardingActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.health.START_ONBOARDING">
+            <intent-filter>
+                <action android:name="android.health.connect.action.SHOW_ONBOARDING" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -89,7 +111,6 @@
                 tools:node="remove" />
         </provider>
 
-        <!-- Glance Widget Receiver -->
         <receiver
             android:name=".widget.GlucoseGlanceWidgetReceiver"
             android:exported="true">
@@ -111,7 +132,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Android Auto Meta-Data & CarAppService -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

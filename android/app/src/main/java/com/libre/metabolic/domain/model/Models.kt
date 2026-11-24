@@ -27,7 +27,8 @@ enum class TimeRangeFilter(val label: String, val hours: Long) {
     THREE_HOURS("3h", 3),
     SIX_HOURS("6h", 6),
     TWELVE_HOURS("12h", 12),
-    TWENTY_FOUR_HOURS("24h", 24)
+    TWENTY_FOUR_HOURS("24h", 24),
+    SEVEN_DAYS("7d", 24 * 7)
 }
 
 data class GlucoseReading(
@@ -35,7 +36,8 @@ data class GlucoseReading(
     val timestamp: Instant,
     val value: Double,
     val trend: GlucoseTrend,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val isCalibration: Boolean = false
 )
 
 data class PredictionPoint(

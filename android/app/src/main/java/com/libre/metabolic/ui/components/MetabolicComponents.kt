@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Medication
@@ -118,6 +119,7 @@ fun GlucoseHeroCard(
     targetMin: Double,
     targetMax: Double,
     isSyncing: Boolean,
+    hasRemoteSensorsEnabled: Boolean = true,
     onCardClick: () -> Unit,
     onSyncClick: () -> Unit,
     onMealClick: () -> Unit,
@@ -208,9 +210,10 @@ fun GlucoseHeroCard(
                             .background(glucoseColor.copy(alpha = pulseAlpha), CircleShape)
                     )
                 }
+                val capPrefix = if (latestReading?.isCalibration == true) "${stringResource(R.string.chart_capillary_tag)} • " else ""
                 Text(
                     text = if (minsAgo != null) {
-                        stringResource(R.string.last_reading_ago, minsAgo)
+                        capPrefix + stringResource(R.string.last_reading_ago, minsAgo)
                     } else {
                         stringResource(R.string.tap_to_calibrate)
                     },
@@ -245,14 +248,22 @@ fun GlucoseHeroCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Button(onClick = onSyncClick, enabled = !isSyncing) {
-                    if (isSyncing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.Sync, contentDescription = stringResource(R.string.action_sync), modifier = Modifier.size(18.dp))
+                if (hasRemoteSensorsEnabled) {
+                    Button(onClick = onSyncClick, enabled = !isSyncing) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Sync, contentDescription = stringResource(R.string.action_sync), modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSyncing) stringResource(R.string.action_syncing) else stringResource(R.string.action_sync))
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isSyncing) stringResource(R.string.action_syncing) else stringResource(R.string.action_sync))
+                } else {
+                    Button(onClick = onCardClick) {
+                        Icon(Icons.Default.Bloodtype, contentDescription = stringResource(R.string.action_capillary), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_capillary))
+                    }
                 }
                 OutlinedButton(onClick = onMealClick) {
                     Icon(Icons.Default.Restaurant, contentDescription = stringResource(R.string.action_meal), modifier = Modifier.size(18.dp))

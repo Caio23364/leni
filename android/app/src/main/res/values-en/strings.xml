@@ -19,6 +19,7 @@
 
     <string name="action_sync">Sync</string>
     <string name="action_syncing">Syncing...</string>
+    <string name="action_capillary">Fingerstick</string>
     <string name="action_meal">Meal</string>
     <string name="action_insulin">Insulin</string>
     <string name="action_save">Save</string>
@@ -41,6 +42,10 @@
 
     <!-- Home & Chart & Dialogs -->
     <string name="home_chart_title">Glucose Curve</string>
+    <string name="home_hypo_banner">🚨 Low glucose (%1$d mg/dL • alert %2$d). Consume fast-acting carbs!</string>
+    <string name="home_hyper_banner">⚠️ High glucose (%1$d mg/dL • alert %2$d). Stay hydrated and check correction.</string>
+    <string name="home_hidden_all_title">Minimalist Home Screen</string>
+    <string name="home_hidden_all_sub">All home blocks are hidden. Re-enable them in Settings &gt; Customize.</string>
     <string name="home_timeline_title">Recent Events</string>
     <string name="home_timeline_empty_title">No events recorded</string>
     <string name="home_timeline_empty_subtitle">Add meals, insulin, or sync your sensor above.</string>
@@ -51,6 +56,8 @@
     <string name="chart_empty">No readings available for this time range.</string>
     <string name="chart_selected_point">Selected: %1$d mg/dL %2$s at %3$s</string>
     <string name="chart_target_range">Target: %1$d–%2$d mg/dL</string>
+    <string name="chart_legend_capillary">○ Capillary</string>
+    <string name="chart_capillary_tag">Fingerstick</string>
     <string name="chart_legend_meal">● Meal</string>
     <string name="chart_legend_insulin">● Insulin</string>
     <string name="event_at_time">%1$s at %2$s</string>
@@ -102,6 +109,11 @@
     <string name="tools_tab_sensors">Sensors</string>
     <string name="tools_tab_labels">Labels</string>
     <string name="tools_calc_title">Meal Insulin Calculator</string>
+    <string name="tools_food_search_hint">Search food or product (e.g. bread, rice, yogurt)</string>
+    <string name="tools_food_search_btn">Search product</string>
+    <string name="tools_did_you_mean">Did you mean:</string>
+    <string name="tools_search_results_title">%1$d products found (tap to select)</string>
+    <string name="tools_taco_local_match">Local Reference — TACO Table</string>
     <string name="tools_scan_barcode">Scan Barcode (Open Food Facts)</string>
     <string name="tools_register_meal">Log Meal to Diary</string>
     <string name="tools_carbs_label">Meal carbohydrates (g)</string>
@@ -172,10 +184,19 @@
     <string name="settings_hc_grant">Grant Permissions</string>
     <string name="settings_hc_import_now">Import Now</string>
     <string name="settings_hc_manage">Manage</string>
+    <string name="hc_perm_glucose">Glucose</string>
+    <string name="hc_perm_sleep">Sleep</string>
+    <string name="hc_perm_steps">Steps</string>
+    <string name="hc_perm_heart_rate">Heart Rate</string>
+    <string name="hc_perm_exercise">Exercise</string>
+    <string name="hc_perm_hrv">HRV</string>
+    <string name="hc_perm_weight">Weight</string>
+    <string name="hc_perm_height">Height</string>
 
     <string name="settings_targets_title">Glycemic Targets &amp; Alerts (mg/dL)</string>
     <string name="settings_target_min">Target Min (Hypo)</string>
     <string name="settings_target_max">Target Max (Hyper)</string>
+    <string name="settings_hypo_alert">Hypo Alert</string>
     <string name="settings_hyper_alert">Severe Hyper Alert</string>
     <string name="settings_alerts_enable">Enable glycemic alert notifications</string>
 
@@ -205,7 +226,9 @@
     <string name="custom_mod_patterns_title">Insights &amp; Pattern Engine</string>
     <string name="custom_mod_patterns_sub">Contextual questions and physiological correlations on Home</string>
     <string name="custom_mod_barcode_title">Barcode Scanner</string>
-    <string name="custom_mod_barcode_sub">Camera button and Open Food Facts lookup in Calculator</string>
+    <string name="custom_mod_barcode_sub">Camera button inside Calculator</string>
+    <string name="custom_mod_food_search_title">Food Search by Name</string>
+    <string name="custom_mod_food_search_sub">Natural name search with spell-check &amp; TACO lookup</string>
     <string name="custom_mod_openfda_title">Medication Labels (OpenFDA)</string>
     <string name="custom_mod_openfda_sub">Drug lookup and glycemic notes tab inside Guide</string>
     <string name="custom_nav_title">Bottom Navigation Bar</string>
