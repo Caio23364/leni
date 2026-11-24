@@ -167,6 +167,7 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
+        private val UPDATE_CHECK_ENABLED_KEY = booleanPreferencesKey("update_check_enabled")
 
         private val RAPID_INSULIN_NAME_KEY = stringPreferencesKey("insulin_rapid_name")
         private val RAPID_ONSET_MIN_KEY = intPreferencesKey("insulin_rapid_onset_min")
@@ -210,6 +211,14 @@ class PreferencesManager @Inject constructor(
         prefs[AI_BASE_URL_KEY]?.takeIf { u -> u.isNotBlank() } ?: preset.defaultBaseUrl
     }
     val lastAiInsightRunMsFlow: Flow<Long> = context.dataStore.data.map { it[LAST_AI_INSIGHT_RUN_MS_KEY] ?: 0L }
+
+    val updateCheckEnabledFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[UPDATE_CHECK_ENABLED_KEY] ?: true
+    }
+
+    suspend fun setUpdateCheckEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[UPDATE_CHECK_ENABLED_KEY] = enabled }
+    }
 
     val libreEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[LIBRE_ENABLED_KEY] ?: true }
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }

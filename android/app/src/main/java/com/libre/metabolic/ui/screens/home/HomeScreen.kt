@@ -1,5 +1,7 @@
 package com.libre.metabolic.ui.screens.home
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
     val alertConfig by viewModel.alertConfig.collectAsStateWithLifecycle()
     val insulinRegimen by viewModel.insulinRegimen.collectAsStateWithLifecycle()
     val hasRemoteSensorsEnabled by viewModel.hasRemoteSensorsEnabled.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var showCalibrateDialog by remember { mutableStateOf(false) }
     var showMealDialog by remember { mutableStateOf(false) }
@@ -97,6 +101,47 @@ fun HomeScreen(viewModel: HomeViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            state.availableUpdate?.let { update ->
+                item(key = "github_update_banner") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "🚀 Nova versão disponível: ${update.latestVersion}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (update.releaseNotes.isNotBlank()) {
+                                Text(
+                                    text = update.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                                    }
+                                }) {
+                                    Text("Baixar no GitHub")
+                                }
+                                TextButton(onClick = viewModel::dismissUpdateBanner) {
+                                    Text("Depois")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (isSickDay) {
                 item(key = "sick_day_banner") {
                     BannerAlert(text = stringResource(R.string.sick_day_banner), accentColor = GlucoseHyper)

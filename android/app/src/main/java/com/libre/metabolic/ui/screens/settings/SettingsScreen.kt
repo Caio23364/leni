@@ -1247,6 +1247,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
     val savedModel by viewModel.geminiModel.collectAsStateWithLifecycle()
     val uiCustom by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val updateCheckEnabled by viewModel.updateCheckEnabled.collectAsStateWithLifecycle()
 
     var selectedPreset by remember(savedPreset) { mutableStateOf(savedPreset) }
     var baseUrlText by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }

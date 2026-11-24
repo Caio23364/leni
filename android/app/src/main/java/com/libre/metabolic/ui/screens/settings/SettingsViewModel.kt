@@ -15,6 +15,7 @@ import com.libre.metabolic.data.local.LibreViewImporter
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.SettingsBackupManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
+import com.libre.metabolic.data.remote.GithubUpdateChecker
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import com.libre.metabolic.worker.GlucoseSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,11 +55,39 @@ class SettingsViewModel @Inject constructor(
     private val healthConnectManager: HealthConnectManager,
     private val repository: MetabolicRepository,
     private val backupManager: SettingsBackupManager,
-    private val libreViewImporter: LibreViewImporter
+    private val libreViewImporter: LibreViewImporter,
+    private val githubUpdateChecker: GithubUpdateChecker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    val updateCheckEnabled: StateFlow<Boolean> = preferencesManager.updateCheckEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setUpdateCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setUpdateCheckEnabled(enabled)
+        }
+    }
+
+    fun checkUpdateNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(statusMessage = "Verificando atualizações no GitHub...") }
+            githubUpdateChecker.checkForUpdate()
+                .onSuccess { info ->
+                    val msg = if (info != null) {
+                        "🚀 Nova versão disponível: ${info.latestVersion} (abra a Home para baixar)"
+                    } else {
+                        "✓ Você já está na versão mais recente."
+                    }
+                    _uiState.update { it.copy(statusMessage = msg) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(statusMessage = "Não foi possível verificar atualizações agora.") }
+                }
+        }
+    }
 
     val aiProviderPreset: StateFlow<AiProviderPreset> = preferencesManager.aiProviderPresetFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER)

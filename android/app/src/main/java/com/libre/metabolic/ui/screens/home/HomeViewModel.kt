@@ -6,6 +6,8 @@ import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
+import com.libre.metabolic.data.remote.AppUpdateInfo
+import com.libre.metabolic.data.remote.GithubUpdateChecker
 import kotlinx.coroutines.flow.combine
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.DashboardState
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -38,13 +41,15 @@ data class HomeUiState(
     val selectedRange: TimeRangeFilter = TimeRangeFilter.TWENTY_FOUR_HOURS,
     val insights: List<InsightItem> = emptyList(),
     val timeline: List<TimelineEvent> = emptyList(),
+    val availableUpdate: AppUpdateInfo? = null,
     val errorMessage: String? = null
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val repository: MetabolicRepository,
-    preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val githubUpdateChecker: GithubUpdateChecker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -79,6 +84,23 @@ class HomeViewModel @Inject constructor(
     init {
         refreshAll()
         startSixMinuteSensorLoop()
+        checkGithubUpdateIfEnabled()
+    }
+
+    private fun checkGithubUpdateIfEnabled() {
+        viewModelScope.launch {
+            val enabled = preferencesManager.updateCheckEnabledFlow.first()
+            if (!enabled) return@launch
+            githubUpdateChecker.checkForUpdate().onSuccess { info ->
+                if (info != null) {
+                    _uiState.update { it.copy(availableUpdate = info) }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(availableUpdate = null) }
     }
 
     private fun startSixMinuteSensorLoop() {
