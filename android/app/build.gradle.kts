@@ -18,7 +18,7 @@ val syncTacoKnowledgeBase by tasks.registering(Copy::class) {
 
 android {
     namespace = "com.libre.metabolic"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.leni.health"
@@ -26,7 +26,7 @@ android {
         targetSdk = 35
         val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = ciRunNumber
-        versionName = "1.0.$ciRunNumber"
+        versionName = "0.1.$ciRunNumber"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
