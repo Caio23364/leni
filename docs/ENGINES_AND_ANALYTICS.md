@@ -26,7 +26,8 @@
 5. [Streaks, Daily Totals & Curve Downsampling](#5-streaks-daily-totals--curve-downsampling)
 6. [Pattern Engine & Physiological Correlations (`PatternEngine`)](#6-pattern-engine--physiological-correlations-patternengine)
 7. [Metabolic Profile, BMI (`kg/m²`) & Native AGP PDF](#7-metabolic-profile-bmi-kgm²--native-agp-pdf)
-8. [Clinical & Scientific References](#8-clinical--scientific-references)
+8. [Glycemia Risk Index (`GRI` + Zones A–E) & Time in Tight Range (`TITR 70–140 mg/dL`)](#8-glycemia-risk-index-gri--zones-ae--time-in-tight-range-titr-70140-mgdl)
+9. [Clinical & Scientific References](#9-clinical--scientific-references)
 
 ---
 
@@ -229,21 +230,52 @@ Entering your **age, weight, and height** (or importing weight/height automatica
 
 ---
 
-## 8. Clinical & Scientific References
+## 8. Glycemia Risk Index (`GRI` + Zones A–E) & Time in Tight Range (`TITR 70–140 mg/dL`)
+
+### 🟢 Layman's Explanation
+- **GRI (Glycemia Risk Index — Single Risk Score `0–100`):** Standard TIR treats every reading outside 70–180 mg/dL almost equally, even though a severe low below **54 mg/dL** is far more immediately dangerous than a mild high of 190 mg/dL! Created by Klonoff et al. (2023) with 330 international diabetes clinicians, **GRI** combines your highs and lows into one score from **0 (best) to 100 (highest risk)**, heavily weighting dangerous hypoglycemia (`< 54` and `54–69 mg/dL`) and severe highs (`> 250 mg/dL`). Lower is better:
+  - **Zone A (`0–20`):** Excellent low-risk control
+  - **Zone B (`21–40`):** Good control
+  - **Zone C (`41–60`):** Moderate risk — focus on smoothing extremes
+  - **Zone D (`61–80`) / Zone E (`81–100`):** High risk — review severe hypo/hyper patterns with your clinician
+- **TITR (Time in Tight Range — `70–140 mg/dL`):** Measures how much of the day your glucose stayed in the narrower, natural **non-diabetic normoglycemic band** (`70–140 mg/dL`). Recent large prospective studies (2024–2025) show TITR differentiates true glucose stability even when standard TIR (`70–180`) is already above 70%, with modern consensus aiming for **$> 50\%$** when using advanced therapies.
+
+### 🔬 Detailed Technical & Mathematical Breakdown
+Implemented in [`AnalyticsEngine.calculateMetrics`](../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt) and surfaced in [`MetricsScreen`](../android/app/src/main/java/com/libre/metabolic/ui/screens/metrics/MetricsScreen.kt), [`AgpPdfExporter`](../android/app/src/main/java/com/libre/metabolic/data/local/AgpPdfExporter.kt), and the Gemini AI Copilot:
+
+- **Time in Tight Range (`TITR`):**
+
+```math
+\text{TITR (\%)} = \frac{|\{x_i : 70.0 \le x_i \le 140.0\}|}{N} \times 100
+```
+
+- **Glycemia Risk Index (`GRI`, Klonoff et al. 2023, `PMC10012056`):**
+  Let $\text{VLow} = \%\text{ readings} < 54.0$, $\text{Low} = \%\text{ readings} \in [54.0, 70.0)$, $\text{High} = \%\text{ readings} \in (180.0, 250.0]$, and $\text{VHigh} = \%\text{ readings} > 250.0$:
+
+```math
+\text{GRI} = \min\Bigl(100.0,\; (3.0 \times \text{VLow}) + (2.4 \times \text{Low}) + (1.6 \times \text{VHigh}) + (0.8 \times \text{High})\Bigr)
+```
+
+  - **Clinical Risk Quintiles:** Zone `A` (`0–20`), Zone `B` (`>20–40`), Zone `C` (`>40–60`), Zone `D` (`>60–80`), Zone `E` (`>80–100`).
+  - Note: GRI always uses the validated international clinical cutoffs (`<54`, `54..<70`, `>180..250`, `>250 mg/dL`) regardless of personalized TIR display targets, matching published RCT benchmarks (`r = -0.92` vs. TIR).
+
+---
+
+## 9. Clinical & Scientific References
+
+*(Open-access papers retrieved via **Europe PMC**: please review terms at https://europepmc.org/ and verify individual article licenses before redistribution.)*
 
 1. **ATTD International Consensus on Time in Range (TIR, TBR, TAR, CV ≤ 36%):**
-   Battelino T, Danne T, Bergenstal RM, et al. *Clinical Targets for Continuous Glucose Monitoring Data Interpretation: Recommendations From the International Consensus on Time in Range.* **Diabetes Care.** 2019;42(8):1593–1603. DOI: [10.2337/dci19-0028](https://doi.org/10.2337/dci19-0028)
-2. **Glucose Management Indicator (GMI Formula: `3.31 + 0.02392 × mean_mg/dL`):**
+   Battelino T, Danne T, Bergenstal RM, et al. *Clinical Targets for Continuous Glucose Monitoring Data Interpretation: Recommendations From the International Consensus on Time in Range.* **Diabetes Care.** 2019;42(8):1593–1603. DOI: [10.2337/dci19-0028](https://doi.org/10.2337/dci19-0028) • [Europe PMC (PMC6973648)](https://europepmc.org/article/PMC/PMC6973648)
+2. **Glycemia Risk Index (`GRI`, Formula `3.0·VLow + 2.4·Low + 1.6·VHigh + 0.8·High`, Zones A–E):**
+   Klonoff DC, Wang J, Rodbard D, et al. *A Glycemia Risk Index (GRI) of Hypoglycemia and Hyperglycemia for Continuous Glucose Monitoring Validated by Clinician Ratings.* **J Diabetes Sci Technol.** 2023. DOI: [10.1177/19322968221085273](https://doi.org/10.1177/19322968221085273) • [Europe PMC (PMC10012056)](https://europepmc.org/article/PMC/PMC10012056)
+3. **GRI Validation Across WISDM & DIAMOND Randomized Controlled Trials + Glycemic Variability Interaction:**
+   *Performance of the Glycemia Risk Index in Evaluating Clinical Outcomes: Analysis of the CGM Data From Two Large Randomized Controlled Trials.* **J Diabetes Sci Technol.** 2023. DOI: [10.1177/19322968211072711](https://doi.org/10.1177/19322968211072711) • [Europe PMC (PMC10091421)](https://europepmc.org/article/PMC/PMC10091421); *Impact of glucose variability on the assessment of the glycemia risk index (GRI) and classic glycemic metrics.* **Endocrine.** 2023. DOI: [10.1007/s12020-023-03511-7](https://doi.org/10.1007/s12020-023-03511-7) • [Europe PMC (PMC10618378)](https://europepmc.org/article/PMC/PMC10618378)
+4. **Time in Tight Range (`TITR`, 70–140 mg/dL) Mortality & Normoglycemia Targets (`>50%`):**
+   *Impact of time in tight range on all-cause and cardiovascular mortality in type 2 diabetes: A prospective cohort study* (n=6,061, 10.9y follow-up). **Diabetes Obes Metab.** 2025. DOI: [10.1111/dom.16212](https://doi.org/10.1111/dom.16212) • [Europe PMC (PMC11885067)](https://europepmc.org/article/PMC/PMC11885067); *Utility of time in tight range (TITR) in evaluating metabolic control...* **Endocrine.** 2024. DOI: [10.1007/s12020-024-03881-6](https://doi.org/10.1007/s12020-024-03881-6) • [Europe PMC (PMC11489309)](https://europepmc.org/article/PMC/PMC11489309); *Using Time in Tight Glucose Range as a Health-Promoting Strategy...* **Diabetes Care.** 2025. DOI: [10.2337/dci24-0058](https://doi.org/10.2337/dci24-0058) • [Europe PMC (PMC11664192)](https://europepmc.org/article/PMC/PMC11664192)
+5. **Glucose Management Indicator (`GMI = 3.31 + 0.02392 × mean_mg/dL`):**
    Bergenstal RM, Beck RW, Close KL, et al. *Glucose Management Indicator (GMI): A New Term for Estimating A1C From Continuous Glucose Monitoring.* **Diabetes Care.** 2018;41(11):2275–2280. DOI: [10.2337/dc18-1581](https://doi.org/10.2337/dc18-1581)
-3. **Glycemic Goals & Level 1 / Level 2 Hypoglycemia & Hyperglycemia Thresholds (`<70`, `<54`, `>180`, `>250 mg/dL`):**
-   American Diabetes Association (ADA). *Standards of Care in Diabetes — Glycemic Goals and Hypoglycemia.* **Diabetes Care** (Annual Updates). [diabetesjournals.org/care](https://diabetesjournals.org/care)
-4. **Brazilian Diabetes Guidelines & Carb Counting Concepts:**
-   Sociedade Brasileira de Diabetes (SBD). *Diretrizes da Sociedade Brasileira de Diabetes.* [diretriz.diabetes.org.br](https://diretriz.diabetes.org.br)
-5. **Bolus Math, Sensitivity (FSI/ISF), ICR & Insulin on Board (IOB / 4h DIA):**
-   Walsh J, Roberts R. *Pumping Insulin: Everything You Need to Succeed on an Insulin Pump.* Torrey Pines Press (Standard bolus/IOB linear & curvilinear decay clinical frameworks).
-6. **BMI Adult Classification Cutoffs (`18.5 / 25.0 / 30.0 kg/m²`):**
-   World Health Organization (WHO). *A healthy lifestyle — WHO recommendations (Body Mass Index - BMI).* [who.int](https://www.who.int/europe/news-room/fact-sheets/item/a-healthy-lifestyle---who-recommendations)
-7. **Sleep Deprivation, Exercise & Physiological Glucose Interactions:**
-   Donga E, et al. *A single night of partial sleep deprivation induces insulin resistance.* **J Clin Endocrinol Metab.** 2010;95(6):2963–2968; Colberg SR, et al. *Physical Activity/Exercise and Diabetes: A Position Statement of the ADA.* **Diabetes Care.** 2016;39(11):2065–2079.
-8. **Brazilian Food Composition Database (TACO RAG):**
-   NEPA — Núcleo de Estudos e Pesquisas em Alimentação / UNICAMP. *Tabela Brasileira de Composição de Alimentos (TACO), 4ª Edição revisada e ampliada.*
+6. **Glycemic Goals, Insulin-on-Board (IOB) & Hypoglycemia Thresholds:**
+   American Diabetes Association (ADA). *Standards of Care in Diabetes.* [diabetesjournals.org/care](https://diabetesjournals.org/care); Sociedade Brasileira de Diabetes (SBD). [diretriz.diabetes.org.br](https://diretriz.diabetes.org.br); *Dynamic Rule-Based Algorithm to Tune Insulin-on-Board Constraints...* **J Healthc Eng.** 2020. DOI: [10.1155/2020/1414597](https://doi.org/10.1155/2020/1414597) • [Europe PMC (PMC7201789)](https://europepmc.org/article/PMC/PMC7201789)
+7. **BMI Adult Classification (`18.5 / 25.0 / 30.0 kg/m²`), Sleep/Exercise Physiology & TACO Food Composition:**
+   World Health Organization (WHO) BMI cutoffs; Donga E et al. *J Clin Endocrinol Metab.* 2010;95(6):2963–2968; Colberg SR et al. *Diabetes Care.* 2016;39(11):2065–2079; NEPA/UNICAMP *TACO 4th Edition*.

@@ -220,6 +220,30 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
             }
         }
 
+        item {
+            val griAccent = when {
+                metrics.gri <= 40.0 -> GlucoseInRange
+                metrics.gri <= 60.0 -> GlucoseHyper
+                else -> GlucoseHypo
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MetricSummaryCard(
+                    title = stringResource(R.string.metrics_titr_title),
+                    value = "${metrics.titr}%",
+                    subtitle = stringResource(R.string.metrics_titr_sub),
+                    accentColor = if (metrics.titr >= 50.0) GlucoseInRange else GlucoseHyper,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricSummaryCard(
+                    title = stringResource(R.string.metrics_gri_title),
+                    value = "${metrics.gri} (${metrics.griZone})",
+                    subtitle = stringResource(R.string.metrics_gri_sub, metrics.griZone),
+                    accentColor = griAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         profile.bmi?.let { bmiVal ->
             item {
                 val bmiCategory = when {

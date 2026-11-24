@@ -542,7 +542,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Insulina Ativa (IOB): ${iob.activeUnits} U (${iob.durationLeftMinutes} min restantes, DIA ${regimen.rapidDurationMinutes} min)
                     - Insulina Rápida do usuário: $rapidSummary
                     - Insulina Basal do usuário: $basalSummary
-                    - TIR 24h: ${metrics.tir}% | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
+                    - TIR 24h: ${metrics.tir}% | TITR (70-140): ${metrics.titr}% | GRI: ${metrics.gri} (Zona ${metrics.griZone}) | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
                     $photoGuidance
@@ -668,6 +668,9 @@ class MetabolicRepositoryImpl @Inject constructor(
                 ToolExecutionResult(
                     output = buildJsonObject {
                         put("tir_14d_percent", dash?.metrics?.tir ?: 0.0)
+                        put("titr_70_140_14d_percent", dash?.metrics?.titr ?: 0.0)
+                        put("gri_14d_score", dash?.metrics?.gri ?: 0.0)
+                        put("gri_14d_zone", dash?.metrics?.griZone ?: "A")
                         put("cv_14d_percent", dash?.metrics?.cv ?: 0.0)
                         put("gmi_14d_percent", dash?.metrics?.gmi ?: 0.0)
                         put("mean_14d_mg_dl", dash?.metrics?.mean ?: 0.0)

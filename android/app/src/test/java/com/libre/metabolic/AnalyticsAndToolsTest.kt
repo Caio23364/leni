@@ -340,4 +340,28 @@ class AnalyticsAndToolsTest {
         assertEquals(15.3, ToolsViewModel.calculateScaledCarbs(product, PortionBasis.SERVING, 1.5), 0.05)
         assertEquals(10.0, ToolsViewModel.calculateScaledCarbs(product, PortionBasis.PER_100G, 2.0), 0.05)
     }
+
+    @Test
+    fun `analytics computes Klonoff GRI score zones and tight range TITR`() {
+        // 10 readings:
+        // 1 very low (<54): 10% -> *3.0 = 30.0
+        // 1 low (54..<70): 10% -> *2.4 = 24.0
+        // 4 tight in-range (70..140): 40% TITR
+        // 1 upper in-range (160): TIR = 50%
+        // 2 high (>180..250): 20% -> *0.8 = 16.0
+        // 1 very high (>250): 10% -> *1.6 = 16.0
+        // Total GRI = 30 + 24 + 16 + 16 = 86.0 -> Zone E (>80)
+        val readings = listOf(48.0, 62.0, 95.0, 110.0, 125.0, 138.0, 160.0, 200.0, 220.0, 280.0)
+        val metrics = AnalyticsEngine.calculateMetrics(readings)
+        assertEquals(50.0, metrics.tir, 0.1)
+        assertEquals(40.0, metrics.titr, 0.1)
+        assertEquals(86.0, metrics.gri, 0.1)
+        assertEquals("E", metrics.griZone)
+
+        // Ideal normoglycemia: 100% inside 70..140 -> TITR=100%, GRI=0.0, Zone A
+        val optimal = AnalyticsEngine.calculateMetrics(listOf(95.0, 105.0, 118.0, 132.0))
+        assertEquals(100.0, optimal.titr, 0.1)
+        assertEquals(0.0, optimal.gri, 0.1)
+        assertEquals("A", optimal.griZone)
+    }
 }

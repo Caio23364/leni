@@ -37,16 +37,32 @@ object AnalyticsEngine {
 
         val total = valid.size
         val inTarget = valid.count { it in targetMin..targetMax }
+        val inTightTarget = valid.count { it in 70.0..140.0 }
         val inHypo = valid.count { it < targetMin }
         val inSevereHypo = valid.count { it < 54.0 }
         val inHyper = valid.count { it > targetMax }
         val inSevereHyper = valid.count { it > 250.0 }
 
         val tir = (inTarget.toDouble() / total) * 100.0
+        val titr = (inTightTarget.toDouble() / total) * 100.0
         val hypo = (inHypo.toDouble() / total) * 100.0
         val severeHypo = (inSevereHypo.toDouble() / total) * 100.0
         val hyper = (inHyper.toDouble() / total) * 100.0
         val severeHyper = (inSevereHyper.toDouble() / total) * 100.0
+
+        // Glycemia Risk Index (Klonoff et al., J Diabetes Sci Technol 2023; PMC10012056)
+        val griVLow = (valid.count { it < 54.0 }.toDouble() / total) * 100.0
+        val griLow = (valid.count { it >= 54.0 && it < 70.0 }.toDouble() / total) * 100.0
+        val griHigh = (valid.count { it > 180.0 && it <= 250.0 }.toDouble() / total) * 100.0
+        val griVHigh = (valid.count { it > 250.0 }.toDouble() / total) * 100.0
+        val rawGri = ((3.0 * griVLow) + (2.4 * griLow) + (1.6 * griVHigh) + (0.8 * griHigh)).coerceIn(0.0, 100.0)
+        val griZone = when {
+            rawGri <= 20.0 -> "A"
+            rawGri <= 40.0 -> "B"
+            rawGri <= 60.0 -> "C"
+            rawGri <= 80.0 -> "D"
+            else -> "E"
+        }
 
         val mean = valid.average()
         val std = if (total > 1) {
@@ -59,6 +75,7 @@ object AnalyticsEngine {
 
         return DashboardMetrics(
             tir = round1(tir),
+            titr = round1(titr),
             hypo = round1(hypo),
             severeHypo = round1(severeHypo),
             hyper = round1(hyper),
@@ -66,6 +83,8 @@ object AnalyticsEngine {
             cv = round1(cv),
             mean = round1(mean),
             gmi = round1(gmi),
+            gri = round1(rawGri),
+            griZone = griZone,
             totalReadings = total
         )
     }

@@ -94,6 +94,10 @@ class AgpPdfExporter @Inject constructor(
                 canvas.drawText("• GMI (HbA1c estimada): ${m.gmi}%", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• Variabilidade Glicêmica (CV): ${m.cv}%  (Meta < 36%)", 48f, y, bodyPaint)
+                y += 22f
+                canvas.drawText("• Normoglicemia Estrita (TITR 70–140 mg/dL): ${m.titr}%  (Ref. > 50%)", 48f, y, bodyPaint)
+                y += 22f
+                canvas.drawText("• Índice de Risco Glicêmico (GRI): ${m.gri} — Zona ${m.griZone} (0–100, menor é melhor)", 48f, y, bodyPaint)
 
                 y += 40f
                 canvas.drawText("2. Resumo Recente & Perfil", 40f, y, sectionPaint)

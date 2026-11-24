@@ -122,7 +122,7 @@ Quer entender **cada motor, equação, correlação fisiológica e integração*
 
 | Guia | Assuntos Cobertos | Idiomas |
 | --- | --- | --- |
-| **🧠 Métricas Clínicas, Motores e Análises** | TIR / TBR / TAR, CV%, GMI (`HbA1c`), IOB linear 4h, Calculadora de Bolus, Lag Time do sensor, Nuvem de Predição (60 min), Modo Aprendizado 48h & `PatternEngine` (Picos, Hipo pós-prandial, Sono, Treino, HRV), IMC e PDF AGP | [🇧🇷 Português (BR)](docs/ENGINES_AND_ANALYTICS.pt-BR.md) • [🇺🇸 English](docs/ENGINES_AND_ANALYTICS.md) |
+| **🧠 Métricas Clínicas, Motores e Análises** | TIR / TBR / TAR, **TITR (70–140 mg/dL)**, **GRI (Zonas A–E)**, CV%, GMI (`HbA1c`), IOB por insulina do usuário, Calculadora de Bolus, Consumo de Canetas/Ampolas, Lag Time, Nuvem de Predição (60 min), `PatternEngine`, IMC e PDF AGP | [🇧🇷 Português (BR)](docs/ENGINES_AND_ANALYTICS.pt-BR.md) • [🇺🇸 English](docs/ENGINES_AND_ANALYTICS.md) |
 | **⚙️ Arquitetura, Integrações e Módulos** | Room DB v5 (365d), LibreLinkUp/Nightscout diretos, Google Health Connect (8/8 sinais), Importador Offline LibreView CSV/PDF, Scanner CameraX + Busca com `"Você quis dizer"` (Levenshtein), Bulas OpenFDA PT-BR→EN, Gemini 6 Tools + RAG TACO FTS4, Sync 15 min, Alertas e Android Auto | [🇧🇷 Português (BR)](docs/ARCHITECTURE_AND_MODULES.pt-BR.md) • [🇺🇸 English](docs/ARCHITECTURE_AND_MODULES.md) |
 
 ---

@@ -313,4 +313,8 @@
     <string name="insulin_no_consumption_data">Registre doses de insulina (ou informe a dose diária basal) para calcular a duração e o consumo mensal.</string>
     <string name="insulin_remaining_estimate">Atual: restam ~%1$sU (%2$sU usadas) • ~%3$s dias restantes</string>
     <string name="insulin_open_new_container">Abri nova caneta / ampola agora</string>
+    <string name="metrics_titr_title">TITR (70–140)</string>
+    <string name="metrics_titr_sub">Normoglicemia (Ref &gt; 50%)</string>
+    <string name="metrics_gri_title">GRI (Risco)</string>
+    <string name="metrics_gri_sub">Zona %1$s • Klonoff (0–100)</string>
 </resources>

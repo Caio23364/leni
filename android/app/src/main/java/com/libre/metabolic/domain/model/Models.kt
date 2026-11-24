@@ -63,6 +63,7 @@ data class InsulinMarker(
 
 data class DashboardMetrics(
     val tir: Double = 0.0,
+    val titr: Double = 0.0,
     val hypo: Double = 0.0,
     val severeHypo: Double = 0.0,
     val hyper: Double = 0.0,
@@ -70,6 +71,8 @@ data class DashboardMetrics(
     val cv: Double = 0.0,
     val mean: Double = 0.0,
     val gmi: Double = 0.0,
+    val gri: Double = 0.0,
+    val griZone: String = "A",
     val totalReadings: Int = 0
 )
 

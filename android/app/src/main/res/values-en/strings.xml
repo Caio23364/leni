@@ -313,4 +313,8 @@
     <string name="insulin_no_consumption_data">Log insulin doses (or enter your fixed daily basal dose) to estimate lifespan and monthly supply.</string>
     <string name="insulin_remaining_estimate">Current: ~%1$sU left (%2$sU used) • ~%3$s days remaining</string>
     <string name="insulin_open_new_container">Opened a new pen / vial now</string>
+    <string name="metrics_titr_title">TITR (70–140)</string>
+    <string name="metrics_titr_sub">Tight normoglycemia (&gt; 50%)</string>
+    <string name="metrics_gri_title">GRI (Risk)</string>
+    <string name="metrics_gri_sub">Zone %1$s • Klonoff (0–100)</string>
 </resources>
