@@ -34,12 +34,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -55,16 +58,25 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         }
     }
 
+    val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        uri?.let {
-            val tempFile = File(context.cacheDir, "meal_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(it)?.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            viewModel.sendMessage(inputText, tempFile)
+        uri?.let { selectedUri ->
+            val textToSend = inputText
             inputText = ""
+            scope.launch(Dispatchers.IO) {
+                val oneHourAgo = System.currentTimeMillis() - 3600_000L
+                context.cacheDir.listFiles { file ->
+                    file.name.startsWith("meal_") && file.name.endsWith(".jpg") && file.lastModified() < oneHourAgo
+                }?.forEach { it.delete() }
+
+                val tempFile = File(context.cacheDir, "meal_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(selectedUri)?.use { input ->
+                    tempFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                viewModel.sendMessage(textToSend, tempFile)
+            }
         }
     }
 

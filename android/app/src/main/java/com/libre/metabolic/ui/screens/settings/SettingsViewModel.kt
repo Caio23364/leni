@@ -191,8 +191,10 @@ class SettingsViewModel @Inject constructor(
         weightStr: String
     ) {
         viewModelScope.launch {
-            val tMin = targetMinStr.toDoubleOrNull() ?: 70.0
-            val tMax = targetMaxStr.toDoubleOrNull() ?: 180.0
+            val rawMin = targetMinStr.toDoubleOrNull() ?: 70.0
+            val rawMax = targetMaxStr.toDoubleOrNull() ?: 180.0
+            val safeMin = rawMin.coerceIn(50.0, 140.0)
+            val safeMax = rawMax.coerceIn(safeMin + 20.0, 300.0)
             val hyper = hyperAlertStr.toDoubleOrNull() ?: 250.0
             val icr = icrStr.toDoubleOrNull() ?: 15.0
             val fsi = fsiStr.toDoubleOrNull() ?: 50.0
@@ -207,8 +209,14 @@ class SettingsViewModel @Inject constructor(
                 defaultFsi = fsi,
                 defaultTargetGlucose = cTarget
             )
-            repository.updateProfile(age, weight, tMin, tMax)
-            _uiState.update { it.copy(statusMessage = "Metas, Calculadora e Perfil atualizados!") }
+            repository.updateProfile(age, weight, safeMin, safeMax)
+            _uiState.update {
+                it.copy(
+                    targetMinInput = safeMin.toInt().toString(),
+                    targetMaxInput = safeMax.toInt().toString(),
+                    statusMessage = "Metas, Calculadora e Perfil atualizados!"
+                )
+            }
         }
     }
 

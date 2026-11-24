@@ -19,7 +19,7 @@ data class AiChatUiState(
         ChatMessage(
             id = "welcome",
             role = "model",
-            content = "Olá! Sou seu copiloto metabólico. Posso analisar sua glicemia das últimas 24h, estimar carboidratos pela tabela TACO ou registrar refeições e insulina para você."
+            content = "Olá! Sou seu copiloto metabólico. Posso analisar sua glicemia das últimas 24h, estimar carboidratos pela tabela TACO e analisar fotos de pratos."
         )
     ),
     val isSending: Boolean = false,

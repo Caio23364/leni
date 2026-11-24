@@ -85,6 +85,7 @@ fun BarcodeScannerDialog(
                         Text("Permitir Câmera")
                     }
                 } else {
+                    var cameraController by remember { mutableStateOf<LifecycleCameraController?>(null) }
                     val executor = remember { Executors.newSingleThreadExecutor() }
                     val scanner = remember {
                         val opts = BarcodeScannerOptions.Builder()
@@ -97,10 +98,12 @@ fun BarcodeScannerDialog(
                             .build()
                         BarcodeScanning.getClient(opts)
                     }
-                    var detectedOnce by remember { mutableStateOf(false) }
+                    val detectedOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
                     DisposableEffect(Unit) {
                         onDispose {
+                            cameraController?.clearImageAnalysisAnalyzer()
+                            cameraController?.unbind()
                             scanner.close()
                             executor.shutdown()
                         }
@@ -115,15 +118,16 @@ fun BarcodeScannerDialog(
                             val controller = LifecycleCameraController(ctx).apply {
                                 setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
                             }
+                            cameraController = controller
                             val analyzer = MlKitAnalyzer(
                                 listOf(scanner),
                                 ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
                                 executor,
                                 Consumer<MlKitAnalyzer.Result> { result ->
-                                    if (detectedOnce) return@Consumer
+                                    if (detectedOnce.get()) return@Consumer
                                     val code = result.getValue(scanner)?.firstOrNull()?.rawValue
                                     if (!code.isNullOrBlank()) {
-                                        detectedOnce = true
+                                        if (!detectedOnce.compareAndSet(false, true)) return@Consumer
                                         previewView.post { onBarcodeDetected(code) }
                                     }
                                 }

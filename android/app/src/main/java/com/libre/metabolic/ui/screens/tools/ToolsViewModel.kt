@@ -52,6 +52,10 @@ class ToolsViewModel @Inject constructor(
     val uiState: StateFlow<ToolsUiState> = _uiState.asStateFlow()
 
     init {
+        refreshDefaultsAndIob()
+    }
+
+    fun refreshDefaultsAndIob() {
         viewModelScope.launch {
             val defaults = preferencesManager.getAlertAndCalcConfig()
             val iob = repository.getDashboard().getOrNull()?.activeInsulin?.activeUnits ?: 0.0
