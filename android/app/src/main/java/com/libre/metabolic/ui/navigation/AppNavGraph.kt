@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -46,7 +47,8 @@ sealed class Screen(val route: String, val labelResId: Int, val icon: ImageVecto
 @Composable
 fun AppNavGraph(
     navController: NavHostController,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLeaveAiRoute: () -> Unit = {}
 ) {
     NavHost(
         navController = navController,
@@ -85,6 +87,11 @@ fun AppNavGraph(
             route = Screen.Ai.route,
             deepLinks = listOf(navDeepLink { uriPattern = "metabolic://ai" })
         ) {
+            DisposableEffect(Unit) {
+                onDispose {
+                    onLeaveAiRoute()
+                }
+            }
             val vm: AiChatViewModel = hiltViewModel()
             AiChatScreen(vm)
         }

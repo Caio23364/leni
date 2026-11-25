@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
@@ -80,6 +79,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.ui.components.BarcodeScannerDialog
+import com.libre.metabolic.ui.components.VoiceInputBar
+import com.libre.metabolic.ui.components.VoiceMicIconButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -695,6 +696,13 @@ private fun OnboardingInsulinStep(
                             OutlinedTextField(
                                 value = customRapidName,
                                 onValueChange = { customRapidName = it },
+                                trailingIcon = {
+                                    VoiceMicIconButton(
+                                        onTranscribed = { spoken ->
+                                            customRapidName = "$customRapidName $spoken".trim()
+                                        }
+                                    )
+                                },
                                 label = { Text("Nome da Insulina Rápida") },
                                 placeholder = { Text("Ex: Humalog Mix / FiAsp Cartucho") },
                                 singleLine = true,
@@ -808,6 +816,13 @@ private fun OnboardingInsulinStep(
                             OutlinedTextField(
                                 value = customBasalName,
                                 onValueChange = { customBasalName = it },
+                                trailingIcon = {
+                                    VoiceMicIconButton(
+                                        onTranscribed = { spoken ->
+                                            customBasalName = "$customBasalName $spoken".trim()
+                                        }
+                                    )
+                                },
                                 label = { Text("Nome da Insulina Basal") },
                                 placeholder = { Text("Ex: Glargina Biossimilar") },
                                 singleLine = true,
@@ -1034,27 +1049,20 @@ private fun OnboardingAiAndTourStep(
                         Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = chatInput,
-                            onValueChange = { chatInput = it },
-                            placeholder = { Text(stringResource(R.string.onboarding_ai_input_hint)) },
-                            modifier = Modifier.weight(1f),
-                            maxLines = 3
-                        )
-                        IconButton(
-                            onClick = {
-                                viewModel.sendAiMessage(chatInput)
-                                chatInput = ""
-                            },
-                            enabled = !state.isAiSending && chatInput.isNotBlank()
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_cd_send))
-                        }
-                    }
+                    VoiceInputBar(
+                        value = chatInput,
+                        onValueChange = { chatInput = it },
+                        onSend = {
+                            viewModel.sendAiMessage(chatInput)
+                            chatInput = ""
+                        },
+                        onVoiceTranscribedAndSend = { transcript ->
+                            viewModel.sendAiMessage(transcript)
+                        },
+                        placeholder = stringResource(R.string.onboarding_ai_input_hint),
+                        sendEnabled = !state.isAiSending,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

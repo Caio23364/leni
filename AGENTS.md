@@ -9,10 +9,11 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
 ## Stack Android (`/android`)
 - **Linguagem & UI:** Kotlin 2.0+, Jetpack Compose, Material 3 (tema próprio Grafite `#21232A` + Âmbar `#F5A623` derivado de `MelaIco.jfif`), Navigation Compose com Deep Links (`metabolic://`).
 - **Injeção de Dependência & Background:** Hilt (Dagger) + WorkManager (`GlucoseSyncWorker` com sincronização a cada **6 minutos** quando há sensor CGM conectado + fallback periódico de 15 min + insights breves da IA a cada **4 horas** após janela inicial de 48h + expurgo de 365 dias).
-- **Persistência Local (`MetabolicDatabase` v5 - Room com `MIGRATION_4_5`):**
+- **Persistência Local (`MetabolicDatabase` v6 - Room com `MIGRATION_4_5` e `MIGRATION_5_6`):**
   - `GlucoseEntity` (com `isCalibration` isolado das métricas TIR/GMI), `MealEntity`, `InsulinEntity`, `ContextEventEntity` (com `alertPrompt` para rever avisos emitidos e histórico de insights 4h da IA), `MetabolicProfileEntity` (idade, peso, `heightCm` e cálculo de IMC).
+  - `ChatSessionEntity` + `ChatMessageEntity` (`ChatDao` com suporte a múltiplas sessões de chat e persistência automática das transcrições do Modo Live).
   - `TacoChunkEntity` + `TacoChunkFtsEntity` (Room FTS4 sobre `docs/knowledge_base.txt`, copiado em build pela task Gradle `syncTacoKnowledgeBase`).
-  - `PreferencesManager` (DataStore): credenciais/toggles de LibreLinkUp, Nightscout, Health Connect, provedor IA compatível com **OpenAI `/v1/chat/completions`** (presets **OpenRouter**, **Google Gemini `/v1`** e **Custom Base URL** + `lastAiInsightRunMs`), catálogo de 18 formulações de insulina (`InsulinCatalog` / `InsulinRegimenConfig` com Basais, Rápidas/Ultrarrápidas e Pré-misturadas/Bifásicas), metas, padrões da calculadora, Android Auto e `UiCustomizationConfig`.
+  - `PreferencesManager` (DataStore): credenciais/toggles de LibreLinkUp, Nightscout, Health Connect, provedor IA compatível com **OpenAI `/v1/chat/completions`** (presets **OpenRouter**, **Google Gemini `/v1`** e **Custom Base URL** + `lastAiInsightRunMs`), memória de aprendizado contínuo estruturada (`LearnedMemoryEntry`), catálogo de 18 formulações de insulina (`InsulinCatalog` / `InsulinRegimenConfig` com Basais, Rápidas/Ultrarrápidas e Pré-misturadas/Bifásicas), metas, padrões da calculadora, Android Auto e `UiCustomizationConfig`.
   - `SettingsBackupManager`: exportação/importação JSON (v2) para migração de aparelho.
 - **Motores On-Device:**
   - `AnalyticsEngine.kt`: TIR, TITR (70–140), TBR/TAR, GRI (Klonoff 2023 + Zonas A–E), CV (≤36%), GMI (Bergenstal 2018), IOB configurável (com `bolusDiaMinutes` e `rapidFraction` para pré-misturas), consumo de canetas/frascos, *Lag Time* (filtro de ruído sub-minuto) e nuvem de predição com difusão $\sqrt{t}$.
@@ -22,7 +23,8 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
   - `LibreDirectClient.kt` & `NightscoutDirectClient.kt`.
   - `BarcodeScannerSheet.kt` (`ModalBottomSheet` com `ProcessCameraProvider`, foco por toque, retículo quadrado animado, lanterna e zoom) + `OpenFoodFactsClient.kt` (busca por código de barras e nome com corretor ortográfico `FoodQueryCorrector` "Você quis dizer", fallback `world` + `br`, Nutri-Score e porções).
   - `OpenFdaClient.kt` (com dicionário PT-BR → EN para medicamentos brasileiros).
-  - `GeminiDirectService.kt` (Cliente universal **OpenAI `/v1/chat/completions`** com presets OpenRouter / Gemini `/v1` / Custom + Multimodal + 6 Tools + RAG TACO FTS4 + PDF LibreView).
+  - `GeminiDirectService.kt` (Cliente universal **OpenAI `/v1/chat/completions`** com presets OpenRouter / Gemini `/v1` / Custom + Multimodal + Tools + RAG TACO FTS4 + PDF LibreView + extração/injeção de memória contínua) & `GeminiAudioService.kt` (Gemini Live WebSocket + TTS + roteamento de áudio/ciclo de vida seguro + memória contínua).
+  - `VoiceInputBar.kt` (entrada de voz estilo WhatsApp com `SpeechRecognizer` nativo integrado ao `AiChatScreen` e `OnboardingScreen`).
   - `AgpPdfExporter.kt` (`PdfDocument` nativo com barra visual TBR/TIR/TAR, altura e IMC).
   - **Android Auto (`car/`):** `MetabolicCarAppService` (`PaneTemplate`, com controle de ativação via `PackageManager`) + `AlertNotifier` (`CarExtender` + resposta por voz via `CarVoiceReplyReceiver` + histórico em Últimos Eventos).
   - **Widget:** `GlucoseGlanceWidget` (Glance API).

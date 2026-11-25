@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.Insert
@@ -11,6 +12,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -83,6 +85,37 @@ data class TacoChunkEntity(
 @Entity(tableName = "taco_chunks_fts")
 data class TacoChunkFtsEntity(
     val content: String
+)
+
+@Entity(tableName = "chat_sessions")
+data class ChatSessionEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "chat_messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = ChatSessionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["sessionId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["sessionId"])]
+)
+data class ChatMessageEntity(
+    @PrimaryKey val id: String,
+    val sessionId: String,
+    val role: String,
+    val content: String,
+    val timestampMs: Long,
+    val imageUri: String? = null,
+    val executedToolsJson: String = "[]",
+    val isLiveTranscript: Boolean = false
 )
 
 @Dao
@@ -224,6 +257,44 @@ interface TacoDao {
     suspend fun searchFts(ftsQuery: String): List<String>
 }
 
+@Dao
+interface ChatDao {
+    @Query("SELECT * FROM chat_sessions ORDER BY updatedAtMs DESC")
+    fun observeSessions(): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_sessions WHERE id = :sessionId LIMIT 1")
+    suspend fun getSessionById(sessionId: String): ChatSessionEntity?
+
+    @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestampMs ASC")
+    fun observeMessagesForSession(sessionId: String): Flow<List<ChatMessageEntity>>
+
+    @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestampMs ASC")
+    suspend fun getMessagesForSession(sessionId: String): List<ChatMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSessionIfAbsent(session: ChatSessionEntity): Long
+
+    @Query("UPDATE chat_sessions SET title = :title, updatedAtMs = :updatedAtMs WHERE id = :sessionId")
+    suspend fun updateSessionMetadata(sessionId: String, title: String, updatedAtMs: Long)
+
+    @Transaction
+    suspend fun upsertSession(session: ChatSessionEntity) {
+        val inserted = insertSessionIfAbsent(session)
+        if (inserted == -1L) {
+            updateSessionMetadata(session.id, session.title, session.updatedAtMs)
+        }
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(message: ChatMessageEntity)
+
+    @Query("DELETE FROM chat_sessions WHERE id = :sessionId")
+    suspend fun deleteSession(sessionId: String)
+
+    @Query("DELETE FROM chat_sessions")
+    suspend fun clearAllSessions()
+}
+
 @Database(
     entities = [
         GlucoseEntity::class,
@@ -232,9 +303,11 @@ interface TacoDao {
         ContextEventEntity::class,
         MetabolicProfileEntity::class,
         TacoChunkEntity::class,
-        TacoChunkFtsEntity::class
+        TacoChunkFtsEntity::class,
+        ChatSessionEntity::class,
+        ChatMessageEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class MetabolicDatabase : RoomDatabase() {
@@ -244,4 +317,5 @@ abstract class MetabolicDatabase : RoomDatabase() {
     abstract fun contextEventDao(): ContextEventDao
     abstract fun profileDao(): ProfileDao
     abstract fun tacoDao(): TacoDao
+    abstract fun chatDao(): ChatDao
 }

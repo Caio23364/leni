@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,18 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import com.libre.metabolic.domain.model.ChatSession
+import com.libre.metabolic.ui.components.VoiceInputBar
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Stop
@@ -179,6 +192,9 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     val liveState by viewModel.liveState.collectAsStateWithLifecycle()
     var inputText by remember { mutableStateOf("") }
     var showLiveSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var liveWasActive by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -210,6 +226,18 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
             viewModel.startLiveMode()
         } else {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // Fecha a folha do Modo Live se a sessão for encerrada externamente (troca de aba, falha, etc.)
+    LaunchedEffect(liveState.isConnected, liveState.isConnecting, liveState.error, showLiveSheet) {
+        if (!showLiveSheet) {
+            liveWasActive = false
+        } else if (liveState.isConnected || liveState.isConnecting) {
+            liveWasActive = true
+        } else if (liveWasActive && liveState.error == null) {
+            liveWasActive = false
+            showLiveSheet = false
         }
     }
 
@@ -256,11 +284,38 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (isPt) "Copiloto Leni" else "Leni Copilot",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isPt) "Copiloto Leni" else "Leni Copilot",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.activeSessionTitle.isNotBlank()) {
+                        Text(
+                            text = state.activeSessionTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                val newChatDesc = if (isPt) "Novo chat" else "New chat"
+                IconButton(
+                    onClick = { viewModel.createNewChat() },
+                    modifier = Modifier.semantics { contentDescription = newChatDesc }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = newChatDesc)
+                }
+                val historyDesc = if (isPt) "Histórico de conversas" else "Chat history"
+                IconButton(
+                    onClick = { showHistorySheet = true },
+                    modifier = Modifier.semantics { contentDescription = historyDesc }
+                ) {
+                    Icon(Icons.Default.History, contentDescription = historyDesc)
+                }
                 val liveDesc = if (isPt) "Iniciar conversa por voz em tempo real (Modo Live)" else "Start real-time voice conversation (Live Mode)"
                 FilledTonalButton(
                     onClick = { launchLiveMode() },
@@ -402,6 +457,26 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                             modifier = Modifier.widthIn(max = 310.dp)
                         ) {
                             Column {
+                                if (msg.isLiveTranscript) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val badgeTint = (if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.75f)
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = null,
+                                            tint = badgeTint,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = if (isPt) "Modo Live" else "Live Mode",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = badgeTint
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = formattedText,
                                     modifier = Modifier.padding(
@@ -537,33 +612,75 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
             tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            VoiceInputBar(
+                value = inputText,
+                onValueChange = { inputText = it },
+                onSend = {
+                    viewModel.sendMessage(inputText)
+                    inputText = ""
+                },
+                onVoiceTranscribedAndSend = { transcript ->
+                    viewModel.sendMessage(transcript)
+                },
+                placeholder = stringResource(R.string.ai_placeholder),
+                sendEnabled = !state.isSending,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { imagePicker.launch("image/*") }) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.ai_cd_photo))
+                leadingContent = {
+                    IconButton(onClick = { imagePicker.launch("image/*") }) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = stringResource(R.string.ai_cd_photo))
+                    }
                 }
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text(stringResource(R.string.ai_placeholder)) },
-                    maxLines = 3
+            )
+        }
+    }
+
+    if (showHistorySheet) {
+        ChatHistorySheet(
+            sessions = state.sessions,
+            activeSessionId = state.activeSessionId,
+            isPt = isPt,
+            onSelect = { id ->
+                viewModel.selectSession(id)
+                showHistorySheet = false
+            },
+            onDelete = { id -> viewModel.deleteSession(id) },
+            onClearAll = { showClearConfirm = true },
+            onDismiss = { showHistorySheet = false }
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(if (isPt) "Limpar histórico?" else "Clear history?") },
+            text = {
+                Text(
+                    if (isPt) "Todas as conversas salvas serão apagadas. Esta ação não pode ser desfeita."
+                    else "All saved conversations will be deleted. This cannot be undone."
                 )
-                IconButton(
+            },
+            confirmButton = {
+                TextButton(
                     onClick = {
-                        viewModel.sendMessage(inputText)
-                        inputText = ""
-                    },
-                    enabled = !state.isSending && inputText.isNotBlank()
+                        viewModel.clearChatHistory()
+                        showClearConfirm = false
+                        showHistorySheet = false
+                    }
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_cd_send))
+                    Text(
+                        text = if (isPt) "Limpar tudo" else "Clear all",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(if (isPt) "Cancelar" else "Cancel")
                 }
             }
-        }
+        )
     }
 
     if (showLiveSheet) {
@@ -576,6 +693,101 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                 showLiveSheet = false
             }
         )
+    }
+}
+
+private val historyDateFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatHistorySheet(
+    sessions: List<ChatSession>,
+    activeSessionId: String?,
+    isPt: Boolean,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isPt) "Histórico de conversas" else "Chat history",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(onClick = onClearAll, enabled = sessions.isNotEmpty()) {
+                    Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isPt) "Limpar Histórico" else "Clear History")
+                }
+            }
+
+            if (sessions.isEmpty()) {
+                Text(
+                    text = if (isPt) "Nenhuma conversa salva ainda." else "No saved conversations yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(sessions, key = { it.id }) { session ->
+                        val isActive = session.id == activeSessionId
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(session.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = session.title.ifBlank { if (isPt) "Nova conversa" else "New chat" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = historyDateFormatter.format(session.updatedAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                val deleteDesc = if (isPt) "Excluir conversa" else "Delete chat"
+                                IconButton(onClick = { onDelete(session.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = deleteDesc)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 

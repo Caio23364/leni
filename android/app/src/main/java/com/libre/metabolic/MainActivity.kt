@@ -42,6 +42,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
+import com.libre.metabolic.data.remote.GeminiAudioService
 import com.libre.metabolic.ui.navigation.AppNavGraph
 import com.libre.metabolic.ui.navigation.Screen
 import com.libre.metabolic.ui.screens.onboarding.OnboardingScreen
@@ -56,6 +57,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var preferencesManager: PreferencesManager
+
+    @Inject
+    lateinit var geminiAudioService: GeminiAudioService
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -90,7 +94,15 @@ class MainActivity : ComponentActivity() {
                     val onboardingVm: OnboardingViewModel = hiltViewModel()
                     OnboardingScreen(viewModel = onboardingVm)
                 } else {
-                    MetabolicMainScaffold(uiConfig = uiConfig)
+                    MetabolicMainScaffold(
+                        uiConfig = uiConfig,
+                        onLeaveAiRoute = {
+                            if (::geminiAudioService.isInitialized) {
+                                geminiAudioService.stopLiveSession()
+                                geminiAudioService.stopSpeaking()
+                            }
+                        }
+                    )
                 }
 
                 if (showHealthPrivacyDialog) {
@@ -129,10 +141,28 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onStop() {
+        super.onStop()
+        if (::geminiAudioService.isInitialized) {
+            geminiAudioService.stopLiveSession()
+            geminiAudioService.stopSpeaking()
+        }
+    }
+
+    override fun onDestroy() {
+        if (::geminiAudioService.isInitialized) {
+            geminiAudioService.stopLiveSession()
+            geminiAudioService.stopSpeaking()
+        }
+        super.onDestroy()
+    }
 }
 
 @Composable
-fun MetabolicMainScaffold(uiConfig: UiCustomizationConfig) {
+fun MetabolicMainScaffold(
+    uiConfig: UiCustomizationConfig,
+    onLeaveAiRoute: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val visibleNavScreens = remember(uiConfig) {
         val ordered = uiConfig.navOrder.mapNotNull { Screen.fromRoute(it) }
@@ -149,6 +179,14 @@ fun MetabolicMainScaffold(uiConfig: UiCustomizationConfig) {
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
     val haptic = LocalHapticFeedback.current
+    var previousRoute by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentRoute) {
+        if (previousRoute == Screen.Ai.route && currentRoute != Screen.Ai.route) {
+            onLeaveAiRoute()
+        }
+        previousRoute = currentRoute
+    }
 
     LaunchedEffect(visibleNavScreens, currentRoute) {
         if (currentRoute != null && visibleNavScreens.none { it.route == currentRoute }) {
@@ -199,7 +237,8 @@ fun MetabolicMainScaffold(uiConfig: UiCustomizationConfig) {
     ) { innerPadding ->
         AppNavGraph(
             navController = navController,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            onLeaveAiRoute = onLeaveAiRoute
         )
     }
 }

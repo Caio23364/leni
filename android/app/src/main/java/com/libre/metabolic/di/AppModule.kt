@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.libre.metabolic.BuildConfig
+import com.libre.metabolic.data.local.db.ChatDao
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.GlucoseDao
 import com.libre.metabolic.data.local.db.InsulinDao
@@ -64,6 +65,41 @@ object NetworkAndDbModule {
         }
     }
 
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `chat_sessions` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `createdAtMs` INTEGER NOT NULL,
+                    `updatedAtMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `chat_messages` (
+                    `id` TEXT NOT NULL,
+                    `sessionId` TEXT NOT NULL,
+                    `role` TEXT NOT NULL,
+                    `content` TEXT NOT NULL,
+                    `timestampMs` INTEGER NOT NULL,
+                    `imageUri` TEXT,
+                    `executedToolsJson` TEXT NOT NULL,
+                    `isLiveTranscript` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`sessionId`) REFERENCES `chat_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_chat_messages_sessionId` ON `chat_messages` (`sessionId`)"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MetabolicDatabase {
@@ -72,7 +108,7 @@ object NetworkAndDbModule {
             MetabolicDatabase::class.java,
             "metabolic_intelligence.db"
         )
-            .addMigrations(MIGRATION_4_5)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -94,6 +130,9 @@ object NetworkAndDbModule {
 
     @Provides
     fun provideTacoDao(db: MetabolicDatabase): TacoDao = db.tacoDao()
+
+    @Provides
+    fun provideChatDao(db: MetabolicDatabase): ChatDao = db.chatDao()
 }
 
 @Module

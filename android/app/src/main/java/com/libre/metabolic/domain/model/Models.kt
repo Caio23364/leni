@@ -183,7 +183,15 @@ data class ChatMessage(
     val content: String,
     val timestamp: Instant = Instant.now(),
     val imageUri: String? = null,
-    val executedTools: List<String> = emptyList()
+    val executedTools: List<String> = emptyList(),
+    val isLiveTranscript: Boolean = false
+)
+
+data class ChatSession(
+    val id: String,
+    val title: String,
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
 )
 
 data class ChatReply(

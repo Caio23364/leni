@@ -5,6 +5,7 @@ import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.ChatReply
+import com.libre.metabolic.domain.model.ChatSession
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.InsightItem
@@ -37,6 +38,13 @@ interface MetabolicRepository {
     ): Result<Unit>
     suspend fun deleteEvent(category: String, id: Long): Result<Unit>
     suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<ChatReply>
+    fun observeChatSessions(): Flow<List<ChatSession>>
+    fun observeChatMessages(sessionId: String): Flow<List<ChatMessage>>
+    suspend fun createChatSession(title: String = ""): Result<ChatSession>
+    suspend fun appendChatMessage(sessionId: String, message: ChatMessage): Result<Unit>
+    suspend fun deleteChatSession(sessionId: String): Result<Unit>
+    suspend fun clearAllChatSessions(): Result<Unit>
+    suspend fun extractMemoriesFromChat(messages: List<ChatMessage>): Result<Unit>
     suspend fun getProfile(): Result<MetabolicProfile>
     suspend fun updateProfile(
         age: Int?,

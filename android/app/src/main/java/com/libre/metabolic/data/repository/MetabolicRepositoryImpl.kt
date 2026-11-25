@@ -5,6 +5,9 @@ import com.libre.metabolic.data.health.HealthConnectSyncSummary
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.worker.AlertNotifier
 import com.libre.metabolic.data.local.TacoKnowledgeBase
+import com.libre.metabolic.data.local.db.ChatDao
+import com.libre.metabolic.data.local.db.ChatMessageEntity
+import com.libre.metabolic.data.local.db.ChatSessionEntity
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.ContextEventEntity
 import com.libre.metabolic.data.local.db.GlucoseDao
@@ -26,6 +29,7 @@ import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.ChatReply
+import com.libre.metabolic.domain.model.ChatSession
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
@@ -40,12 +44,15 @@ import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -60,6 +67,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -70,6 +78,7 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val insulinDao: InsulinDao,
     private val contextEventDao: ContextEventDao,
     private val profileDao: ProfileDao,
+    private val chatDao: ChatDao,
     private val healthConnectManager: HealthConnectManager,
     private val preferencesManager: PreferencesManager,
     private val geminiDirectService: GeminiDirectService,
@@ -77,7 +86,8 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val nightscoutDirectClient: NightscoutDirectClient,
     private val openFoodFactsClient: OpenFoodFactsClient,
     private val tacoKnowledgeBase: TacoKnowledgeBase,
-    private val alertNotifier: AlertNotifier
+    private val alertNotifier: AlertNotifier,
+    private val json: Json
 ) : MetabolicRepository {
 
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -558,6 +568,13 @@ class MetabolicRepositoryImpl @Inject constructor(
                     }
                 }
 
+                val memories = preferencesManager.getAiLearnedMemories()
+                val memoriesBlock = if (memories.isEmpty()) "" else buildString {
+                    appendLine()
+                    appendLine("Memória aprendida sobre este usuário (use com naturalidade):")
+                    memories.forEach { appendLine("- $it") }
+                }
+
                 val systemPrompt = """
                     Você é Leni, uma IA especialista em inteligência metabólica e estabilidade glicêmica conversando com o paciente.
                     Responda no mesmo idioma da mensagem do usuário (Português ou Inglês).
@@ -577,6 +594,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Use `update_user_profile` para alterar idade, peso (kg), altura (cm) e faixa-alvo glicêmica (`target_min`, `target_max`).
                     - Use `configure_insulin_regimen` para trocar a insulina rápida/bolus ou basal (por nome/marca), definir dose basal diária fixa, volume do frasco/caneta ou marcar que uma nova caneta foi aberta hoje.
                     - Use `update_alerts_and_calculator` para ajustar alertas de hipo/hiper e padrões da calculadora (ICR, FSI, glicemia alvo).
+                    - Use `save_ai_memory` sempre que o usuário compartilhar uma preferência, rotina, alimento favorito ou padrão importante que valha lembrar nas próximas conversas e no Modo Live.
                     Nunca afirme ter registrado ou alterado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
 
                     Estado atual (24h):
@@ -589,7 +607,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
                     $photoGuidance
-                    $tacoContext
+                    $tacoContext$memoriesBlock
                 """.trimIndent()
 
                 geminiDirectService.generateReplyWithTools(
@@ -1152,8 +1170,117 @@ class MetabolicRepositoryImpl @Inject constructor(
                     ToolExecutionResult(buildJsonObject { put("error", "Informe barcode ou query.") })
                 }
             }
+            "save_ai_memory" -> {
+                val fact = args?.get("fact")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (fact.isBlank()) {
+                    ToolExecutionResult(buildJsonObject { put("error", "fact vazio") })
+                } else {
+                    preferencesManager.addAiLearnedMemory(fact)
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("status", "saved")
+                            put("fact", fact)
+                        },
+                        label = "🧠 Aprendido"
+                    )
+                }
+            }
             else -> ToolExecutionResult(buildJsonObject { put("error", "Tool desconhecida: $name") })
         }
+    }
+
+    override fun observeChatSessions(): Flow<List<ChatSession>> {
+        return chatDao.observeSessions().map { entities ->
+            entities.map { it.toDomain() }
+        }
+    }
+
+    override fun observeChatMessages(sessionId: String): Flow<List<ChatMessage>> {
+        return chatDao.observeMessagesForSession(sessionId).map { entities ->
+            entities.map { it.toDomain() }
+        }
+    }
+
+    override suspend fun createChatSession(title: String): Result<ChatSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            val nowMs = System.currentTimeMillis()
+            val entity = ChatSessionEntity(
+                id = UUID.randomUUID().toString(),
+                title = title.trim(),
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs
+            )
+            chatDao.upsertSession(entity)
+            entity.toDomain()
+        }
+    }
+
+    override suspend fun appendChatMessage(sessionId: String, message: ChatMessage): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val msgTimeMs = message.timestamp.toEpochMilli()
+                val nowMs = maxOf(System.currentTimeMillis(), msgTimeMs)
+                val existing = chatDao.getSessionById(sessionId)
+                val currentTitle = existing?.title.orEmpty()
+                val updatedTitle = if (message.role == "user" && isDefaultOrBlankTitle(currentTitle)) {
+                    buildAutoTitle(message.content).ifBlank { currentTitle }
+                } else {
+                    currentTitle
+                }
+                val sessionEntity = ChatSessionEntity(
+                    id = sessionId,
+                    title = updatedTitle,
+                    createdAtMs = existing?.createdAtMs ?: nowMs,
+                    updatedAtMs = maxOf(existing?.updatedAtMs ?: 0L, nowMs)
+                )
+                chatDao.upsertSession(sessionEntity)
+                chatDao.insertMessage(
+                    ChatMessageEntity(
+                        id = message.id,
+                        sessionId = sessionId,
+                        role = message.role,
+                        content = message.content,
+                        timestampMs = msgTimeMs,
+                        imageUri = message.imageUri,
+                        executedToolsJson = json.encodeToString(message.executedTools),
+                        isLiveTranscript = message.isLiveTranscript
+                    )
+                )
+            }
+        }
+
+    override suspend fun deleteChatSession(sessionId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            chatDao.deleteSession(sessionId)
+        }
+    }
+
+    override suspend fun clearAllChatSessions(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            chatDao.clearAllSessions()
+        }
+    }
+
+    override suspend fun extractMemoriesFromChat(messages: List<ChatMessage>): Result<Unit> =
+        withContext(Dispatchers.IO + NonCancellable) {
+            runCatching {
+                val relevant = messages.filter { it.id != "welcome" && it.content.isNotBlank() }
+                if (relevant.size >= 2 && relevant.any { it.role.equals("user", ignoreCase = true) }) {
+                    geminiDirectService.extractAndSaveLearnedMemories(relevant)
+                }
+                Unit
+            }
+        }
+
+    private fun buildAutoTitle(content: String): String {
+        val normalized = content.replace(Regex("\\s+"), " ").trim()
+        if (normalized.isBlank()) return ""
+        return if (normalized.length <= 42) normalized else "${normalized.take(39).trimEnd()}..."
+    }
+
+    private fun isDefaultOrBlankTitle(title: String): Boolean {
+        val t = title.trim()
+        return t.isEmpty() || t.equals("Nova conversa", ignoreCase = true) || t.equals("New chat", ignoreCase = true)
     }
 
     override suspend fun getProfile(): Result<MetabolicProfile> = withContext(Dispatchers.IO) {
@@ -1207,5 +1334,24 @@ class MetabolicRepositoryImpl @Inject constructor(
         timestamp = Instant.ofEpochMilli(timestampEpochMs),
         units = units,
         type = type
+    )
+
+    private fun ChatSessionEntity.toDomain() = ChatSession(
+        id = id,
+        title = title,
+        createdAt = Instant.ofEpochMilli(createdAtMs),
+        updatedAt = Instant.ofEpochMilli(updatedAtMs)
+    )
+
+    private fun ChatMessageEntity.toDomain() = ChatMessage(
+        id = id,
+        role = role,
+        content = content,
+        timestamp = Instant.ofEpochMilli(timestampMs),
+        imageUri = imageUri,
+        executedTools = runCatching {
+            json.decodeFromString<List<String>>(executedToolsJson)
+        }.getOrDefault(emptyList()),
+        isLiveTranscript = isLiveTranscript
     )
 }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -80,6 +81,30 @@ enum class AiProviderPreset(
             entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: GEMINI
     }
 }
+
+@Serializable
+data class SavedChatMessage(
+    val id: String,
+    val role: String,
+    val content: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val executedTools: List<String> = emptyList()
+)
+
+@Serializable
+data class ChatSessionRecord(
+    val id: String,
+    val title: String,
+    val updatedAtMs: Long,
+    val messages: List<SavedChatMessage>
+)
+
+@Serializable
+data class LearnedMemoryEntry(
+    val fact: String,
+    val category: String = "geral",
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
 
 @Serializable
 data class InsulinRegimenConfig(
@@ -174,6 +199,8 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
         private val LAST_SCANNED_FOOD_JSON_KEY = stringPreferencesKey("last_scanned_food_json")
         private val LAST_SCANNED_FOOD_MS_KEY = longPreferencesKey("last_scanned_food_ms")
+        private val CHAT_SESSIONS_JSON_KEY = stringPreferencesKey("chat_sessions_json")
+        private val AI_LEARNED_MEMORIES_JSON_KEY = stringPreferencesKey("ai_learned_memories_json")
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         private val UPDATE_CHECK_ENABLED_KEY = booleanPreferencesKey("update_check_enabled")
@@ -206,6 +233,36 @@ class PreferencesManager @Inject constructor(
         private fun parseSet(savedCsv: String?): Set<String> {
             if (savedCsv.isNullOrBlank()) return emptySet()
             return savedCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        }
+
+        private const val MAX_LEARNED_MEMORIES = 35
+        private val ALLOWED_MEMORY_CATEGORIES = setOf(
+            "padrao_metabolico",
+            "habito",
+            "preferencia",
+            "geral"
+        )
+
+        fun normalizeMemoryCategory(raw: String?): String {
+            val normalized = Normalizer.normalize(raw.orEmpty().trim().lowercase(), Normalizer.Form.NFD)
+                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+                .replace("-", "_")
+                .replace(" ", "_")
+            return when {
+                normalized in ALLOWED_MEMORY_CATEGORIES -> normalized
+                normalized.contains("padrao") || normalized.contains("metabolic") || normalized.contains("glicem") -> "padrao_metabolico"
+                normalized.contains("habit") || normalized.contains("rotina") -> "habito"
+                normalized.contains("prefer") -> "preferencia"
+                else -> "geral"
+            }
+        }
+
+        private fun normalizeMemoryFactKey(fact: String): String {
+            val noAccents = Normalizer.normalize(fact.trim().lowercase(), Normalizer.Form.NFD)
+                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            return noAccents
+                .replace("\\s+".toRegex(), " ")
+                .trimEnd('.', ';', ',', '!', '?')
         }
     }
 
@@ -547,5 +604,189 @@ class PreferencesManager @Inject constructor(
             val json = Json { ignoreUnknownKeys = true }
             json.decodeFromString<FoodProductInfo>(raw) to ts
         }.getOrNull()
+    }
+
+    private val prefsJson = Json { ignoreUnknownKeys = true }
+
+    val chatSessionsFlow: Flow<List<ChatSessionRecord>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[CHAT_SESSIONS_JSON_KEY] ?: return@map emptyList()
+        runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(raw) }
+            .getOrDefault(emptyList())
+            .sortedByDescending { it.updatedAtMs }
+    }
+
+    suspend fun saveChatSession(session: ChatSessionRecord) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[CHAT_SESSIONS_JSON_KEY]?.let {
+                runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(it) }.getOrDefault(emptyList())
+            } ?: emptyList()
+            val updated = (listOf(session) + current.filterNot { it.id == session.id })
+                .sortedByDescending { it.updatedAtMs }
+                .take(25)
+            prefs[CHAT_SESSIONS_JSON_KEY] = prefsJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun deleteChatSession(sessionId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[CHAT_SESSIONS_JSON_KEY]?.let {
+                runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(it) }.getOrDefault(emptyList())
+            } ?: emptyList()
+            val updated = current.filterNot { it.id == sessionId }
+            prefs[CHAT_SESSIONS_JSON_KEY] = prefsJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun clearAllChatSessions() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(CHAT_SESSIONS_JSON_KEY)
+        }
+    }
+
+    private fun decodeLearnedMemories(raw: String?): List<LearnedMemoryEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val structured = runCatching {
+            prefsJson.decodeFromString<List<LearnedMemoryEntry>>(raw)
+        }.getOrNull()
+        if (structured != null) {
+            return structured.mapNotNull { entry ->
+                val cleanFact = entry.fact.trim()
+                if (cleanFact.isBlank()) {
+                    null
+                } else {
+                    entry.copy(
+                        fact = cleanFact,
+                        category = normalizeMemoryCategory(entry.category)
+                    )
+                }
+            }
+        }
+        val legacy = runCatching {
+            prefsJson.decodeFromString<List<String>>(raw)
+        }.getOrDefault(emptyList())
+        return legacy.mapNotNull { rawFact ->
+            val cleanFact = rawFact.trim()
+            if (cleanFact.isBlank()) {
+                null
+            } else {
+                LearnedMemoryEntry(
+                    fact = cleanFact,
+                    category = "geral",
+                    updatedAtMs = 0L
+                )
+            }
+        }
+    }
+
+    private fun mergeEntryLists(
+        existing: List<LearnedMemoryEntry>,
+        incoming: List<LearnedMemoryEntry>
+    ): List<LearnedMemoryEntry> {
+        val byKey = LinkedHashMap<String, LearnedMemoryEntry>()
+        for (entry in existing + incoming) {
+            val cleanFact = entry.fact.trim()
+            if (cleanFact.isBlank()) continue
+            val key = normalizeMemoryFactKey(cleanFact)
+            if (key.isBlank()) continue
+            val normalized = LearnedMemoryEntry(
+                fact = cleanFact,
+                category = normalizeMemoryCategory(entry.category),
+                updatedAtMs = entry.updatedAtMs
+            )
+            val prev = byKey[key]
+            if (prev == null) {
+                byKey[key] = normalized
+            } else {
+                val chosenCategory = if (normalized.category != "geral") normalized.category else prev.category
+                val chosenTime = maxOf(prev.updatedAtMs, normalized.updatedAtMs)
+                val chosenFact = if (normalized.updatedAtMs >= prev.updatedAtMs) normalized.fact else prev.fact
+                byKey[key] = LearnedMemoryEntry(
+                    fact = chosenFact,
+                    category = chosenCategory,
+                    updatedAtMs = chosenTime
+                )
+            }
+        }
+        return byKey.values
+            .sortedByDescending { it.updatedAtMs }
+            .take(MAX_LEARNED_MEMORIES)
+    }
+
+    val learnedMemoryEntriesFlow: Flow<List<LearnedMemoryEntry>> = context.dataStore.data.map { prefs ->
+        decodeLearnedMemories(prefs[AI_LEARNED_MEMORIES_JSON_KEY])
+    }
+
+    val aiLearnedMemoriesFlow: Flow<List<String>> = learnedMemoryEntriesFlow.map { entries ->
+        entries.map { it.fact }
+    }
+
+    suspend fun getAiLearnedMemories(): List<String> = aiLearnedMemoriesFlow.first()
+
+    suspend fun addLearnedMemory(fact: String, category: String = "geral") {
+        val clean = fact.trim()
+        if (clean.isBlank()) return
+        mergeLearnedMemories(
+            listOf(
+                LearnedMemoryEntry(
+                    fact = clean,
+                    category = normalizeMemoryCategory(category),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        )
+    }
+
+    suspend fun mergeLearnedMemories(entries: List<LearnedMemoryEntry>) {
+        if (entries.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = decodeLearnedMemories(prefs[AI_LEARNED_MEMORIES_JSON_KEY])
+            val merged = mergeEntryLists(current, entries)
+            prefs[AI_LEARNED_MEMORIES_JSON_KEY] = prefsJson.encodeToString(merged)
+        }
+    }
+
+    suspend fun addAiLearnedMemory(fact: String) {
+        addLearnedMemory(fact = fact, category = "geral")
+    }
+
+    suspend fun removeAiLearnedMemory(fact: String) {
+        val targetKey = normalizeMemoryFactKey(fact)
+        context.dataStore.edit { prefs ->
+            val current = decodeLearnedMemories(prefs[AI_LEARNED_MEMORIES_JSON_KEY])
+            val updated = current.filterNot {
+                it.fact == fact || normalizeMemoryFactKey(it.fact) == targetKey
+            }
+            prefs[AI_LEARNED_MEMORIES_JSON_KEY] = prefsJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun clearAiLearnedMemories() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(AI_LEARNED_MEMORIES_JSON_KEY)
+        }
+    }
+
+    suspend fun formatMemoriesForPrompt(): String {
+        val entries = learnedMemoryEntriesFlow.first()
+        if (entries.isEmpty()) return ""
+        val categoryLabels = linkedMapOf(
+            "padrao_metabolico" to "Padrões metabólicos",
+            "habito" to "Hábitos e rotina",
+            "preferencia" to "Preferências",
+            "geral" to "Contexto geral"
+        )
+        val grouped = entries.groupBy { normalizeMemoryCategory(it.category) }
+        return buildString {
+            appendLine("Memória aprendida sobre este usuário (use com naturalidade):")
+            categoryLabels.forEach { (cat, label) ->
+                val items = grouped[cat].orEmpty()
+                if (items.isNotEmpty()) {
+                    appendLine("[$label]")
+                    items.forEach { item ->
+                        appendLine("- ${item.fact}")
+                    }
+                }
+            }
+        }.trimEnd()
     }
 }

@@ -4,8 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.libre.metabolic.data.local.AiProviderPreset
+import com.libre.metabolic.data.local.LearnedMemoryEntry
+import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.ChatReply
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -170,10 +174,22 @@ data class ToolExecutionResult(
     val label: String? = null
 )
 
+@Serializable
+private data class ExtractedMemoryItem(
+    val fact: String = "",
+    val category: String = "geral"
+)
+
+@Serializable
+private data class ExtractedMemoriesPayload(
+    val memories: List<ExtractedMemoryItem> = emptyList()
+)
+
 @Singleton
 class GeminiDirectService @Inject constructor(
     private val client: OkHttpClient,
-    private val json: Json
+    private val json: Json,
+    private val preferencesManager: PreferencesManager
 ) {
     companion object {
         private const val MAX_IMAGE_DIMENSION = 1024
@@ -483,6 +499,22 @@ class GeminiDirectService @Inject constructor(
                         }
                     }
                 }
+            ),
+            tool(
+                name = "save_ai_memory",
+                description = "Saves a persistent personal fact, preference, or pattern learned about the user (e.g., favorite meals, workout schedule, basal timing, insulin sensitivity notes) so Leni remembers it in future chats and Live voice sessions.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("fact") {
+                            put("type", "string")
+                            put("description", "Concise, self-contained fact learned about the user.")
+                        }
+                    }
+                    putJsonArray("required") {
+                        add(JsonPrimitive("fact"))
+                    }
+                }
             )
         )
     }
@@ -606,8 +638,19 @@ class GeminiDirectService @Inject constructor(
             .filter { it.id != "welcome" }
             .takeLast(8)
 
+        val effectiveSystemPrompt = if (!systemPrompt.contains("Memória aprendida", ignoreCase = true)) {
+            val learnedBlock = runCatching { preferencesManager.formatMemoriesForPrompt() }.getOrDefault("")
+            if (learnedBlock.isNotBlank()) {
+                if (systemPrompt.isBlank()) learnedBlock else "$systemPrompt\n\n$learnedBlock"
+            } else {
+                systemPrompt
+            }
+        } else {
+            systemPrompt
+        }
+
         val messages = mutableListOf<OpenAiMessage>()
-        messages += OpenAiMessage(role = "system", content = JsonPrimitive(systemPrompt))
+        messages += OpenAiMessage(role = "system", content = JsonPrimitive(effectiveSystemPrompt))
 
         filteredHistory.forEachIndexed { index, msg ->
             val isLast = index == filteredHistory.lastIndex
@@ -698,6 +741,117 @@ class GeminiDirectService @Inject constructor(
             text = finalText.ifBlank { "Ações concluídas." },
             executedTools = executedLabels.distinct()
         )
+    }
+
+    suspend fun extractAndSaveLearnedMemories(
+        messages: List<ChatMessage>,
+        apiKey: String? = null,
+        model: String? = null,
+        baseUrl: String? = null
+    ): List<LearnedMemoryEntry> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolvedKey = apiKey?.trim()?.takeIf { it.isNotBlank() }
+                ?: preferencesManager.getGeminiApiKey().trim()
+            if (resolvedKey.isBlank()) return@runCatching emptyList()
+
+            val relevant = messages
+                .filter { it.id != "welcome" && it.content.isNotBlank() }
+                .takeLast(20)
+            if (relevant.size < 2 || relevant.none { it.role.equals("user", ignoreCase = true) }) {
+                return@runCatching emptyList()
+            }
+
+            val resolvedBaseUrl = baseUrl?.trim()?.takeIf { it.isNotBlank() }
+                ?: preferencesManager.getAiBaseUrl()
+            val resolvedModel = normalizeModelForEndpoint(
+                model = model?.trim()?.takeIf { it.isNotBlank() }
+                    ?: preferencesManager.getGeminiModel(),
+                baseUrl = resolvedBaseUrl
+            )
+
+            val existingMemoriesBlock = runCatching {
+                preferencesManager.formatMemoriesForPrompt()
+            }.getOrDefault("")
+
+            val conversationTranscript = relevant.joinToString("\n") { msg ->
+                val speaker = if (msg.role.equals("user", ignoreCase = true)) "Usuário" else "Leni"
+                "$speaker: ${msg.content.trim().take(600)}"
+            }
+
+            val extractionSystemPrompt = """
+                Você extrai fatos persistentes e úteis para memória contínua de um aplicativo de saúde metabólica e diabetes (Leni).
+                Analise o diálogo e extraia ATÉ 5 fatos NOVOS, concretos e duradouros sobre o usuário (padrões glicêmicos/metabólicos, horários de insulina/rotina, hábitos alimentares ou de treino, preferências pessoais).
+                NÃO inclua leituras pontuais passageiras de um único momento (ex: "agora está em 120"), saudações, nem repita fatos que já constam na memória existente.
+                Responda APENAS com um objeto JSON válido neste formato exato:
+                {"memories":[{"fact":"texto curto e autossuficiente","category":"padrao_metabolico|habito|preferencia|geral"}]}
+                Se não houver nada novo e duradouro a aprender, retorne {"memories":[]}.
+            """.trimIndent()
+
+            val extractionUserPrompt = buildString {
+                if (existingMemoriesBlock.isNotBlank()) {
+                    appendLine("Memória já salva (não duplicar):")
+                    appendLine(existingMemoriesBlock)
+                    appendLine()
+                }
+                appendLine("Conversa recente:")
+                appendLine(conversationTranscript)
+            }
+
+            val extractionMessages = listOf(
+                OpenAiMessage(role = "system", content = JsonPrimitive(extractionSystemPrompt)),
+                OpenAiMessage(role = "user", content = JsonPrimitive(extractionUserPrompt))
+            )
+
+            val response = runCatching {
+                executeOpenAiRequest(
+                    baseUrl = resolvedBaseUrl,
+                    apiKey = resolvedKey,
+                    requestBody = OpenAiChatRequest(
+                        model = resolvedModel,
+                        messages = extractionMessages,
+                        response_format = OpenAiResponseFormat(type = "json_object")
+                    )
+                )
+            }.getOrElse {
+                executeOpenAiRequest(
+                    baseUrl = resolvedBaseUrl,
+                    apiKey = resolvedKey,
+                    requestBody = OpenAiChatRequest(
+                        model = resolvedModel,
+                        messages = extractionMessages
+                    )
+                )
+            }
+
+            val rawText = stripMarkdownJsonFences(
+                extractMessageText(response.choices?.firstOrNull()?.message)
+            )
+            if (rawText.isBlank()) return@runCatching emptyList()
+
+            val payload = json.decodeFromString<ExtractedMemoriesPayload>(rawText)
+            val nowMs = System.currentTimeMillis()
+            val extracted = payload.memories
+                .asSequence()
+                .mapNotNull { item ->
+                    val cleanFact = item.fact.trim()
+                    if (cleanFact.isBlank()) {
+                        null
+                    } else {
+                        LearnedMemoryEntry(
+                            fact = cleanFact,
+                            category = PreferencesManager.normalizeMemoryCategory(item.category),
+                            updatedAtMs = nowMs
+                        )
+                    }
+                }
+                .take(5)
+                .toList()
+
+            if (extracted.isNotEmpty()) {
+                preferencesManager.mergeLearnedMemories(extracted)
+            }
+            extracted
+        }.getOrDefault(emptyList())
     }
 
     suspend fun extractLibreViewPdfReport(
