@@ -347,6 +347,9 @@ class ToolsViewModel @Inject constructor(
             )
         }
         loadEphemeralProductImage(product.imageUrl)
+        viewModelScope.launch {
+            preferencesManager.saveLastScannedFoodProduct(product)
+        }
     }
 
     fun clearSelectedProduct() {

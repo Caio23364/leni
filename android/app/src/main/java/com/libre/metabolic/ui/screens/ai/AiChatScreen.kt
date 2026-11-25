@@ -32,6 +32,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -184,6 +191,57 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        if (!state.hasApiKey) {
+            var quickKey by remember { mutableStateOf("") }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(
+                            text = stringResource(R.string.ai_no_key_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.ai_no_key_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = quickKey,
+                            onValueChange = { quickKey = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(stringResource(R.string.ai_no_key_placeholder)) },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = { viewModel.saveQuickApiKey(quickKey) },
+                            enabled = quickKey.isNotBlank()
+                        ) {
+                            Text(stringResource(R.string.action_save))
+                        }
+                    }
+                }
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -318,8 +376,37 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
             }
         }
 
+        if (state.hasApiKey) {
+            val quickPrompts = listOf(
+                stringResource(R.string.ai_chip_configure_label) to stringResource(R.string.ai_chip_configure_prompt),
+                stringResource(R.string.ai_chip_consumption_label) to stringResource(R.string.ai_chip_consumption_prompt),
+                stringResource(R.string.ai_chip_summary_label) to stringResource(R.string.ai_chip_summary_prompt),
+                stringResource(R.string.ai_chip_meal_label) to stringResource(R.string.ai_chip_meal_prompt)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickPrompts.forEach { (chipLabel, promptText) ->
+                    AssistChip(
+                        onClick = {
+                            if (promptText.endsWith(" ")) {
+                                inputText = promptText
+                            } else {
+                                viewModel.sendMessage(promptText)
+                            }
+                        },
+                        label = { Text(chipLabel, style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+            }
+        }
+
         Surface(
-            tonalElevation = 3.dp,
+            tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(

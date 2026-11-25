@@ -39,10 +39,13 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.ui.navigation.AppNavGraph
 import com.libre.metabolic.ui.navigation.Screen
+import com.libre.metabolic.ui.screens.onboarding.OnboardingScreen
+import com.libre.metabolic.ui.screens.onboarding.OnboardingViewModel
 import com.libre.metabolic.ui.theme.MetabolicTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -76,12 +79,19 @@ class MainActivity : ComponentActivity() {
             MetabolicTheme {
                 val disclaimerAccepted by preferencesManager.disclaimerAcceptedFlow
                     .collectAsStateWithLifecycle(initialValue = true)
+                val onboardingCompleted by preferencesManager.onboardingCompletedFlow
+                    .collectAsStateWithLifecycle(initialValue = true)
                 val uiConfig by preferencesManager.uiCustomizationFlow
                     .collectAsStateWithLifecycle(initialValue = UiCustomizationConfig())
                 var showHealthPrivacyDialog by remember { mutableStateOf(isHealthRationaleIntent) }
                 val scope = rememberCoroutineScope()
 
-                MetabolicMainScaffold(uiConfig = uiConfig)
+                if (disclaimerAccepted && !onboardingCompleted) {
+                    val onboardingVm: OnboardingViewModel = hiltViewModel()
+                    OnboardingScreen(viewModel = onboardingVm)
+                } else {
+                    MetabolicMainScaffold(uiConfig = uiConfig)
+                }
 
                 if (showHealthPrivacyDialog) {
                     AlertDialog(

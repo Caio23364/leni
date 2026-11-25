@@ -503,4 +503,10 @@ class SettingsViewModel @Inject constructor(
     fun dismissLibreViewImportResult() {
         _uiState.update { it.copy(libreViewImportResult = null) }
     }
+
+    fun reopenOnboarding() {
+        viewModelScope.launch {
+            preferencesManager.setOnboardingCompleted(false)
+        }
+    }
 }

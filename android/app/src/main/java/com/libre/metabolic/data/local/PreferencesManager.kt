@@ -12,11 +12,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.libre.metabolic.data.remote.FoodProductInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -166,7 +169,10 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
+        private val LAST_SCANNED_FOOD_JSON_KEY = stringPreferencesKey("last_scanned_food_json")
+        private val LAST_SCANNED_FOOD_MS_KEY = longPreferencesKey("last_scanned_food_ms")
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
+        private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         private val UPDATE_CHECK_ENABLED_KEY = booleanPreferencesKey("update_check_enabled")
 
         private val RAPID_INSULIN_NAME_KEY = stringPreferencesKey("insulin_rapid_name")
@@ -201,6 +207,7 @@ class PreferencesManager @Inject constructor(
     }
 
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
+    val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }
     val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
     val geminiModelFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_MODEL_KEY] ?: "gemini-2.5-flash" }
     val aiProviderPresetFlow: Flow<AiProviderPreset> = context.dataStore.data.map {
@@ -488,11 +495,33 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit { it[DISCLAIMER_ACCEPTED_KEY] = true }
     }
 
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { it[ONBOARDING_COMPLETED_KEY] = completed }
+    }
+
     suspend fun saveLastGlucoseSnapshot(value: Double, trendArrow: String, formattedTime: String) {
         context.dataStore.edit { prefs ->
             prefs[LAST_GLUCOSE_VALUE_KEY] = value
             prefs[LAST_GLUCOSE_TREND_KEY] = trendArrow
             prefs[LAST_GLUCOSE_TIME_KEY] = formattedTime
         }
+    }
+
+    suspend fun saveLastScannedFoodProduct(product: FoodProductInfo) {
+        val json = Json { ignoreUnknownKeys = true }
+        context.dataStore.edit { prefs ->
+            prefs[LAST_SCANNED_FOOD_JSON_KEY] = json.encodeToString(product)
+            prefs[LAST_SCANNED_FOOD_MS_KEY] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun getLastScannedFoodProduct(): Pair<FoodProductInfo, Long>? {
+        val prefs = context.dataStore.data.first()
+        val raw = prefs[LAST_SCANNED_FOOD_JSON_KEY] ?: return null
+        val ts = prefs[LAST_SCANNED_FOOD_MS_KEY] ?: 0L
+        return runCatching {
+            val json = Json { ignoreUnknownKeys = true }
+            json.decodeFromString<FoodProductInfo>(raw) to ts
+        }.getOrNull()
     }
 }

@@ -54,6 +54,7 @@ private data class OffNutrimentsDto(
     @SerialName("energy-kcal_100g") val kcal100g: Double? = null
 )
 
+@Serializable
 data class FoodProductInfo(
     val barcode: String,
     val name: String,

@@ -2,12 +2,14 @@ package com.libre.metabolic.ui.screens.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -19,9 +21,9 @@ private fun isPortugueseLocale(): Boolean =
     Locale.getDefault().language.equals("pt", ignoreCase = true)
 
 private fun defaultWelcomeMessage(): String = if (isPortugueseLocale()) {
-    "Olá! Sou o **Leni**, seu copiloto metabólico.\n- Analiso sua glicemia e insulina ativa (IOB)\n- Consulto a **Tabela TACO** e fotos de pratos\n- Registro refeições, insulina, calibrações e notas para você"
+    "Olá! Sou o **Leni**, seu copiloto metabólico.\n- Analiso sua glicemia, insulina ativa (IOB) e **consumo de canetas**\n- Consulto a **Tabela TACO** e fotos de pratos\n- **Configuro seu app por conversa**: peça para alterar altura, peso, idade, metas, insulinas ou alertas\n- Registro refeições, insulina, calibrações e notas"
 } else {
-    "Hi! I'm **Leni**, your metabolic copilot.\n- I analyze your glucose and active insulin (IOB)\n- I look up nutrition values and meal photos\n- I can log meals, insulin, calibrations, and notes for you"
+    "Hi! I'm **Leni**, your metabolic copilot.\n- I analyze your glucose, active insulin (IOB), and **insulin stock/consumption**\n- I look up nutrition values and meal photos\n- **Configure your app by chat**: ask me to update height, weight, age, targets, insulins, or alerts\n- I log meals, insulin, calibrations, and notes"
 }
 
 data class AiChatUiState(
@@ -33,16 +35,37 @@ data class AiChatUiState(
         )
     ),
     val isSending: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val hasApiKey: Boolean = true
 )
 
 @HiltViewModel
 class AiChatViewModel @Inject constructor(
-    private val repository: MetabolicRepository
+    private val repository: MetabolicRepository,
+    private val preferencesManager: PreferencesManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            preferencesManager.geminiApiKeyFlow.collectLatest { key ->
+                _uiState.update { it.copy(hasApiKey = key.isNotBlank()) }
+            }
+        }
+    }
+
+    fun saveQuickApiKey(key: String) {
+        val trimmed = key.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val preset = preferencesManager.getAiProviderPreset()
+            val baseUrl = preset.defaultBaseUrl
+            val model = preferencesManager.getGeminiModel()
+            preferencesManager.setAiConfig(preset.id, baseUrl, trimmed, model)
+        }
+    }
 
     fun sendMessage(text: String, attachmentFile: File? = null) {
         if (text.isBlank() && attachmentFile == null) return

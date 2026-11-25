@@ -314,6 +314,175 @@ class GeminiDirectService @Inject constructor(
                     put("type", "object")
                     putJsonObject("properties") {}
                 }
+            ),
+            tool(
+                name = "get_insulin_consumption",
+                description = "Retrieves detailed insulin stock and consumption metrics: active rapid/basal insulin names, container size, remaining units in current pen/vial, days left, days since opened (28-day expiry check), daily average units, and monthly containers needed.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {}
+                }
+            ),
+            tool(
+                name = "list_insulin_catalog",
+                description = "Lists available insulins from the built-in 18-insulin clinical catalog (Basal, Rapid, Premixed) with IDs, brands, active ingredients, and durations.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("query") {
+                            put("type", "string")
+                            put("description", "Optional search filter by brand, ingredient, or category (e.g., 'lantus', 'tresiba', 'novorapid', 'basal', 'rapida').")
+                        }
+                    }
+                }
+            ),
+            tool(
+                name = "update_user_profile",
+                description = "Updates the user's physical profile and target glucose range. Only provided fields are updated; omitted fields keep their current values.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("age") {
+                            put("type", "integer")
+                            put("description", "User age in years.")
+                        }
+                        putJsonObject("weight_kg") {
+                            put("type", "number")
+                            put("description", "User weight in kilograms (kg).")
+                        }
+                        putJsonObject("height_cm") {
+                            put("type", "number")
+                            put("description", "User height in centimeters (cm).")
+                        }
+                        putJsonObject("target_min") {
+                            put("type", "number")
+                            put("description", "Target minimum glucose in mg/dL (e.g. 70).")
+                        }
+                        putJsonObject("target_max") {
+                            put("type", "number")
+                            put("description", "Target maximum glucose in mg/dL (e.g. 180).")
+                        }
+                    }
+                }
+            ),
+            tool(
+                name = "configure_insulin_regimen",
+                description = "Configures the user's rapid/bolus or basal insulin from the catalog (by brand/name or ID), sets daily scheduled basal units, container units, or marks a pen/vial as opened today.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("rapid_query") {
+                            put("type", "string")
+                            put("description", "Brand, ingredient, or catalog ID for rapid/bolus or premixed insulin (e.g., 'NovoRapid', 'Fiasp', 'Humalog', 'Apidra', 'Ryzodeg').")
+                        }
+                        putJsonObject("basal_query") {
+                            put("type", "string")
+                            put("description", "Brand, ingredient, or catalog ID for basal insulin (e.g., 'Lantus', 'Tresiba', 'Toujeo', 'NPH', 'Levemir').")
+                        }
+                        putJsonObject("basal_daily_units") {
+                            put("type", "number")
+                            put("description", "Fixed daily basal dose in units (U).")
+                        }
+                        putJsonObject("rapid_units_per_container") {
+                            put("type", "number")
+                            put("description", "Units per rapid pen/vial (e.g., 300 or 1000).")
+                        }
+                        putJsonObject("basal_units_per_container") {
+                            put("type", "number")
+                            put("description", "Units per basal pen/vial (e.g., 300 or 1000).")
+                        }
+                        putJsonObject("mark_rapid_opened_now") {
+                            put("type", "boolean")
+                            put("description", "Set true if the user just opened a new rapid insulin pen/vial today.")
+                        }
+                        putJsonObject("mark_basal_opened_now") {
+                            put("type", "boolean")
+                            put("description", "Set true if the user just opened a new basal insulin pen/vial today.")
+                        }
+                    }
+                }
+            ),
+            tool(
+                name = "update_alerts_and_calculator",
+                description = "Updates glucose alert thresholds (hypo/hyper) and bolus calculator defaults (ICR, FSI, target glucose). Only provided fields are updated.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("alerts_enabled") {
+                            put("type", "boolean")
+                            put("description", "Enable or disable hypo/hyper notifications.")
+                        }
+                        putJsonObject("hypo_threshold") {
+                            put("type", "number")
+                            put("description", "Hypoglycemia alert threshold in mg/dL (40-120).")
+                        }
+                        putJsonObject("hyper_threshold") {
+                            put("type", "number")
+                            put("description", "Hyperglycemia alert threshold in mg/dL (140-400).")
+                        }
+                        putJsonObject("default_icr") {
+                            put("type", "number")
+                            put("description", "Default Insulin-to-Carb Ratio (grams of carbs per 1U).")
+                        }
+                        putJsonObject("default_fsi") {
+                            put("type", "number")
+                            put("description", "Default Insulin Sensitivity / Correction Factor (mg/dL drop per 1U).")
+                        }
+                        putJsonObject("default_target_glucose") {
+                            put("type", "number")
+                            put("description", "Default calculator target glucose in mg/dL (70-180).")
+                        }
+                    }
+                }
+            ),
+            tool(
+                name = "get_metabolic_history",
+                description = "Retrieves the user's chronological history (meals, insulin doses, glucose readings summary, and context events/notes) for the last N hours (default 24h, up to 720h / 30 days).",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("hours") {
+                            put("type", "integer")
+                            put("description", "Lookback window in hours (default 24, max 720).")
+                        }
+                        putJsonObject("category") {
+                            put("type", "string")
+                            put("description", "Filter: 'all', 'meals', 'insulins', 'glucose', or 'events'.")
+                            putJsonArray("enum") {
+                                add(JsonPrimitive("all"))
+                                add(JsonPrimitive("meals"))
+                                add(JsonPrimitive("insulins"))
+                                add(JsonPrimitive("glucose"))
+                                add(JsonPrimitive("events"))
+                            }
+                        }
+                    }
+                }
+            ),
+            tool(
+                name = "get_last_scanned_product",
+                description = "Retrieves the latest food product scanned with the barcode scanner or selected in the Tools nutrition search (name, brand, barcode, carbs, sugars, fiber, protein, fat, serving size, Nutri-Score).",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {}
+                }
+            ),
+            tool(
+                name = "lookup_food_product",
+                description = "Searches Open Food Facts by barcode (EAN/UPC) or product name/brand to inspect nutritional info (carbs, sugars, fiber, protein, fat, serving size, Nutri-Score).",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("barcode") {
+                            put("type", "string")
+                            put("description", "Optional EAN/UPC barcode digits.")
+                        }
+                        putJsonObject("query") {
+                            put("type", "string")
+                            put("description", "Optional product name or brand to search.")
+                        }
+                    }
+                }
             )
         )
     }

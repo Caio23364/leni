@@ -18,6 +18,7 @@ import com.libre.metabolic.data.local.db.ProfileDao
 import com.libre.metabolic.data.remote.GeminiDirectService
 import com.libre.metabolic.data.remote.LibreDirectClient
 import com.libre.metabolic.data.remote.NightscoutDirectClient
+import com.libre.metabolic.data.remote.OpenFoodFactsClient
 import com.libre.metabolic.data.remote.ToolExecutionResult
 import com.libre.metabolic.domain.engine.AnalyticsEngine
 import com.libre.metabolic.domain.engine.PatternEngine
@@ -29,6 +30,9 @@ import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
 import com.libre.metabolic.domain.model.InsightItem
+import com.libre.metabolic.domain.model.InsulinCatalog
+import com.libre.metabolic.domain.model.InsulinCatalogEntry
+import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
@@ -43,9 +47,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
@@ -69,6 +75,7 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val geminiDirectService: GeminiDirectService,
     private val libreDirectClient: LibreDirectClient,
     private val nightscoutDirectClient: NightscoutDirectClient,
+    private val openFoodFactsClient: OpenFoodFactsClient,
     private val tacoKnowledgeBase: TacoKnowledgeBase,
     private val alertNotifier: AlertNotifier
 ) : MetabolicRepository {
@@ -555,14 +562,22 @@ class MetabolicRepositoryImpl @Inject constructor(
                     Você é Leni, uma IA especialista em inteligência metabólica e estabilidade glicêmica conversando com o paciente.
                     Responda no mesmo idioma da mensagem do usuário (Português ou Inglês).
                     Seja conciso, calmo, claro e bem estruturado (use listas curtas com `-` e **negrito** apenas em números ou pontos-chave).
-                    Você possui ferramentas (tools) para registrar ações reais no diário do usuário:
+                    Você possui ferramentas (tools) para registrar ações e configurar o aplicativo para o usuário:
                     - Use `record_meal` quando o usuário pedir para registrar/anotar uma refeição ou carboidratos.
                     - Use `record_insulin` quando pedir para registrar/aplicar uma dose de insulina ('Rápida', 'Basal' ou 'Pré-mistura').
                     - Use `calibrate_glucose` quando informar uma glicemia capilar/ponta de dedo para calibrar.
                     - Use `record_context_event` para registrar exercício, estresse, sintomas ou notas.
                     - Use `search_taco` para consultar alimentos na Tabela TACO brasileira quando não estiverem no contexto abaixo.
                     - Use `get_metabolic_summary` para ver detalhes completos do perfil, histórico recente, insulinas em uso, consumo mensal e métricas de 14 dias.
-                    Nunca afirme ter registrado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
+                    - Use `get_metabolic_history` para consultar TODO o histórico de refeições, doses de insulina, glicemias e eventos/notas nas últimas 24h (ou até 720h/30d).
+                    - Use `get_last_scanned_product` para ver o último alimento escaneado no leitor de código de barras ou selecionado na busca nutricional.
+                    - Use `lookup_food_product` para pesquisar rótulos/produtos industrializados no Open Food Facts por código de barras ou nome.
+                    - Use `get_insulin_consumption` para consultar estoque atual, unidades restantes na caneta/frasco, dias até acabar, dias desde abertura (validade 28d) e consumo mensal.
+                    - Use `list_insulin_catalog` para consultar as insulinas disponíveis no catálogo clínico antes de configurar, se tiver dúvida.
+                    - Use `update_user_profile` para alterar idade, peso (kg), altura (cm) e faixa-alvo glicêmica (`target_min`, `target_max`).
+                    - Use `configure_insulin_regimen` para trocar a insulina rápida/bolus ou basal (por nome/marca), definir dose basal diária fixa, volume do frasco/caneta ou marcar que uma nova caneta foi aberta hoje.
+                    - Use `update_alerts_and_calculator` para ajustar alertas de hipo/hiper e padrões da calculadora (ICR, FSI, glicemia alvo).
+                    Nunca afirme ter registrado ou alterado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
 
                     Estado atual (24h):
                     - Glicose Atual: ${latest?.value?.toInt() ?: "--"} mg/dL (${latest?.trend?.arrow ?: "→"})
@@ -813,6 +828,329 @@ class MetabolicRepositoryImpl @Inject constructor(
                     },
                     label = "📊 Resumo 14d"
                 )
+            }
+            "get_insulin_consumption" -> {
+                val consumption = getInsulinConsumption().getOrNull()
+                val regimen = preferencesManager.getInsulinRegimen()
+                val nowMs = System.currentTimeMillis()
+                val rapidDaysOpen = if (regimen.rapidContainerOpenedAtMs > 0L) {
+                    ((nowMs - regimen.rapidContainerOpenedAtMs) / 86_400_000L).toInt().coerceAtLeast(0)
+                } else null
+                val basalDaysOpen = if (regimen.basalContainerOpenedAtMs > 0L) {
+                    ((nowMs - regimen.basalContainerOpenedAtMs) / 86_400_000L).toInt().coerceAtLeast(0)
+                } else null
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("rapid_name", regimen.rapidName)
+                        put("rapid_container", regimen.rapidContainerType)
+                        put("rapid_container_units", regimen.rapidUnitsPerContainer)
+                        put("rapid_remaining_units", consumption?.rapid?.remainingUnitsInCurrentContainer ?: 0.0)
+                        put("rapid_days_left_in_container", consumption?.rapid?.estimatedDaysLeftInCurrentContainer ?: 0.0)
+                        put("rapid_daily_avg_units", consumption?.rapid?.avgDailyUnits ?: 0.0)
+                        put("rapid_containers_per_month", consumption?.rapid?.estimatedContainersPerMonth ?: 0.0)
+                        if (rapidDaysOpen != null) put("rapid_days_since_opened", rapidDaysOpen)
+
+                        put("basal_name", regimen.basalName)
+                        put("basal_container", regimen.basalContainerType)
+                        put("basal_container_units", regimen.basalUnitsPerContainer)
+                        put("basal_daily_scheduled_units", regimen.basalDailyScheduledUnits)
+                        put("basal_remaining_units", consumption?.basal?.remainingUnitsInCurrentContainer ?: 0.0)
+                        put("basal_days_left_in_container", consumption?.basal?.estimatedDaysLeftInCurrentContainer ?: 0.0)
+                        put("basal_daily_avg_units", consumption?.basal?.avgDailyUnits ?: 0.0)
+                        put("basal_containers_per_month", consumption?.basal?.estimatedContainersPerMonth ?: 0.0)
+                        if (basalDaysOpen != null) put("basal_days_since_opened", basalDaysOpen)
+                    },
+                    label = "💉 Consumo de Insulina"
+                )
+            }
+            "list_insulin_catalog" -> {
+                val q = args?.get("query")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val matches = if (q.isBlank()) {
+                    InsulinCatalog.entries
+                } else {
+                    InsulinCatalog.entries.filter {
+                        it.id.lowercase().contains(q) ||
+                            it.searchableText.contains(q) ||
+                            it.category.name.lowercase().contains(q)
+                    }
+                }
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("count", matches.size)
+                        put("insulins", matches.joinToString("\n") {
+                            "${it.id} | ${it.category.name} | ${it.displayName} | duração: ${it.durationLabel}"
+                        })
+                    },
+                    label = "📋 Catálogo de Insulinas"
+                )
+            }
+            "update_user_profile" -> {
+                val current = profileDao.getProfile() ?: MetabolicProfileEntity()
+                val age = args?.get("age")?.jsonPrimitive?.intOrNull ?: current.age
+                val weight = args?.get("weight_kg")?.jsonPrimitive?.doubleOrNull ?: current.weight
+                val height = args?.get("height_cm")?.jsonPrimitive?.doubleOrNull ?: current.heightCm
+                val targetMin = args?.get("target_min")?.jsonPrimitive?.doubleOrNull ?: current.targetMin
+                val targetMax = args?.get("target_max")?.jsonPrimitive?.doubleOrNull ?: current.targetMax
+                updateProfile(age = age, weight = weight, heightCm = height, targetMin = targetMin, targetMax = targetMax)
+                val updated = profileDao.getProfile() ?: current
+                val bmi = MetabolicProfile(updated.targetMin, updated.targetMax, updated.age, updated.weight, updated.heightCm).bmi
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("status", "updated")
+                        put("age", updated.age ?: 0)
+                        put("weight_kg", updated.weight ?: 0.0)
+                        put("height_cm", updated.heightCm ?: 0.0)
+                        put("bmi", bmi ?: 0.0)
+                        put("target_min", updated.targetMin)
+                        put("target_max", updated.targetMax)
+                    },
+                    label = "👤 Perfil atualizado"
+                )
+            }
+            "configure_insulin_regimen" -> {
+                var regimen = preferencesManager.getInsulinRegimen()
+                val rapidQuery = args?.get("rapid_query")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val basalQuery = args?.get("basal_query")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val basalDaily = args?.get("basal_daily_units")?.jsonPrimitive?.doubleOrNull
+                val rapidVol = args?.get("rapid_units_per_container")?.jsonPrimitive?.doubleOrNull
+                val basalVol = args?.get("basal_units_per_container")?.jsonPrimitive?.doubleOrNull
+                val markRapidOpened = args?.get("mark_rapid_opened_now")?.jsonPrimitive?.booleanOrNull == true
+                val markBasalOpened = args?.get("mark_basal_opened_now")?.jsonPrimitive?.booleanOrNull == true
+
+                fun findCatalog(query: String, preferBasal: Boolean): InsulinCatalogEntry? {
+                    if (query.isBlank()) return null
+                    val q = query.lowercase()
+                    val exactId = InsulinCatalog.entries.firstOrNull { it.id.equals(q, ignoreCase = true) }
+                    if (exactId != null) return exactId
+                    val candidates = InsulinCatalog.entries.filter {
+                        it.searchableText.contains(q) || it.displayName.lowercase().contains(q)
+                    }
+                    return if (preferBasal) {
+                        candidates.firstOrNull { it.category == InsulinCategory.BASAL } ?: candidates.firstOrNull()
+                    } else {
+                        candidates.firstOrNull { it.category != InsulinCategory.BASAL } ?: candidates.firstOrNull()
+                    }
+                }
+
+                findCatalog(rapidQuery, preferBasal = false)?.let { entry ->
+                    regimen = regimen.copy(
+                        rapidName = entry.displayName,
+                        rapidOnsetMinutes = entry.onsetMinutes,
+                        rapidPeakMinutes = entry.peakMinutes,
+                        rapidDurationMinutes = entry.bolusDiaMinutes,
+                        rapidFraction = entry.rapidFraction,
+                        rapidUnitsPerContainer = entry.defaultContainerUnits,
+                        rapidContainerType = entry.defaultContainerLabel,
+                        rapidClinicalNotes = entry.clinicalNotes,
+                        isPremixed = entry.category == InsulinCategory.PREMIXED
+                    )
+                }
+                findCatalog(basalQuery, preferBasal = true)?.let { entry ->
+                    regimen = regimen.copy(
+                        basalName = entry.displayName,
+                        basalDurationHours = (entry.durationMinutes / 60).coerceIn(6, 168),
+                        basalUnitsPerContainer = entry.defaultContainerUnits,
+                        basalContainerType = entry.defaultContainerLabel,
+                        basalClinicalNotes = entry.clinicalNotes
+                    )
+                }
+                if (basalDaily != null) {
+                    regimen = regimen.copy(basalDailyScheduledUnits = basalDaily.coerceAtLeast(0.0))
+                }
+                if (rapidVol != null) {
+                    regimen = regimen.copy(rapidUnitsPerContainer = rapidVol.coerceAtLeast(10.0))
+                }
+                if (basalVol != null) {
+                    regimen = regimen.copy(basalUnitsPerContainer = basalVol.coerceAtLeast(10.0))
+                }
+                preferencesManager.setInsulinRegimen(regimen)
+                if (markRapidOpened) preferencesManager.markRapidContainerOpenedNow()
+                if (markBasalOpened) preferencesManager.markBasalContainerOpenedNow()
+
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("status", "updated")
+                        put("rapid_name", regimen.rapidName)
+                        put("rapid_duration_minutes", regimen.rapidDurationMinutes)
+                        put("basal_name", regimen.basalName)
+                        put("basal_duration_hours", regimen.basalDurationHours)
+                        put("basal_daily_scheduled_units", regimen.basalDailyScheduledUnits)
+                    },
+                    label = "💉 Insulinas configuradas"
+                )
+            }
+            "update_alerts_and_calculator" -> {
+                val current = preferencesManager.alertAndCalcConfigFlow.first()
+                val alertsEnabled = args?.get("alerts_enabled")?.jsonPrimitive?.booleanOrNull ?: current.alertsEnabled
+                val hypo = args?.get("hypo_threshold")?.jsonPrimitive?.doubleOrNull ?: current.hypoAlertThreshold
+                val hyper = args?.get("hyper_threshold")?.jsonPrimitive?.doubleOrNull ?: current.hyperAlertThreshold
+                val icr = args?.get("default_icr")?.jsonPrimitive?.doubleOrNull ?: current.defaultIcr
+                val fsi = args?.get("default_fsi")?.jsonPrimitive?.doubleOrNull ?: current.defaultFsi
+                val target = args?.get("default_target_glucose")?.jsonPrimitive?.doubleOrNull ?: current.defaultTargetGlucose
+                preferencesManager.setAlertAndCalcConfig(
+                    alertsEnabled = alertsEnabled,
+                    hypoThreshold = hypo,
+                    hyperThreshold = hyper,
+                    defaultIcr = icr,
+                    defaultFsi = fsi,
+                    defaultTargetGlucose = target
+                )
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("status", "updated")
+                        put("alerts_enabled", alertsEnabled)
+                        put("hypo_threshold", hypo)
+                        put("hyper_threshold", hyper)
+                        put("default_icr", icr)
+                        put("default_fsi", fsi)
+                        put("default_target_glucose", target)
+                    },
+                    label = "⚙️ Alertas/Calc atualizados"
+                )
+            }
+            "get_metabolic_history" -> {
+                val hours = (args?.get("hours")?.jsonPrimitive?.intOrNull ?: 24).coerceIn(1, 720)
+                val category = args?.get("category")?.jsonPrimitive?.contentOrNull?.lowercase() ?: "all"
+                val sinceMs = System.currentTimeMillis() - hours.toLong() * 3_600_000L
+                val dtFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+
+                val mealsText = if (category == "all" || category == "meals") {
+                    val list = mealDao.getMealsSince(sinceMs)
+                    if (list.isEmpty()) "Nenhuma refeição registrada."
+                    else list.joinToString("\n") {
+                        "${dtFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs))} | ${it.carbsGrams ?: 0.0}g carb | ${it.description.orEmpty()} (${it.source})"
+                    }
+                } else ""
+
+                val insulinsText = if (category == "all" || category == "insulins") {
+                    val list = insulinDao.getInsulinsSince(sinceMs)
+                    if (list.isEmpty()) "Nenhuma insulina registrada."
+                    else list.joinToString("\n") {
+                        "${dtFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs))} | ${it.units ?: 0.0}U | ${it.type} (${it.source})"
+                    }
+                } else ""
+
+                val glucoseText = if (category == "all" || category == "glucose") {
+                    val list = glucoseDao.getAllValidReadingsSince(sinceMs)
+                    if (list.isEmpty()) "Nenhuma leitura de glicose no período."
+                    else {
+                        val minG = list.minOf { it.value }.toInt()
+                        val maxG = list.maxOf { it.value }.toInt()
+                        val avgG = list.map { it.value }.average().toInt()
+                        val step = (list.size / 24).coerceAtLeast(1)
+                        val sampled = list.filterIndexed { idx, _ -> idx % step == 0 || idx == list.lastIndex }
+                            .joinToString(", ") {
+                                "${dtFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs))}=${it.value.toInt()}"
+                            }
+                        "Total: ${list.size} leituras | Mín: $minG | Méd: $avgG | Máx: $maxG mg/dL\nAmostra: $sampled"
+                    }
+                } else ""
+
+                val eventsText = if (category == "all" || category == "events") {
+                    val list = contextEventDao.getRecentEvents().filter { it.timestampEpochMs >= sinceMs }
+                    if (list.isEmpty()) "Nenhum evento/nota no período."
+                    else list.joinToString("\n") {
+                        "${dtFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs))} | ${it.eventType}: ${it.description}"
+                    }
+                } else ""
+
+                ToolExecutionResult(
+                    output = buildJsonObject {
+                        put("window_hours", hours)
+                        if (mealsText.isNotBlank()) put("meals", mealsText)
+                        if (insulinsText.isNotBlank()) put("insulins", insulinsText)
+                        if (glucoseText.isNotBlank()) put("glucose", glucoseText)
+                        if (eventsText.isNotBlank()) put("events", eventsText)
+                    },
+                    label = "📜 Histórico (${hours}h)"
+                )
+            }
+            "get_last_scanned_product" -> {
+                val cached = preferencesManager.getLastScannedFoodProduct()
+                if (cached == null) {
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("status", "empty")
+                            put("message", "Nenhum produto foi escaneado ou selecionado recentemente no leitor.")
+                        },
+                        label = "📷 Leitor vazio"
+                    )
+                } else {
+                    val (prod, scannedAtMs) = cached
+                    val dtFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+                    ToolExecutionResult(
+                        output = buildJsonObject {
+                            put("scanned_at", dtFormatter.format(Instant.ofEpochMilli(scannedAtMs)))
+                            put("barcode", prod.barcode)
+                            put("name", prod.name)
+                            put("brand", prod.brand)
+                            put("serving_size", prod.servingSize ?: "--")
+                            put("carbs_per_100g", prod.carbsPer100g)
+                            put("net_carbs_per_100g", prod.netCarbsPer100g)
+                            put("carbs_per_serving", prod.carbsPerServing ?: 0.0)
+                            put("sugars_per_100g", prod.sugarsPer100g)
+                            put("fiber_per_100g", prod.fiberPer100g)
+                            put("proteins_per_100g", prod.proteinsPer100g)
+                            put("fat_per_100g", prod.fatPer100g)
+                            put("kcal_per_100g", prod.kcalPer100g)
+                            put("nutriscore", prod.nutriscoreGrade ?: "--")
+                        },
+                        label = "📷 ${prod.name.take(22)}"
+                    )
+                }
+            }
+            "lookup_food_product" -> {
+                val barcode = args?.get("barcode")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val query = args?.get("query")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (barcode.isNotBlank()) {
+                    val res = openFoodFactsClient.fetchProduct(barcode)
+                    res.fold(
+                        onSuccess = { prod ->
+                            preferencesManager.saveLastScannedFoodProduct(prod)
+                            ToolExecutionResult(
+                                output = buildJsonObject {
+                                    put("barcode", prod.barcode)
+                                    put("name", prod.name)
+                                    put("brand", prod.brand)
+                                    put("serving_size", prod.servingSize ?: "--")
+                                    put("carbs_per_100g", prod.carbsPer100g)
+                                    put("net_carbs_per_100g", prod.netCarbsPer100g)
+                                    put("carbs_per_serving", prod.carbsPerServing ?: 0.0)
+                                    put("sugars_per_100g", prod.sugarsPer100g)
+                                    put("fiber_per_100g", prod.fiberPer100g)
+                                    put("proteins_per_100g", prod.proteinsPer100g)
+                                    put("fat_per_100g", prod.fatPer100g)
+                                    put("nutriscore", prod.nutriscoreGrade ?: "--")
+                                },
+                                label = "🔍 ${prod.name.take(22)}"
+                            )
+                        },
+                        onFailure = { err ->
+                            ToolExecutionResult(buildJsonObject { put("error", err.message ?: "Produto não encontrado") })
+                        }
+                    )
+                } else if (query.isNotBlank()) {
+                    val res = openFoodFactsClient.searchProductsByName(query)
+                    res.fold(
+                        onSuccess = { search ->
+                            val summary = search.products.take(5).joinToString("\n") { p ->
+                                "${p.name} (${p.brand}) | Código: ${p.barcode} | Carb: ${p.carbsPer100g}g/100g | Açúcar: ${p.sugarsPer100g}g | Fibra: ${p.fiberPer100g}g | Porção: ${p.servingSize ?: "--"}"
+                            }
+                            ToolExecutionResult(
+                                output = buildJsonObject {
+                                    put("query", query)
+                                    put("results", summary.ifBlank { "Nenhum produto encontrado para '$query'." })
+                                },
+                                label = "🔍 Busca: ${query.take(18)}"
+                            )
+                        },
+                        onFailure = { err ->
+                            ToolExecutionResult(buildJsonObject { put("error", err.message ?: "Erro na busca") })
+                        }
+                    )
+                } else {
+                    ToolExecutionResult(buildJsonObject { put("error", "Informe barcode ou query.") })
+                }
             }
             else -> ToolExecutionResult(buildJsonObject { put("error", "Tool desconhecida: $name") })
         }

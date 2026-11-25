@@ -608,6 +608,13 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = viewModel::reopenOnboarding,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_reopen_onboarding))
+                    }
                 }
             }
         }
@@ -1489,6 +1496,13 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = viewModel::reopenOnboarding,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_reopen_onboarding))
+                    }
                 }
             }
         }
