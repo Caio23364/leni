@@ -59,6 +59,7 @@ jobs:
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ALLOW_DEBUG_RELEASE_SIGNING: "true"
         run: ./gradlew assembleDebug assembleRelease --no-daemon
 
       - name: Generate Release Changelog Notes
