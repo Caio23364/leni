@@ -291,6 +291,8 @@
     <string name="car_action_refresh">Refresh Now</string>
     <string name="car_action_quick_carb">+%1$dg Carbs</string>
     <string name="car_toast_carb_logged">%1$dg of carbs logged!</string>
+    <string name="car_subtitle_format">%1$d min ago • Δ %2$s%3$s</string>
+    <string name="car_quick_carb_desc">Quick Carbs %1$dg (Android Auto)</string>
     <string name="alert_mark_read">Mark as read</string>
     <string name="alert_voice_reply">Voice Reply (Log Carbs)</string>
     <string name="alert_voice_hint">E.g.: Ate 15g of carbs</string>

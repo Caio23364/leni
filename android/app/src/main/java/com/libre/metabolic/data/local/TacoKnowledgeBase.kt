@@ -1,6 +1,8 @@
 package com.libre.metabolic.data.local
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.libre.metabolic.data.local.db.MetabolicDatabase
 import com.libre.metabolic.data.local.db.TacoChunkEntity
 import com.libre.metabolic.data.local.db.TacoDao
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -8,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,6 +23,7 @@ data class TacoFoodItem(
 @Singleton
 class TacoKnowledgeBase @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val database: MetabolicDatabase,
     private val tacoDao: TacoDao
 ) {
     private val indexMutex = Mutex()
@@ -37,29 +41,27 @@ class TacoKnowledgeBase @Inject constructor(
 
             withContext(Dispatchers.IO) {
                 runCatching {
+                    val chunks = mutableListOf<TacoChunkEntity>()
                     context.assets.open("knowledge_base.txt").bufferedReader().use { reader ->
                         val buffer = StringBuilder()
-                        val batch = mutableListOf<TacoChunkEntity>()
-
                         while (true) {
                             val line = reader.readLine() ?: break
                             val clean = line.trim()
                             if (clean.isNotEmpty()) {
                                 buffer.append(clean).append(' ')
                                 if (buffer.length >= 450) {
-                                    batch += TacoChunkEntity(content = buffer.toString().trim())
+                                    chunks += TacoChunkEntity(content = buffer.toString().trim())
                                     buffer.clear()
-                                    if (batch.size >= 200) {
-                                        tacoDao.insertChunks(batch.toList())
-                                        batch.clear()
-                                    }
                                 }
                             }
                         }
                         if (buffer.isNotEmpty()) {
-                            batch += TacoChunkEntity(content = buffer.toString().trim())
+                            chunks += TacoChunkEntity(content = buffer.toString().trim())
                         }
-                        if (batch.isNotEmpty()) {
+                    }
+                    database.withTransaction {
+                        tacoDao.clearChunks()
+                        chunks.chunked(200).forEach { batch ->
                             tacoDao.insertChunks(batch)
                         }
                     }
@@ -70,15 +72,24 @@ class TacoKnowledgeBase @Inject constructor(
         }
     }
 
-    suspend fun search(query: String): String = withContext(Dispatchers.IO) {
-        ensureIndexed()
-        val tokens = query.lowercase()
+    private fun extractSearchTokens(query: String, minLength: Int): List<String> {
+        val reservedFts = setOf("and", "or", "not", "near")
+        return query.lowercase()
             .replace(Regex("[^a-z0-9áéíóúâêôãõç\\s]"), " ")
             .split(Regex("\\s+"))
-            .filter { it.length > 3 }
+            .filter { it.length >= minLength && it !in reservedFts }
             .distinct()
             .take(3)
+    }
 
+    private fun stripAccents(input: String): String =
+        Normalizer.normalize(input, Normalizer.Form.NFD)
+            .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            .lowercase()
+
+    suspend fun search(query: String): String = withContext(Dispatchers.IO) {
+        ensureIndexed()
+        val tokens = extractSearchTokens(query, minLength = 4)
         if (tokens.isEmpty()) return@withContext ""
 
         val ftsQuery = tokens.joinToString(" OR ") { "${it}*" }
@@ -88,14 +99,9 @@ class TacoKnowledgeBase @Inject constructor(
 
     suspend fun searchFormatted(query: String): List<TacoFoodItem> = withContext(Dispatchers.IO) {
         ensureIndexed()
-        val tokens = query.lowercase()
-            .replace(Regex("[^a-z0-9áéíóúâêôãõç\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length > 2 }
-            .distinct()
-            .take(3)
-
+        val tokens = extractSearchTokens(query, minLength = 3)
         if (tokens.isEmpty()) return@withContext emptyList()
+        val normalizedTokens = tokens.map(::stripAccents)
 
         val ftsQuery = tokens.joinToString(" OR ") { "${it}*" }
         val matches = runCatching { tacoDao.searchFts(ftsQuery) }.getOrDefault(emptyList())
@@ -116,9 +122,9 @@ class TacoKnowledgeBase @Inject constructor(
                     .replace(Regex("\\s+"), " ")
                     .trim(' ', ',', ';', '.', '-', '—')
                 if (rawName.length < 4) continue
-                val lowerName = rawName.lowercase()
-                if (!tokens.any { lowerName.contains(it) }) continue
-                if (!seen.add(lowerName)) continue
+                val normalizedName = stripAccents(rawName)
+                if (!normalizedTokens.any { normalizedName.contains(it) }) continue
+                if (!seen.add(normalizedName)) continue
 
                 // Extract positional TACO columns: [0]Umidade [1]kcal [2]kJ [3]Proteína [4]Lipídeos [5]Colesterol [6]Carboidrato
                 val afterName = chunk.substring(match.range.last + 1).take(90)

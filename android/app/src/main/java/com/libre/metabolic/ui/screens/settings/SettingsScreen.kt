@@ -1398,6 +1398,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                     "gemini-3.8-flash",
                                     "gemini-3.8-flash-lite"
                                 )
+                                AiProviderPreset.POLLINATIONS -> listOf("openai")
                                 AiProviderPreset.CUSTOM -> listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
                             }
                             FlowRow(

@@ -20,7 +20,7 @@ import javax.inject.Singleton
 data class LeniSettingsBackup(
     val version: Int = 2,
     val geminiApiKey: String = "",
-    val geminiModel: String = "gemini-2.5-flash",
+    val geminiModel: String = AiProviderPreset.GEMINI.defaultModel,
     val aiProviderPreset: String = "gemini",
     val aiBaseUrl: String = AiProviderPreset.GEMINI.defaultBaseUrl,
     val libreEnabled: Boolean = true,
@@ -118,9 +118,11 @@ class SettingsBackupManager @Inject constructor(
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(intent, "Exportar Configurações do Leni").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
+            withContext(Dispatchers.Main) {
+                context.startActivity(Intent.createChooser(intent, "Exportar Configurações do Leni").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
             file
         }
     }
@@ -159,14 +161,17 @@ class SettingsBackupManager @Inject constructor(
                     carModuleEnabled = b.carModuleEnabled
                 )
             )
+            val safeTargetMin = b.targetMin.takeIf { it.isFinite() }?.coerceIn(50.0, 140.0) ?: 70.0
+            val safeTargetMax = b.targetMax.takeIf { it.isFinite() }?.coerceIn(safeTargetMin + 20.0, 300.0)
+                ?: maxOf(180.0, safeTargetMin + 20.0)
             profileDao.upsert(
                 MetabolicProfileEntity(
                     id = 1,
-                    targetMin = b.targetMin,
-                    targetMax = b.targetMax,
-                    age = b.age,
-                    weight = b.weight,
-                    heightCm = b.heightCm
+                    targetMin = safeTargetMin,
+                    targetMax = safeTargetMax,
+                    age = b.age?.takeIf { it in 1..120 },
+                    weight = b.weight?.takeIf { it.isFinite() && it in 5.0..400.0 },
+                    heightCm = b.heightCm?.takeIf { it.isFinite() && it in 40.0..260.0 }
                 )
             )
         }

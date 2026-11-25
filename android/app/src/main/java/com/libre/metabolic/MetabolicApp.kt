@@ -36,10 +36,15 @@ class MetabolicApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        schedulePeriodicSync()
         appScope.launch {
             val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.scheduleNextSixMinuteSync(this@MetabolicApp, enabled = hasSensor)
+            if (hasSensor) {
+                WorkManager.getInstance(this@MetabolicApp).cancelUniqueWork("metabolic_glucose_sync")
+                GlucoseSyncWorker.scheduleNextSixMinuteSync(this@MetabolicApp, enabled = true)
+            } else {
+                GlucoseSyncWorker.scheduleNextSixMinuteSync(this@MetabolicApp, enabled = false)
+                schedulePeriodicSync()
+            }
         }
     }
 

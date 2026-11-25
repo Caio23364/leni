@@ -19,7 +19,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -210,7 +212,7 @@ class GeminiDirectService @Inject constructor(
             val trimmed = model.trim().removePrefix("models/")
             val cleanBase = baseUrl.trim().lowercase()
             return if (cleanBase.contains("generativelanguage.googleapis.com")) {
-                trimmed.removePrefix("google/").ifBlank { "gemini-2.5-flash" }
+                trimmed.removePrefix("google/").ifBlank { AiProviderPreset.GEMINI.defaultModel }
             } else {
                 trimmed.ifBlank { AiProviderPreset.OPENROUTER.defaultModel }
             }
@@ -584,43 +586,64 @@ class GeminiDirectService @Inject constructor(
     ): OpenAiChatResponse {
         val url = resolveChatCompletionsUrl(baseUrl)
         val body = json.encodeToString(requestBody).toRequestBody("application/json".toMediaType())
+        val isPollinations = baseUrl.contains("text.pollinations.ai", ignoreCase = true)
+        val bearerToken = apiKey.trim().ifBlank { if (isPollinations) "dummy" else "" }
         val reqBuilder = Request.Builder()
             .url(url)
-            .addHeader("Authorization", "Bearer ${apiKey.trim()}")
             .addHeader("Content-Type", "application/json")
+        if (bearerToken.isNotBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $bearerToken")
+        }
 
         if (baseUrl.contains("openrouter.ai", ignoreCase = true)) {
-            reqBuilder.addHeader("HTTP-Referer", "https://github.com/caiow/leni")
+            reqBuilder.addHeader("HTTP-Referer", "https://github.com/Caio23364/libre")
             reqBuilder.addHeader("X-Title", "Leni Metabolic Intelligence")
         }
 
-        httpClient.newCall(reqBuilder.post(body).build()).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val apiError = runCatching {
-                    json.decodeFromString<OpenAiChatResponse>(raw).error?.message
-                }.getOrNull()
-                throw IllegalStateException(
-                    apiError ?: "Erro HTTP ${response.code} na API IA (/v1): ${raw.take(200).ifBlank { response.message }}"
-                )
+        val backoffMs = longArrayOf(1500L, 3000L)
+        var lastError: IllegalStateException? = null
+        for (attempt in 0..backoffMs.size) {
+            httpClient.newCall(reqBuilder.post(body).build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    if ((response.code == 503 || response.code == 429) && attempt < backoffMs.size) {
+                        Thread.sleep(backoffMs[attempt])
+                        return@use
+                    }
+                    val apiError = runCatching {
+                        json.decodeFromString<OpenAiChatResponse>(raw).error?.message
+                    }.getOrNull()
+                    throw IllegalStateException(
+                        apiError ?: "Erro HTTP ${response.code} na API IA (/v1): ${raw.take(200).ifBlank { response.message }}"
+                    )
+                }
+                val parsed = runCatching {
+                    json.decodeFromString<OpenAiChatResponse>(raw)
+                }.getOrElse {
+                    throw IllegalStateException("Resposta inválida (não-JSON) da API IA.")
+                }
+                if (parsed.error != null) {
+                    throw IllegalStateException(parsed.error.message ?: "Erro na API IA")
+                }
+                return parsed
             }
-            val parsed = runCatching {
-                json.decodeFromString<OpenAiChatResponse>(raw)
-            }.getOrElse {
-                throw IllegalStateException("Resposta inválida (não-JSON) da API IA.")
-            }
-            if (parsed.error != null) {
-                throw IllegalStateException(parsed.error.message ?: "Erro na API IA")
-            }
-            return parsed
+            lastError = IllegalStateException("Erro HTTP 503/429 temporário na API IA (/v1). Tente novamente.")
         }
+        throw lastError ?: IllegalStateException("Falha na requisição à API IA.")
     }
 
     private fun extractMessageText(message: OpenAiMessage?): String {
         val el = message?.content ?: return ""
         return when (el) {
             is JsonPrimitive -> el.content
-            else -> el.toString()
+            is JsonArray -> el.mapNotNull { item ->
+                when (item) {
+                    is JsonPrimitive -> item.contentOrNull
+                    is JsonObject -> item["text"]?.jsonPrimitive?.contentOrNull
+                    else -> null
+                }
+            }.joinToString("")
+            else -> ""
         }.trim()
     }
 
@@ -636,9 +659,10 @@ class GeminiDirectService @Inject constructor(
             ToolExecutionResult(buildJsonObject { put("status", "ignored") })
         }
     ): Result<ChatReply> = runCatching {
-        if (apiKey.isBlank()) {
+        val isKeylessPollinations = baseUrl.contains("text.pollinations.ai", ignoreCase = true)
+        if (apiKey.isBlank() && !isKeylessPollinations) {
             return@runCatching ChatReply(
-                text = "⚠️ Configure sua chave de API na aba IA & Sistema (OpenRouter, Gemini /v1 ou Custom) para conversar com o Copiloto."
+                text = "⚠️ Configure sua chave de API na aba IA & Sistema (OpenRouter, Gemini /v1, Pollinations ou Custom) para conversar com o Copiloto."
             )
         }
 
@@ -666,7 +690,7 @@ class GeminiDirectService @Inject constructor(
         filteredHistory.forEachIndexed { index, msg ->
             val isLast = index == filteredHistory.lastIndex
             val role = if (msg.role == "model" || msg.role == "assistant") "assistant" else "user"
-            val contentElement: JsonElement = if (isLast && role == "user" && attachment != null && attachment.exists()) {
+            val contentElement: JsonElement = if (isLast && role == "user" && attachment != null && attachment.exists() && !isKeylessPollinations) {
                 val b64 = encodeCompressedImage(attachment)
                 buildJsonArray {
                     add(buildJsonObject {
@@ -744,7 +768,7 @@ class GeminiDirectService @Inject constructor(
             requestBody = OpenAiChatRequest(
                 model = resolvedModel,
                 messages = messages,
-                tools = tools
+                tools = null
             )
         )
         val finalText = extractMessageText(finalResp.choices?.firstOrNull()?.message)

@@ -25,6 +25,8 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -76,37 +78,47 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
     private var carConfig: CarConfig = CarConfig()
     private var hyperAlertThreshold: Double = 250.0
     private var isLoading: Boolean = true
+    private var refreshJob: Job? = null
 
     init {
         refreshData(syncRemote = false)
     }
 
     private fun refreshData(syncRemote: Boolean) {
+        refreshJob?.cancel()
         isLoading = true
         invalidate()
-        lifecycleScope.launch {
-            if (syncRemote) {
-                repository.syncLibre()
+        refreshJob = lifecycleScope.launch {
+            try {
+                if (syncRemote) {
+                    repository.syncLibre()
+                }
+                carConfig = preferencesManager.getCarConfig()
+                hyperAlertThreshold = preferencesManager.getAlertAndCalcConfig().hyperAlertThreshold
+                val chart = repository.getChartData().getOrNull()
+                val iob = repository.getActiveInsulin().getOrNull()
+                val userProfile = repository.getProfile().getOrNull()
+                val history = chart?.history.orEmpty()
+                latestReading = history.lastOrNull()
+                previousReading = if (history.size >= 2) history[history.size - 2] else null
+                activeInsulinUnits = iob?.activeUnits ?: 0.0
+                profile = userProfile ?: MetabolicProfile()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep last known snapshot on transient refresh errors
+            } finally {
+                isLoading = false
+                invalidate()
             }
-            carConfig = preferencesManager.getCarConfig()
-            hyperAlertThreshold = preferencesManager.getAlertAndCalcConfig().hyperAlertThreshold
-            val chart = repository.getChartData().getOrNull()
-            val iob = repository.getActiveInsulin().getOrNull()
-            val userProfile = repository.getProfile().getOrNull()
-            val history = chart?.history.orEmpty()
-            latestReading = history.lastOrNull()
-            previousReading = if (history.size >= 2) history[history.size - 2] else null
-            activeInsulinUnits = iob?.activeUnits ?: 0.0
-            profile = userProfile ?: MetabolicProfile()
-            isLoading = false
-            invalidate()
         }
     }
 
     private fun quickLogHypoCarb() {
         lifecycleScope.launch {
             val grams = carConfig.quickCarbGrams
-            repository.recordMeal(grams, "Carbo Rápido ${grams.toInt()}g (Android Auto)")
+            val desc = carContext.getString(R.string.car_quick_carb_desc, grams.toInt())
+            repository.recordMeal(grams, desc)
             val msg = carContext.getString(R.string.car_toast_carb_logged, grams.toInt())
             CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
             refreshData(syncRemote = false)
@@ -143,7 +155,7 @@ class MetabolicCarScreen(carContext: CarContext) : Screen(carContext) {
 
             val iobPart = if (carConfig.showIob) " • IOB ${activeInsulinUnits}U" else ""
             val line2Subtitle = if (minsAgo != null) {
-                "Há $minsAgo min • Δ $delta$iobPart"
+                carContext.getString(R.string.car_subtitle_format, minsAgo, delta, iobPart)
             } else {
                 carContext.getString(R.string.car_tap_refresh)
             }

@@ -74,6 +74,7 @@ class GlucoseSyncWorker @AssistedInject constructor(
                 workManager.cancelUniqueWork(SIX_MINUTE_WORK_NAME)
                 return
             }
+            workManager.cancelUniqueWork("metabolic_glucose_sync")
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

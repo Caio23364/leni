@@ -69,7 +69,7 @@ private data class LibreMeasurement(
 
 private data class LibreSession(
     val email: String,
-    val password: String,
+    val passwordHash: String,
     val region: String,
     val baseUrl: String,
     val token: String,
@@ -114,16 +114,13 @@ class LibreDirectClient @Inject constructor(
         }
     }
 
-    private fun parseLibreTimestamp(ts: String, zoneId: ZoneId = ZoneId.systemDefault()): Long {
-        return parseLibreTimestampOrNull(ts, zoneId) ?: System.currentTimeMillis()
-    }
-
-    private fun parseMeasurementTimestamp(m: LibreMeasurement): Long {
+    private fun parseMeasurementTimestamp(m: LibreMeasurement): Long? {
         val factoryTs = m.FactoryTimestamp
         if (!factoryTs.isNullOrBlank()) {
             parseLibreTimestampOrNull(factoryTs, ZoneOffset.UTC)?.let { return it }
         }
-        return parseLibreTimestamp(m.Timestamp, ZoneId.systemDefault())
+        if (m.Timestamp.isBlank()) return null
+        return parseLibreTimestampOrNull(m.Timestamp, ZoneId.systemDefault())
     }
 
     private fun arrowFromInt(trend: Int?): String = when (trend) {
@@ -137,8 +134,9 @@ class LibreDirectClient @Inject constructor(
 
     private fun getOrCreateSession(email: String, password: String, region: String): LibreSession {
         val now = System.currentTimeMillis()
+        val passwordHash = sha256(password)
         cachedSession?.let { session ->
-            if (session.email == email && session.password == password &&
+            if (session.email == email && session.passwordHash == passwordHash &&
                 session.region == region && now < session.expiresAtMs
             ) {
                 return session
@@ -147,13 +145,13 @@ class LibreDirectClient @Inject constructor(
         return synchronized(sessionLock) {
             val currentNow = System.currentTimeMillis()
             cachedSession?.let { session ->
-                if (session.email == email && session.password == password &&
+                if (session.email == email && session.passwordHash == passwordHash &&
                     session.region == region && currentNow < session.expiresAtMs
                 ) {
                     return@synchronized session
                 }
             }
-            val created = loginAndCreateSession(email, password, region)
+            val created = loginAndCreateSession(email, password, passwordHash, region)
             cachedSession = created
             created
         }
@@ -165,7 +163,12 @@ class LibreDirectClient @Inject constructor(
         }
     }
 
-    private fun loginAndCreateSession(email: String, password: String, region: String): LibreSession {
+    private fun loginAndCreateSession(
+        email: String,
+        password: String,
+        passwordHash: String,
+        region: String
+    ): LibreSession {
         var baseUrl = baseUrlForRegion(region)
         val loginBody = json.encodeToString(LibreLoginRequest(email, password))
             .toRequestBody("application/json".toMediaType())
@@ -174,6 +177,12 @@ class LibreDirectClient @Inject constructor(
         if (loginResp.data?.redirect == true && !loginResp.data?.region.isNullOrBlank()) {
             baseUrl = baseUrlForRegion(loginResp.data!!.region!!)
             loginResp = executeLogin(baseUrl, loginBody)
+        }
+
+        if (loginResp.status == 4) {
+            throw IllegalStateException(
+                "Termos de Uso pendentes no LibreLinkUp. Abra o aplicativo oficial LibreLinkUp, aceite os novos termos e tente novamente."
+            )
         }
 
         val token = loginResp.data?.authTicket?.token.orEmpty()
@@ -212,7 +221,7 @@ class LibreDirectClient @Inject constructor(
 
         return LibreSession(
             email = email,
-            password = password,
+            passwordHash = passwordHash,
             region = region,
             baseUrl = baseUrl,
             token = token,
@@ -255,18 +264,20 @@ class LibreDirectClient @Inject constructor(
             val graph = json.decodeFromString<LibreGraphResponse>(raw)
             val list = mutableListOf<GlucoseEntity>()
             graph.data?.graphData?.forEach { m ->
-                if (m.ValueInMgPerDl > 0) {
+                val ts = parseMeasurementTimestamp(m)
+                if (m.ValueInMgPerDl > 0 && ts != null) {
                     list += GlucoseEntity(
-                        timestampEpochMs = parseMeasurementTimestamp(m),
+                        timestampEpochMs = ts,
                         value = m.ValueInMgPerDl,
                         trendArrow = arrowFromInt(m.TrendArrow)
                     )
                 }
             }
             graph.data?.connection?.glucoseMeasurement?.let { m ->
-                if (m.ValueInMgPerDl > 0) {
+                val ts = parseMeasurementTimestamp(m)
+                if (m.ValueInMgPerDl > 0 && ts != null) {
                     list += GlucoseEntity(
-                        timestampEpochMs = parseMeasurementTimestamp(m),
+                        timestampEpochMs = ts,
                         value = m.ValueInMgPerDl,
                         trendArrow = arrowFromInt(m.TrendArrow)
                     )

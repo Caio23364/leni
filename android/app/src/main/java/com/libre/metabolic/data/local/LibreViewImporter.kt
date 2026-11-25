@@ -263,7 +263,8 @@ object LibreViewCsvParser {
 
     fun parse(inputStream: InputStream, zoneId: ZoneId = ZoneId.systemDefault()): ParsedCsvData {
         val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
-        val glucoseByTs = LinkedHashMap<Long, GlucoseEntity>()
+        val sensorByTs = LinkedHashMap<Long, GlucoseEntity>()
+        val stripByTs = LinkedHashMap<Long, GlucoseEntity>()
         val meals = mutableListOf<MealEntity>()
         val insulins = mutableListOf<InsulinEntity>()
         val seenInsulinKeys = HashSet<String>()
@@ -330,7 +331,7 @@ object LibreViewCsvParser {
             // Historic glucose (Type 0)
             val historicVal = parseGlucoseMgDl(fields.getOrNull(cols.historicGlucose), cols.historicIsMmol)
             if (historicVal != null && (recordType.isBlank() || recordType == "0")) {
-                glucoseByTs[tsMs] = GlucoseEntity(
+                sensorByTs[tsMs] = GlucoseEntity(
                     timestampEpochMs = tsMs,
                     value = historicVal,
                     trendArrow = "→",
@@ -341,7 +342,7 @@ object LibreViewCsvParser {
             // Scan glucose (Type 1)
             val scanVal = parseGlucoseMgDl(fields.getOrNull(cols.scanGlucose), cols.scanIsMmol)
             if (scanVal != null && (recordType.isBlank() || recordType == "1")) {
-                glucoseByTs.putIfAbsent(
+                sensorByTs.putIfAbsent(
                     tsMs,
                     GlucoseEntity(
                         timestampEpochMs = tsMs,
@@ -352,10 +353,10 @@ object LibreViewCsvParser {
                 )
             }
 
-            // Capillary strip glucose (Type 2)
+            // Capillary strip glucose (Type 2) — stored separately so it never overwrites sensor readings at tsMs
             val stripVal = parseGlucoseMgDl(fields.getOrNull(cols.stripGlucose), cols.stripIsMmol)
             if (stripVal != null) {
-                glucoseByTs[tsMs] = GlucoseEntity(
+                stripByTs[tsMs] = GlucoseEntity(
                     timestampEpochMs = tsMs,
                     value = stripVal,
                     trendArrow = "→",
@@ -427,7 +428,7 @@ object LibreViewCsvParser {
         }
 
         return ParsedCsvData(
-            glucoseReadings = glucoseByTs.values.toList(),
+            glucoseReadings = sensorByTs.values.toList() + stripByTs.values.toList(),
             calibrationCount = calibrationCount,
             meals = meals,
             insulins = insulins,
@@ -591,17 +592,8 @@ class LibreViewImporter @Inject constructor(
         database.withTransaction {
             val minTs = parsed.minTimestampMs
             val maxTs = parsed.maxTimestampMs
-            if (minTs != null && maxTs != null) {
-                val pdfGraceMs = 12L * 60L * 60_000L
-                val windowStart = minTs - pdfGraceMs
-                val windowEnd = maxTs + pdfGraceMs
-                if (parsed.meals.isNotEmpty()) {
-                    mealDao.deleteBySourceInWindow("LibreView PDF", windowStart, windowEnd)
-                }
-                if (parsed.insulins.isNotEmpty()) {
-                    insulinDao.deleteBySourceInWindow("LibreView PDF", windowStart, windowEnd)
-                }
-            }
+            val windowStart = (minTs ?: 0L) - 12L * 60L * 60_000L
+            val windowEnd = (maxTs ?: Long.MAX_VALUE) + 12L * 60L * 60_000L
 
             if (parsed.glucoseReadings.isNotEmpty()) {
                 val minWindow = (minTs ?: 0L) - 5 * 60_000L
@@ -615,7 +607,11 @@ class LibreViewImporter @Inject constructor(
             }
 
             if (parsed.meals.isNotEmpty()) {
-                val existingMeals = mealDao.getAllMeals()
+                val existingMeals = if (minTs != null && maxTs != null) {
+                    mealDao.getMealsBetween(windowStart, windowEnd)
+                } else {
+                    mealDao.getAllMeals()
+                }
                 val mealRec = LibreViewReconciler.reconcileMeals(existingMeals, parsed.meals)
                 insertedMeals = mealRec.toInsert.size
                 mealRec.toInsert.chunked(DB_CHUNK_SIZE).forEach { mealDao.insertAll(it) }
@@ -625,7 +621,11 @@ class LibreViewImporter @Inject constructor(
             }
 
             if (parsed.insulins.isNotEmpty()) {
-                val existingInsulins = insulinDao.getAllInsulins()
+                val existingInsulins = if (minTs != null && maxTs != null) {
+                    insulinDao.getInsulinsBetween(windowStart, windowEnd)
+                } else {
+                    insulinDao.getAllInsulins()
+                }
                 val insRec = LibreViewReconciler.reconcileInsulins(existingInsulins, parsed.insulins)
                 insertedInsulins = insRec.toInsert.size
                 insRec.toInsert.chunked(DB_CHUNK_SIZE).forEach { insulinDao.insertAll(it) }
@@ -635,7 +635,11 @@ class LibreViewImporter @Inject constructor(
             }
 
             if (parsed.notes.isNotEmpty()) {
-                val existingNotes = contextEventDao.getAllEvents()
+                val existingNotes = if (minTs != null && maxTs != null) {
+                    contextEventDao.getEventsBetween(windowStart, windowEnd)
+                } else {
+                    contextEventDao.getAllEvents()
+                }
                 val newNotes = LibreViewReconciler.reconcileContextEvents(existingNotes, parsed.notes)
                 insertedNotes = newNotes.size
                 newNotes.chunked(DB_CHUNK_SIZE).forEach { contextEventDao.insertAll(it) }

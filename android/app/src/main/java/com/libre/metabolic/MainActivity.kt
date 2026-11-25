@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -82,27 +84,33 @@ class MainActivity : ComponentActivity() {
         setContent {
             MetabolicTheme {
                 val disclaimerAccepted by preferencesManager.disclaimerAcceptedFlow
-                    .collectAsStateWithLifecycle(initialValue = true)
+                    .collectAsStateWithLifecycle(initialValue = null)
                 val onboardingCompleted by preferencesManager.onboardingCompletedFlow
-                    .collectAsStateWithLifecycle(initialValue = true)
+                    .collectAsStateWithLifecycle(initialValue = null)
                 val uiConfig by preferencesManager.uiCustomizationFlow
                     .collectAsStateWithLifecycle(initialValue = UiCustomizationConfig())
                 var showHealthPrivacyDialog by remember { mutableStateOf(isHealthRationaleIntent) }
                 val scope = rememberCoroutineScope()
 
-                if (disclaimerAccepted && !onboardingCompleted) {
-                    val onboardingVm: OnboardingViewModel = hiltViewModel()
-                    OnboardingScreen(viewModel = onboardingVm)
-                } else {
-                    MetabolicMainScaffold(
-                        uiConfig = uiConfig,
-                        onLeaveAiRoute = {
-                            if (::geminiAudioService.isInitialized) {
-                                geminiAudioService.stopLiveSession()
-                                geminiAudioService.stopSpeaking()
+                when {
+                    disclaimerAccepted == null || onboardingCompleted == null -> {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
+                    disclaimerAccepted == true && onboardingCompleted == false -> {
+                        val onboardingVm: OnboardingViewModel = hiltViewModel()
+                        OnboardingScreen(viewModel = onboardingVm)
+                    }
+                    else -> {
+                        MetabolicMainScaffold(
+                            uiConfig = uiConfig,
+                            onLeaveAiRoute = {
+                                if (::geminiAudioService.isInitialized) {
+                                    geminiAudioService.stopLiveSession()
+                                    geminiAudioService.stopSpeaking()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
 
                 if (showHealthPrivacyDialog) {
@@ -118,7 +126,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (!disclaimerAccepted) {
+                if (disclaimerAccepted == false) {
                     AlertDialog(
                         onDismissRequest = {},
                         properties = DialogProperties(
@@ -151,8 +159,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::geminiAudioService.isInitialized) {
-            geminiAudioService.stopLiveSession()
-            geminiAudioService.stopSpeaking()
+            if (isChangingConfigurations) {
+                geminiAudioService.stopLiveSession()
+                geminiAudioService.stopSpeaking()
+            } else {
+                geminiAudioService.shutdown()
+            }
         }
         super.onDestroy()
     }

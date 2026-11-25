@@ -16,9 +16,12 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "glucose_readings")
+@Entity(
+    tableName = "glucose_readings",
+    primaryKeys = ["timestampEpochMs", "isCalibration"]
+)
 data class GlucoseEntity(
-    @PrimaryKey val timestampEpochMs: Long,
+    val timestampEpochMs: Long,
     val remoteId: Long = 0L,
     val value: Double,
     val trendArrow: String = "→",
@@ -135,7 +138,7 @@ interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings WHERE isCalibration = 1 ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentCapillaries(): List<GlucoseEntity>
 
-    @Query("DELETE FROM glucose_readings WHERE timestampEpochMs = :timestampEpochMs")
+    @Query("DELETE FROM glucose_readings WHERE timestampEpochMs = :timestampEpochMs AND isCalibration = 1")
     suspend fun deleteByTimestamp(timestampEpochMs: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -161,6 +164,9 @@ interface MealDao {
 
     @Query("SELECT * FROM meal_events")
     suspend fun getAllMeals(): List<MealEntity>
+
+    @Query("SELECT * FROM meal_events WHERE timestampEpochMs BETWEEN :startMs AND :endMs ORDER BY timestampEpochMs ASC")
+    suspend fun getMealsBetween(startMs: Long, endMs: Long): List<MealEntity>
 
     @Insert
     suspend fun insert(meal: MealEntity): Long
@@ -192,6 +198,9 @@ interface InsulinDao {
     @Query("SELECT * FROM insulin_events")
     suspend fun getAllInsulins(): List<InsulinEntity>
 
+    @Query("SELECT * FROM insulin_events WHERE timestampEpochMs BETWEEN :startMs AND :endMs ORDER BY timestampEpochMs ASC")
+    suspend fun getInsulinsBetween(startMs: Long, endMs: Long): List<InsulinEntity>
+
     @Insert
     suspend fun insert(insulin: InsulinEntity): Long
 
@@ -212,6 +221,12 @@ interface InsulinDao {
 interface ContextEventDao {
     @Query("SELECT * FROM context_events ORDER BY timestampEpochMs DESC LIMIT 10")
     suspend fun getRecentEvents(): List<ContextEventEntity>
+
+    @Query("SELECT * FROM context_events WHERE timestampEpochMs >= :sinceEpochMs ORDER BY timestampEpochMs DESC")
+    suspend fun getEventsSince(sinceEpochMs: Long): List<ContextEventEntity>
+
+    @Query("SELECT * FROM context_events WHERE timestampEpochMs BETWEEN :startMs AND :endMs ORDER BY timestampEpochMs ASC")
+    suspend fun getEventsBetween(startMs: Long, endMs: Long): List<ContextEventEntity>
 
     @Query("SELECT timestampEpochMs || '|' || eventType FROM context_events")
     suspend fun getExistingKeys(): List<String>
@@ -246,12 +261,15 @@ interface TacoDao {
     @Insert
     suspend fun insertChunks(chunks: List<TacoChunkEntity>)
 
+    @Query("DELETE FROM taco_chunks")
+    suspend fun clearChunks()
+
     @Query(
         """
         SELECT taco_chunks.content FROM taco_chunks
         JOIN taco_chunks_fts ON taco_chunks.rowid = taco_chunks_fts.rowid
         WHERE taco_chunks_fts MATCH :ftsQuery
-        LIMIT 3
+        LIMIT 12
         """
     )
     suspend fun searchFts(ftsQuery: String): List<String>
@@ -307,8 +325,8 @@ interface ChatDao {
         ChatSessionEntity::class,
         ChatMessageEntity::class
     ],
-    version = 6,
-    exportSchema = false
+    version = 7,
+    exportSchema = true
 )
 abstract class MetabolicDatabase : RoomDatabase() {
     abstract fun glucoseDao(): GlucoseDao

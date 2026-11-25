@@ -69,18 +69,24 @@ class AgpPdfExporter @Inject constructor(
                 val p = dashboard.profile
                 val tMin = kotlin.math.round(p.targetMin).toInt()
                 val tMax = kotlin.math.round(p.targetMax).toInt()
-                val totalPct = (m.hypo + m.tir + m.hyper).toFloat().coerceAtLeast(100f)
-                val hypoW = ((m.hypo.toFloat() / totalPct) * barWidth).coerceIn(0f, barWidth)
-                val tirW = ((m.tir.toFloat() / totalPct) * barWidth).coerceIn(0f, barWidth - hypoW)
-                val hyperW = (barWidth - hypoW - tirW).coerceAtLeast(0f)
+                val totalPct = (m.hypo + m.tir + m.hyper).toFloat()
+                if (m.totalReadings <= 0 || totalPct <= 0f) {
+                    val emptyPaint = Paint().apply { color = Color.parseColor("#CBD5E1") }
+                    canvas.drawRect(40f, y, 40f + barWidth, y + barHeight, emptyPaint)
+                } else {
+                    val denom = totalPct.coerceAtLeast(100f)
+                    val hypoW = ((m.hypo.toFloat() / denom) * barWidth).coerceIn(0f, barWidth)
+                    val tirW = ((m.tir.toFloat() / denom) * barWidth).coerceIn(0f, barWidth - hypoW)
+                    val hyperW = (barWidth - hypoW - tirW).coerceAtLeast(0f)
 
-                val hypoPaint = Paint().apply { color = Color.parseColor("#EF4444") }
-                val tirPaint = Paint().apply { color = Color.parseColor("#10B981") }
-                val hyperPaint = Paint().apply { color = Color.parseColor("#F5A623") }
+                    val hypoPaint = Paint().apply { color = Color.parseColor("#EF4444") }
+                    val tirPaint = Paint().apply { color = Color.parseColor("#10B981") }
+                    val hyperPaint = Paint().apply { color = Color.parseColor("#F5A623") }
 
-                canvas.drawRect(40f, y, 40f + hypoW, y + barHeight, hypoPaint)
-                canvas.drawRect(40f + hypoW, y, 40f + hypoW + tirW, y + barHeight, tirPaint)
-                canvas.drawRect(40f + hypoW + tirW, y, 40f + hypoW + tirW + hyperW, y + barHeight, hyperPaint)
+                    canvas.drawRect(40f, y, 40f + hypoW, y + barHeight, hypoPaint)
+                    canvas.drawRect(40f + hypoW, y, 40f + hypoW + tirW, y + barHeight, tirPaint)
+                    canvas.drawRect(40f + hypoW + tirW, y, 40f + hypoW + tirW + hyperW, y + barHeight, hyperPaint)
+                }
                 y += barHeight + 16f
                 canvas.drawText("TBR <$tMin: ${m.hypo}%   |   TIR ${tMin}–${tMax}: ${m.tir}% (Meta ≥70%)   |   TAR >$tMax: ${m.hyper}% (Meta <25%)", 40f, y, subtitlePaint)
 

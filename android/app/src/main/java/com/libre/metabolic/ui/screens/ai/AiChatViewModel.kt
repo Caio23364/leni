@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -75,14 +76,22 @@ class AiChatViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            preferencesManager.geminiApiKeyFlow.collectLatest { key ->
-                _uiState.update { it.copy(hasApiKey = key.isNotBlank()) }
+            kotlinx.coroutines.flow.combine(
+                preferencesManager.geminiApiKeyFlow,
+                preferencesManager.aiProviderPresetFlow
+            ) { key, preset ->
+                key.isNotBlank() || !preset.requiresApiKey
+            }.collectLatest { ready ->
+                _uiState.update { it.copy(hasApiKey = ready) }
             }
         }
         viewModelScope.launch {
             preferencesManager.ttsAutoReadFlow.collectLatest { autoRead ->
                 _uiState.update { it.copy(ttsAutoRead = autoRead) }
             }
+        }
+        viewModelScope.launch {
+            repository.migrateLegacyChatSessions()
         }
         viewModelScope.launch {
             repository.observeChatSessions().collectLatest { sessionList ->

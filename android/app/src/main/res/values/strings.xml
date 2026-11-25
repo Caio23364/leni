@@ -291,6 +291,8 @@
     <string name="car_action_refresh">Atualizar Agora</string>
     <string name="car_action_quick_carb">+%1$dg Carbo</string>
     <string name="car_toast_carb_logged">%1$dg de carboidrato registrado!</string>
+    <string name="car_subtitle_format">Há %1$d min • Δ %2$s%3$s</string>
+    <string name="car_quick_carb_desc">Carbo Rápido %1$dg (Android Auto)</string>
     <string name="alert_mark_read">Marcar como lida</string>
     <string name="alert_voice_reply">Responder por Voz (Registrar Carbo)</string>
     <string name="alert_voice_hint">Ex: Comi 15g de carboidrato</string>

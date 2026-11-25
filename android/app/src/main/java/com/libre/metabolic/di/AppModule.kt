@@ -48,19 +48,50 @@ object NetworkAndDbModule {
         if (BuildConfig.DEBUG) {
             val logging = HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BASIC
+                redactHeader("Authorization")
+                redactHeader("x-goog-api-key")
+                redactHeader("api-secret")
             }
             builder.addInterceptor(logging)
         }
         return builder.build()
     }
 
+    private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
+        query("PRAGMA table_info(`$table`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == column) return true
+            }
+        }
+        return false
+    }
+
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_events_timestampEpochMs` ON `meal_events` (`timestampEpochMs`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_insulin_events_timestampEpochMs` ON `insulin_events` (`timestampEpochMs`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_context_events_timestampEpochMs` ON `context_events` (`timestampEpochMs`)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `taco_chunks` (`rowid` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `content` TEXT NOT NULL)")
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `taco_chunks_fts` USING FTS4(`content` TEXT NOT NULL, content=`taco_chunks`)")
+        }
+    }
+
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            if (!db.hasColumn("glucose_readings", "isCalibration")) {
+                db.execSQL("ALTER TABLE `glucose_readings` ADD COLUMN `isCalibration` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
+
     private val MIGRATION_4_5 = object : Migration(4, 5) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            runCatching {
-                db.execSQL("ALTER TABLE metabolic_profiles ADD COLUMN heightCm REAL")
+            if (!db.hasColumn("metabolic_profiles", "heightCm")) {
+                db.execSQL("ALTER TABLE `metabolic_profiles` ADD COLUMN `heightCm` REAL")
             }
-            runCatching {
-                db.execSQL("ALTER TABLE context_events ADD COLUMN alertPrompt TEXT")
+            if (!db.hasColumn("context_events", "alertPrompt")) {
+                db.execSQL("ALTER TABLE `context_events` ADD COLUMN `alertPrompt` TEXT")
             }
         }
     }
@@ -100,6 +131,32 @@ object NetworkAndDbModule {
         }
     }
 
+    private val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `glucose_readings_new` (
+                    `timestampEpochMs` INTEGER NOT NULL,
+                    `remoteId` INTEGER NOT NULL,
+                    `value` REAL NOT NULL,
+                    `trendArrow` TEXT NOT NULL,
+                    `isError` INTEGER NOT NULL,
+                    `isCalibration` INTEGER NOT NULL,
+                    PRIMARY KEY(`timestampEpochMs`, `isCalibration`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO `glucose_readings_new` (`timestampEpochMs`, `remoteId`, `value`, `trendArrow`, `isError`, `isCalibration`)
+                SELECT `timestampEpochMs`, `remoteId`, `value`, `trendArrow`, `isError`, `isCalibration` FROM `glucose_readings`
+                """.trimIndent()
+            )
+            db.execSQL("DROP TABLE `glucose_readings`")
+            db.execSQL("ALTER TABLE `glucose_readings_new` RENAME TO `glucose_readings`")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MetabolicDatabase {
@@ -108,8 +165,13 @@ object NetworkAndDbModule {
             MetabolicDatabase::class.java,
             "metabolic_intelligence.db"
         )
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
-            .fallbackToDestructiveMigration()
+            .addMigrations(
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7
+            )
             .build()
     }
 

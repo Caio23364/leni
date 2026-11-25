@@ -47,6 +47,7 @@ interface MetabolicRepository {
     suspend fun appendChatMessage(sessionId: String, message: ChatMessage): Result<Unit>
     suspend fun deleteChatSession(sessionId: String): Result<Unit>
     suspend fun clearAllChatSessions(): Result<Unit>
+    suspend fun migrateLegacyChatSessions(): Result<Unit>
     suspend fun extractMemoriesFromChat(messages: List<ChatMessage>): Result<Unit>
     suspend fun getProfile(): Result<MetabolicProfile>
     suspend fun updateProfile(

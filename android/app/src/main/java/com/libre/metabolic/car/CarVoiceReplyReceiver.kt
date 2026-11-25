@@ -44,9 +44,18 @@ class CarVoiceReplyReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         if (replyText.isNotBlank()) {
-                            val carbsMatch = Regex("(\\d+)\\s*g", RegexOption.IGNORE_CASE).find(replyText)
-                            val carbs = carbsMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
-                                ?: if (replyText.contains("carbo", ignoreCase = true) || replyText.contains("comi", ignoreCase = true)) 15.0 else null
+                            val carbsAfterKeyword = Regex(
+                                """(?:carbo(?:idrato)?s?|carb(?:s)?|cho)\s*(?:de|:)?\s*(\d+(?:[.,]\d+)?)\s*g\b""",
+                                RegexOption.IGNORE_CASE
+                            ).find(replyText)?.groupValues?.getOrNull(1)
+                            val carbsBeforeKeyword = Regex(
+                                """(\d+(?:[.,]\d+)?)\s*g\s*(?:de\s+)?(?:carbo(?:idrato)?s?|carb(?:s)?|cho)\b""",
+                                RegexOption.IGNORE_CASE
+                            ).find(replyText)?.groupValues?.getOrNull(1)
+                            val carbs = (carbsAfterKeyword ?: carbsBeforeKeyword)
+                                ?.replace(',', '.')
+                                ?.toDoubleOrNull()
+                                ?.takeIf { it > 0.0 && it <= 500.0 }
 
                             if (carbs != null) {
                                 repository.recordMeal(carbs, "Voz Android Auto: $replyText")

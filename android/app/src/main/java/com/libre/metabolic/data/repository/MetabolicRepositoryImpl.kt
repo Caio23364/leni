@@ -501,7 +501,11 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
                 val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(since24h).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity() }
-                val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
+                val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
+                val physioDeferred = async {
+                    if (hcEnabled) healthConnectManager.readPhysiologicalContext(24)
+                    else com.libre.metabolic.data.health.PhysiologicalContext()
+                }
                 val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
                 val tacoDeferred = async { tacoKnowledgeBase.search(lastUserQuery) }
 
@@ -635,7 +639,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                 return@runCatching false
             }
             val apiKey = preferencesManager.getGeminiApiKey().trim()
-            if (apiKey.isBlank()) {
+            val preset = preferencesManager.getAiProviderPreset()
+            if (apiKey.isBlank() && preset.requiresApiKey) {
                 return@runCatching false
             }
 
@@ -1076,7 +1081,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 } else ""
 
                 val eventsText = if (category == "all" || category == "events") {
-                    val list = contextEventDao.getRecentEvents().filter { it.timestampEpochMs >= sinceMs }
+                    val list = contextEventDao.getEventsSince(sinceMs)
                     if (list.isEmpty()) "Nenhum evento/nota no período."
                     else list.joinToString("\n") {
                         "${dtFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs))} | ${it.eventType}: ${it.description}"
@@ -1269,6 +1274,36 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun clearAllChatSessions(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             chatDao.clearAllSessions()
+        }
+    }
+
+    override suspend fun migrateLegacyChatSessions(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val legacy = preferencesManager.consumeLegacyChatSessions()
+            if (legacy.isEmpty()) return@runCatching
+            for (session in legacy) {
+                val createdAtMs = session.messages.minOfOrNull { it.timestampMs } ?: session.updatedAtMs
+                chatDao.upsertSession(
+                    ChatSessionEntity(
+                        id = session.id,
+                        title = session.title,
+                        createdAtMs = createdAtMs,
+                        updatedAtMs = session.updatedAtMs
+                    )
+                )
+                for (msg in session.messages) {
+                    chatDao.insertMessage(
+                        ChatMessageEntity(
+                            id = msg.id,
+                            sessionId = session.id,
+                            role = msg.role,
+                            content = msg.content,
+                            timestampMs = msg.timestampMs,
+                            executedToolsJson = json.encodeToString(msg.executedTools)
+                        )
+                    )
+                }
+            }
         }
     }
 

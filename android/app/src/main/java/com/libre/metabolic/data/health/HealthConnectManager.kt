@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
@@ -27,6 +28,7 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.round
+import kotlin.reflect.KClass
 
 enum class HealthConnectStatus {
     AVAILABLE,
@@ -111,6 +113,7 @@ class HealthConnectManager @Inject constructor(
     val hrvReadPermission = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
     val weightReadPermission = HealthPermission.getReadPermission(WeightRecord::class)
     val heightReadPermission = HealthPermission.getReadPermission(HeightRecord::class)
+    val backgroundReadPermission = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
     val permissions = setOf(
         glucoseReadPermission,
@@ -120,7 +123,8 @@ class HealthConnectManager @Inject constructor(
         exerciseReadPermission,
         hrvReadPermission,
         weightReadPermission,
-        heightReadPermission
+        heightReadPermission,
+        backgroundReadPermission
     )
 
     fun getAvailabilityStatus(): HealthConnectStatus {
@@ -239,6 +243,27 @@ class HealthConnectManager @Inject constructor(
         }.isSuccess
     }
 
+    private suspend fun <T : Record> readAllRecords(
+        client: HealthConnectClient,
+        recordType: KClass<T>,
+        timeRangeFilter: TimeRangeFilter
+    ): List<T> {
+        val collected = mutableListOf<T>()
+        var pageToken: String? = null
+        do {
+            val response = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = recordType,
+                    timeRangeFilter = timeRangeFilter,
+                    pageToken = pageToken
+                )
+            )
+            collected.addAll(response.records)
+            pageToken = response.pageToken
+        } while (!pageToken.isNullOrBlank())
+        return collected
+    }
+
     suspend fun readRecentGlucose(hoursBack: Long = 168): List<HealthConnectReadingDto> {
         val client = getClient() ?: return emptyList()
         val granted = getGrantedPermissions()
@@ -246,30 +271,22 @@ class HealthConnectManager @Inject constructor(
 
         val endTime = Instant.now()
         val startTime = endTime.minus(hoursBack, ChronoUnit.HOURS)
-        val collected = mutableListOf<HealthConnectReadingDto>()
-        var pageToken: String? = null
-
-        do {
-            val request = ReadRecordsRequest(
-                recordType = BloodGlucoseRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
-                pageToken = pageToken
-            )
-            val response = client.readRecords(request)
-            response.records.forEach { record ->
-                val mgDl = round(record.level.inMilligramsPerDeciliter * 10.0) / 10.0
-                if (mgDl in 20.0..650.0) {
-                    collected += HealthConnectReadingDto(
-                        time = record.time.toString(),
-                        level = mgDl,
-                        trendArrow = null
-                    )
-                }
+        return readAllRecords(
+            client = client,
+            recordType = BloodGlucoseRecord::class,
+            timeRangeFilter = TimeRangeFilter.between(startTime, endTime)
+        ).mapNotNull { record ->
+            val mgDl = round(record.level.inMilligramsPerDeciliter * 10.0) / 10.0
+            if (mgDl in 20.0..650.0) {
+                HealthConnectReadingDto(
+                    time = record.time.toString(),
+                    level = mgDl,
+                    trendArrow = null
+                )
+            } else {
+                null
             }
-            pageToken = response.pageToken
-        } while (!pageToken.isNullOrBlank())
-
-        return collected
+        }
     }
 
     suspend fun syncFullSnapshot(hoursBack: Long = 168): HealthConnectSyncSummary = coroutineScope {
@@ -317,7 +334,7 @@ class HealthConnectManager @Inject constructor(
         val sleepDeferred = async {
             if (sleepReadPermission in granted) {
                 runCatching {
-                    val records = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, range)).records
+                    val records = readAllRecords(client, SleepSessionRecord::class, range)
                     if (records.isEmpty()) null
                     else {
                         val mergedMins = mergeIntervalMinutes(
@@ -341,7 +358,7 @@ class HealthConnectManager @Inject constructor(
                         )
                     )
                     agg[StepsRecord.COUNT_TOTAL]
-                        ?: client.readRecords(ReadRecordsRequest(StepsRecord::class, range)).records.sumOf { it.count }
+                        ?: readAllRecords(client, StepsRecord::class, range).sumOf { it.count }
                 }.getOrDefault(0L)
             } else 0L
         }
@@ -349,7 +366,7 @@ class HealthConnectManager @Inject constructor(
         val heartRateDeferred = async {
             if (heartRateReadPermission in granted) {
                 runCatching {
-                    val samples = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, range)).records
+                    val samples = readAllRecords(client, HeartRateRecord::class, range)
                         .flatMap { it.samples }
                     if (samples.isEmpty()) null
                     else round(samples.map { it.beatsPerMinute }.average() * 10.0) / 10.0
@@ -360,7 +377,7 @@ class HealthConnectManager @Inject constructor(
         val exerciseDeferred = async {
             if (exerciseReadPermission in granted) {
                 runCatching {
-                    val records = client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
+                    val records = readAllRecords(client, ExerciseSessionRecord::class, range)
                     mergeIntervalMinutes(
                         intervals = records.map { it.startTime to it.endTime },
                         windowStart = startTime,
@@ -373,7 +390,7 @@ class HealthConnectManager @Inject constructor(
         val hrvDeferred = async {
             if (hrvReadPermission in granted) {
                 runCatching {
-                    val vals = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
+                    val vals = readAllRecords(client, HeartRateVariabilityRmssdRecord::class, range)
                         .map { it.heartRateVariabilityMillis }
                         .filter { it.isFinite() && it > 0.0 }
                     if (vals.isEmpty()) null else round(vals.average() * 10.0) / 10.0
@@ -385,7 +402,7 @@ class HealthConnectManager @Inject constructor(
             if (weightReadPermission in granted) {
                 runCatching {
                     val monthRange = TimeRangeFilter.between(endTime.minus(90, ChronoUnit.DAYS), endTime)
-                    client.readRecords(ReadRecordsRequest(WeightRecord::class, monthRange)).records
+                    readAllRecords(client, WeightRecord::class, monthRange)
                         .maxByOrNull { it.time }?.weight?.inKilograms
                         ?.let { round(it * 10.0) / 10.0 }
                 }.getOrNull()
@@ -396,7 +413,7 @@ class HealthConnectManager @Inject constructor(
             if (heightReadPermission in granted) {
                 runCatching {
                     val yearRange = TimeRangeFilter.between(endTime.minus(365 * 5L, ChronoUnit.DAYS), endTime)
-                    client.readRecords(ReadRecordsRequest(HeightRecord::class, yearRange)).records
+                    readAllRecords(client, HeightRecord::class, yearRange)
                         .maxByOrNull { it.time }?.height?.inMeters
                         ?.let { round(it * 1000.0) / 10.0 }
                 }.getOrNull()

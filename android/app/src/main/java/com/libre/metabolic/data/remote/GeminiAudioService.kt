@@ -28,6 +28,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,9 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -111,10 +112,14 @@ class GeminiAudioService @Inject constructor(
     // --- Live API state ---
     private val liveSessionCounter = AtomicLong(0L)
     private val liveLifecycleLock = Any()
+    private var connectJob: Job? = null
     private var connectTimeoutJob: Job? = null
     private var webSocket: WebSocket? = null
     private var liveToolExecutor: (suspend (name: String, args: JsonObject?) -> ToolExecutionResult)? = null
     private var micJob: Job? = null
+    private var playbackJob: Job? = null
+    @Volatile
+    private var liveAudioChannel: Channel<ByteArray>? = null
     @Volatile
     private var audioRecord: AudioRecord? = null
     @Volatile
@@ -200,6 +205,19 @@ class GeminiAudioService @Inject constructor(
         pendingAndroidTtsCallback = null
     }
 
+    fun shutdown() {
+        stopLiveSession()
+        stopSpeaking()
+        mainHandler.post {
+            runCatching {
+                androidTts?.stop()
+                androidTts?.shutdown()
+            }
+            androidTts = null
+            androidTtsReady = false
+        }
+    }
+
     private fun fetchGeminiTtsPcm(
         text: String,
         apiKey: String,
@@ -279,7 +297,7 @@ class GeminiAudioService @Inject constructor(
         }
     }
 
-    private fun playPcmBlocking(pcm: ByteArray, sampleRate: Int) {
+    private suspend fun playPcmBlocking(pcm: ByteArray, sampleRate: Int) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val ttsFocusAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -311,17 +329,18 @@ class GeminiAudioService @Inject constructor(
 
         ttsAudioTrack = track
         try {
+            val active = currentCoroutineContext().isActive
             runCatching {
                 track.setVolume(AudioTrack.getMaxVolume())
                 track.play()
                 var offset = 0
-                while (offset < pcm.size && ttsJob?.isActive == true) {
+                while (offset < pcm.size && currentCoroutineContext().isActive) {
                     val toWrite = minOf(4096, pcm.size - offset)
                     val written = track.write(pcm, offset, toWrite)
                     if (written <= 0) break
                     offset += written
                 }
-                if (ttsJob?.isActive == true) {
+                if (active && currentCoroutineContext().isActive) {
                     track.stop()
                 }
             }
@@ -435,83 +454,38 @@ class GeminiAudioService @Inject constructor(
             .ifBlank { "gemini-2.5-flash-native-audio-preview-12-2025" }
         val normalizedVoice = voice.trim().ifBlank { "Kore" }
 
-        val wsUrl = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$cleanKey"
-        val request = Request.Builder().url(wsUrl).build()
+        val wsUrl = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        val request = Request.Builder()
+            .url(wsUrl)
+            .addHeader("x-goog-api-key", cleanKey)
+            .build()
 
-        val learnedMemoriesBlock = runCatching {
-            runBlocking(Dispatchers.IO) {
-                withTimeoutOrNull(1500L) {
-                    preferencesManager.formatMemoriesForPrompt()
-                }.orEmpty()
-            }
-        }.getOrDefault("")
-
-        val systemInstructionText = buildString {
-            appendLine("You are Leni, an accessible, empathetic metabolic & diabetes voice copilot.")
-            if (isPortuguese()) {
-                appendLine("O idioma padrão do aplicativo é Português do Brasil. Inicie e responda em Português do Brasil, a menos que o usuário fale em outro idioma.")
-            } else {
-                appendLine("The app language is English. Start and respond in English unless the user speaks another language.")
-            }
-            appendLine("Respond concisely and avoid markdown formatting in voice responses. You have access to tools to log meals, insulin, calibrations, context events, query TACO/Open Food Facts, and update user settings.")
-            if (metabolicContext.isNotBlank()) {
-                appendLine()
-                appendLine("Current metabolic context:")
-                appendLine(metabolicContext)
-            }
-            if (learnedMemoriesBlock.isNotBlank()) {
-                appendLine()
-                appendLine(learnedMemoriesBlock)
-            }
-        }
-
-        val setupJson = buildJsonObject {
-            putJsonObject("setup") {
-                put("model", "models/$normalizedModel")
-                putJsonObject("systemInstruction") {
-                    put(
-                        "parts",
-                        buildJsonArray {
-                            add(buildJsonObject { put("text", systemInstructionText) })
-                        }
-                    )
-                }
-                putJsonObject("inputAudioTranscription") {}
-                putJsonObject("outputAudioTranscription") {}
-                val declarations = geminiDirectService.getLiveFunctionDeclarations()
-                if (declarations.isNotEmpty()) {
-                    put(
-                        "tools",
-                        buildJsonArray {
-                            add(buildJsonObject {
-                                put("functionDeclarations", declarations)
-                            })
-                        }
-                    )
-                }
-                putJsonObject("generationConfig") {
-                    put(
-                        "responseModalities",
-                        buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("AUDIO")) }
-                    )
-                    putJsonObject("speechConfig") {
-                        putJsonObject("voiceConfig") {
-                            putJsonObject("prebuiltVoiceConfig") {
-                                put("voiceName", normalizedVoice)
-                            }
-                        }
-                    }
-                }
-            }
-        }.toString()
-
+        val sessionId: Long
+        val audioChannel: Channel<ByteArray>
         synchronized(liveLifecycleLock) {
             tearDownLiveSessionLocked(resetState = false)
             liveToolExecutor = toolExecutor
             synchronized(transcriptLock) {
                 liveSessionTranscript.clear()
             }
-            val sessionId = liveSessionCounter.incrementAndGet()
+            sessionId = liveSessionCounter.incrementAndGet()
+            audioChannel = Channel(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+            liveAudioChannel = audioChannel
+            playbackJob = serviceScope.launch {
+                for (chunk in audioChannel) {
+                    if (!isActive || sessionId != liveSessionCounter.get()) break
+                    val boosted = applyPcmGain(chunk, LIVE_PCM_GAIN)
+                    val track = runCatching { ensureLiveAudioTrack() }.getOrNull() ?: continue
+                    var offset = 0
+                    while (offset < boosted.size && isActive && sessionId == liveSessionCounter.get()) {
+                        val written = runCatching {
+                            track.write(boosted, offset, boosted.size - offset)
+                        }.getOrDefault(-1)
+                        if (written <= 0) break
+                        offset += written
+                    }
+                }
+            }
             configureLiveAudioRouting()
             requestLiveAudioFocus()
             _liveState.value = LiveSessionState(
@@ -538,94 +512,162 @@ class GeminiAudioService @Inject constructor(
                 }
             }
 
-            webSocket = client.newWebSocket(request, object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    val shouldSendSetup = synchronized(liveLifecycleLock) {
-                        if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
-                            false
-                        } else {
-                            connectTimeoutJob?.cancel()
-                            connectTimeoutJob = null
-                            true
-                        }
-                    }
-                    if (!shouldSendSetup) {
-                        runCatching { webSocket.close(1000, "Stale session") }
-                        return
-                    }
+            connectJob = serviceScope.launch {
+                val learnedMemoriesBlock = runCatching {
+                    preferencesManager.formatMemoriesForPrompt()
+                }.getOrDefault("")
 
-                    val setupSent = runCatching { webSocket.send(setupJson) }.getOrDefault(false)
-                    if (!setupSent) {
-                        synchronized(liveLifecycleLock) {
-                            if (sessionId == liveSessionCounter.get() && this@GeminiAudioService.webSocket === webSocket) {
-                                val msg = if (isPortuguese()) {
-                                    "Falha ao enviar configuração da sessão Live."
-                                } else {
-                                    "Failed to send Live session setup."
+                val systemInstructionText = buildString {
+                    appendLine("You are Leni, an accessible, empathetic metabolic & diabetes voice copilot.")
+                    if (isPortuguese()) {
+                        appendLine("O idioma padrão do aplicativo é Português do Brasil. Inicie e responda em Português do Brasil, a menos que o usuário fale em outro idioma.")
+                    } else {
+                        appendLine("The app language is English. Start and respond in English unless the user speaks another language.")
+                    }
+                    appendLine("Respond concisely and avoid markdown formatting in voice responses. You have access to tools to log meals, insulin, calibrations, context events, query TACO/Open Food Facts, and update user settings.")
+                    if (metabolicContext.isNotBlank()) {
+                        appendLine()
+                        appendLine("Current metabolic context:")
+                        appendLine(metabolicContext)
+                    }
+                    if (learnedMemoriesBlock.isNotBlank()) {
+                        appendLine()
+                        appendLine(learnedMemoriesBlock)
+                    }
+                }
+
+                val setupJson = buildJsonObject {
+                    putJsonObject("setup") {
+                        put("model", "models/$normalizedModel")
+                        putJsonObject("systemInstruction") {
+                            put(
+                                "parts",
+                                buildJsonArray {
+                                    add(buildJsonObject { put("text", systemInstructionText) })
                                 }
-                                tearDownLiveSessionLocked(resetState = true, errorMessage = msg)
-                            }
-                        }
-                        return
-                    }
-
-                    synchronized(liveLifecycleLock) {
-                        if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
-                            return
-                        }
-                        _liveState.update {
-                            it.copy(
-                                isConnecting = false,
-                                isConnected = true,
-                                isListening = true,
-                                error = null
                             )
                         }
-                        startMicrophoneLoop(webSocket, sessionId)
-                    }
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (sessionId != liveSessionCounter.get()) return
-                    handleLiveMessage(text)
-                }
-
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    if (sessionId != liveSessionCounter.get()) return
-                    handleLiveMessage(bytes.utf8())
-                }
-
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    runCatching { webSocket.close(1000, "Closing") }
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    synchronized(liveLifecycleLock) {
-                        if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
-                            return
+                        putJsonObject("inputAudioTranscription") {}
+                        putJsonObject("outputAudioTranscription") {}
+                        val declarations = geminiDirectService.getLiveFunctionDeclarations()
+                        if (declarations.isNotEmpty()) {
+                            put(
+                                "tools",
+                                buildJsonArray {
+                                    add(buildJsonObject {
+                                        put("functionDeclarations", declarations)
+                                    })
+                                }
+                            )
                         }
-                        val msg = t.message ?: response?.message ?: "WebSocket error"
-                        tearDownLiveSessionLocked(
-                            resetState = true,
-                            errorMessage = msg,
-                            preserveLastTranscript = true
-                        )
-                    }
-                }
-
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    synchronized(liveLifecycleLock) {
-                        if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
-                            return
+                        putJsonObject("generationConfig") {
+                            put(
+                                "responseModalities",
+                                buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("AUDIO")) }
+                            )
+                            putJsonObject("speechConfig") {
+                                putJsonObject("voiceConfig") {
+                                    putJsonObject("prebuiltVoiceConfig") {
+                                        put("voiceName", normalizedVoice)
+                                    }
+                                }
+                            }
                         }
-                        tearDownLiveSessionLocked(
-                            resetState = true,
-                            errorMessage = null,
-                            preserveLastTranscript = true
-                        )
                     }
+                }.toString()
+
+                synchronized(liveLifecycleLock) {
+                    if (!isActive || sessionId != liveSessionCounter.get()) return@launch
+                    webSocket = client.newWebSocket(request, object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            val shouldSendSetup = synchronized(liveLifecycleLock) {
+                                if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
+                                    false
+                                } else {
+                                    connectTimeoutJob?.cancel()
+                                    connectTimeoutJob = null
+                                    true
+                                }
+                            }
+                            if (!shouldSendSetup) {
+                                runCatching { webSocket.close(1000, "Stale session") }
+                                return
+                            }
+
+                            val setupSent = runCatching { webSocket.send(setupJson) }.getOrDefault(false)
+                            if (!setupSent) {
+                                synchronized(liveLifecycleLock) {
+                                    if (sessionId == liveSessionCounter.get() && this@GeminiAudioService.webSocket === webSocket) {
+                                        val msg = if (isPortuguese()) {
+                                            "Falha ao enviar configuração da sessão Live."
+                                        } else {
+                                            "Failed to send Live session setup."
+                                        }
+                                        tearDownLiveSessionLocked(resetState = true, errorMessage = msg)
+                                    }
+                                }
+                                return
+                            }
+
+                            synchronized(liveLifecycleLock) {
+                                if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
+                                    return
+                                }
+                                _liveState.update {
+                                    it.copy(
+                                        isConnecting = false,
+                                        isConnected = true,
+                                        isListening = true,
+                                        error = null
+                                    )
+                                }
+                                startMicrophoneLoop(webSocket, sessionId)
+                            }
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            if (sessionId != liveSessionCounter.get()) return
+                            handleLiveMessage(text, webSocket, sessionId)
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                            if (sessionId != liveSessionCounter.get()) return
+                            handleLiveMessage(bytes.utf8(), webSocket, sessionId)
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            runCatching { webSocket.close(1000, "Closing") }
+                        }
+
+                        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                            synchronized(liveLifecycleLock) {
+                                if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
+                                    return
+                                }
+                                val msg = t.message ?: response?.message ?: "WebSocket error"
+                                tearDownLiveSessionLocked(
+                                    resetState = true,
+                                    errorMessage = msg,
+                                    preserveLastTranscript = true
+                                )
+                            }
+                        }
+
+                        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                            synchronized(liveLifecycleLock) {
+                                if (sessionId != liveSessionCounter.get() || this@GeminiAudioService.webSocket !== webSocket) {
+                                    return
+                                }
+                                tearDownLiveSessionLocked(
+                                    resetState = true,
+                                    errorMessage = null,
+                                    preserveLastTranscript = true
+                                )
+                            }
+                        }
+                    })
                 }
-            })
+            }
         }
     }
 
@@ -645,8 +687,14 @@ class GeminiAudioService @Inject constructor(
         preserveLastTranscript: Boolean = false
     ) {
         liveSessionCounter.incrementAndGet()
+        connectJob?.cancel()
+        connectJob = null
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        liveAudioChannel?.close()
+        liveAudioChannel = null
         micJob?.cancel()
         micJob = null
         flushPendingTranscripts()
@@ -828,7 +876,7 @@ class GeminiAudioService @Inject constructor(
         }
     }
 
-    private fun handleLiveMessage(raw: String) {
+    private fun handleLiveMessage(raw: String, ws: WebSocket, sessionId: Long) {
         runCatching {
             val root = json.parseToJsonElement(raw).jsonObject
             root["error"]?.jsonObject?.let { errObj ->
@@ -838,12 +886,14 @@ class GeminiAudioService @Inject constructor(
             }
 
             root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray?.let { calls ->
-                val executor = liveToolExecutor
-                val activeWs = webSocket
-                if (executor != null && activeWs != null && calls.isNotEmpty()) {
+                val executor = synchronized(liveLifecycleLock) {
+                    if (sessionId == liveSessionCounter.get() && webSocket === ws) liveToolExecutor else null
+                }
+                if (executor != null && calls.isNotEmpty()) {
                     serviceScope.launch {
                         val responses = buildJsonArray {
                             for (callEl in calls) {
+                                if (sessionId != liveSessionCounter.get()) return@launch
                                 val callObj = callEl as? JsonObject ?: continue
                                 val callId = callObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                                 val callName = callObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -861,12 +911,17 @@ class GeminiAudioService @Inject constructor(
                             }
                         }
                         if (responses.isNotEmpty()) {
-                            val toolRespJson = buildJsonObject {
-                                putJsonObject("toolResponse") {
-                                    put("functionResponses", responses)
-                                }
-                            }.toString()
-                            runCatching { activeWs.send(toolRespJson) }
+                            val activeWs = synchronized(liveLifecycleLock) {
+                                if (sessionId == liveSessionCounter.get() && webSocket === ws) ws else null
+                            }
+                            if (activeWs != null) {
+                                val toolRespJson = buildJsonObject {
+                                    putJsonObject("toolResponse") {
+                                        put("functionResponses", responses)
+                                    }
+                                }.toString()
+                                runCatching { activeWs.send(toolRespJson) }
+                            }
                         }
                     }
                 }
@@ -993,14 +1048,7 @@ class GeminiAudioService @Inject constructor(
     }
 
     private fun writeLiveOutputPcm(pcm: ByteArray) {
-        val boosted = applyPcmGain(pcm, LIVE_PCM_GAIN)
-        val track = ensureLiveAudioTrack()
-        var offset = 0
-        while (offset < boosted.size) {
-            val written = track.write(boosted, offset, boosted.size - offset)
-            if (written <= 0) break
-            offset += written
-        }
+        liveAudioChannel?.trySend(pcm)
     }
 
     private fun applyPcmGain(pcm: ByteArray, gain: Float): ByteArray {
@@ -1145,6 +1193,10 @@ class GeminiAudioService @Inject constructor(
     }
 
     private fun flushLiveAudioTrack() {
+        val ch = liveAudioChannel
+        while (ch != null && ch.tryReceive().isSuccess) {
+            // Drain queued audio chunks on barge-in / interruption
+        }
         synchronized(liveAudioLock) {
             runCatching {
                 liveAudioTrack?.let {

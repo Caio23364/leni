@@ -120,7 +120,16 @@ class OpenFdaClient @Inject constructor(
         runCatching {
             val pt = isPt()
             val clean = query.trim().lowercase()
-            val mappedQuery = ptToEnActiveIngredient[clean] ?: query.trim()
+            val mappedQuery = (ptToEnActiveIngredient[clean] ?: query.trim())
+                .replace(Regex("[+\\-&|!(){}\\[\\]^\"~*?:\\\\/]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (mappedQuery.isBlank()) {
+                throw IllegalArgumentException(
+                    if (pt) "Informe o nome de um medicamento válido."
+                    else "Enter a valid medication name."
+                )
+            }
             val encoded = URLEncoder.encode("\"$mappedQuery\"", "UTF-8")
             val url = "https://api.fda.gov/drug/label.json?search=openfda.generic_name:$encoded+openfda.brand_name:$encoded&limit=1"
             val req = Request.Builder().url(url).get().build()

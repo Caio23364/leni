@@ -40,17 +40,23 @@ android {
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
+            val allowDebugFallback = System.getenv("ALLOW_DEBUG_RELEASE_SIGNING") == "true" ||
+                providers.gradleProperty("allowDebugReleaseSigning").orNull == "true"
             if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
                 storeFile = file(keystorePath)
                 storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("SIGNING_KEY_ALIAS")
                 keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
-            } else {
+            } else if (allowDebugFallback) {
                 val debugConfig = signingConfigs.getByName("debug")
                 storeFile = debugConfig.storeFile
                 storePassword = debugConfig.storePassword
                 keyAlias = debugConfig.keyAlias
                 keyPassword = debugConfig.keyPassword
+            } else if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+                throw org.gradle.api.GradleException(
+                    "SIGNING_KEYSTORE_PATH is not set or file does not exist. Refusing to silently sign release build with debug keystore."
+                )
             }
         }
     }
@@ -80,6 +86,10 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 tasks.named("preBuild") {

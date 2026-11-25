@@ -48,7 +48,9 @@ enum class AiProviderPreset(
     val label: String,
     val defaultBaseUrl: String,
     val defaultModel: String,
-    val suggestedModels: List<String>
+    val suggestedModels: List<String>,
+    val requiresApiKey: Boolean = true,
+    val supportsVision: Boolean = true
 ) {
     OPENROUTER(
         id = "openrouter",
@@ -67,6 +69,15 @@ enum class AiProviderPreset(
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
         defaultModel = "gemini-3.8-flash",
         suggestedModels = listOf("gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash")
+    ),
+    POLLINATIONS(
+        id = "pollinations",
+        label = "Pollinations.ai (Free / Keyless)",
+        defaultBaseUrl = "https://text.pollinations.ai/openai/v1",
+        defaultModel = "openai",
+        suggestedModels = listOf("openai"),
+        requiresApiKey = false,
+        supportsVision = false
     ),
     CUSTOM(
         id = "custom",
@@ -268,8 +279,12 @@ class PreferencesManager @Inject constructor(
 
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
     val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
-    val geminiModelFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_MODEL_KEY] ?: "gemini-3.8-flash" }
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map {
+        CryptoBox.decrypt(it[GEMINI_API_KEY] ?: "")
+    }
+    val geminiModelFlow: Flow<String> = context.dataStore.data.map {
+        it[GEMINI_MODEL_KEY] ?: AiProviderPreset.GEMINI.defaultModel
+    }
     val aiProviderPresetFlow: Flow<AiProviderPreset> = context.dataStore.data.map {
         AiProviderPreset.fromId(it[AI_PROVIDER_PRESET_KEY])
     }
@@ -310,12 +325,16 @@ class PreferencesManager @Inject constructor(
 
     val libreEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[LIBRE_ENABLED_KEY] ?: true }
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
-    val librePasswordFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_PASSWORD_KEY] ?: "" }
+    val librePasswordFlow: Flow<String> = context.dataStore.data.map {
+        CryptoBox.decrypt(it[LIBRE_PASSWORD_KEY] ?: "")
+    }
     val libreRegionFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_REGION_KEY] ?: "la" }
 
     val nightscoutEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[NIGHTSCOUT_ENABLED_KEY] ?: false }
     val nightscoutUrlFlow: Flow<String> = context.dataStore.data.map { it[NIGHTSCOUT_URL_KEY] ?: "" }
-    val nightscoutSecretFlow: Flow<String> = context.dataStore.data.map { it[NIGHTSCOUT_SECRET_KEY] ?: "" }
+    val nightscoutSecretFlow: Flow<String> = context.dataStore.data.map {
+        CryptoBox.decrypt(it[NIGHTSCOUT_SECRET_KEY] ?: "")
+    }
 
     val healthConnectEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[HEALTH_CONNECT_ENABLED_KEY] ?: true }
 
@@ -454,7 +473,7 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit {
             it[AI_PROVIDER_PRESET_KEY] = preset.id
             it[AI_BASE_URL_KEY] = cleanUrl
-            it[GEMINI_API_KEY] = key.trim()
+            it[GEMINI_API_KEY] = CryptoBox.encrypt(key.trim())
             it[GEMINI_MODEL_KEY] = model.trim().ifBlank { preset.defaultModel }
         }
     }
@@ -466,7 +485,7 @@ class PreferencesManager @Inject constructor(
     suspend fun setLibreCredentials(email: String, password: String, region: String) {
         context.dataStore.edit {
             it[LIBRE_EMAIL_KEY] = email.trim()
-            it[LIBRE_PASSWORD_KEY] = password
+            it[LIBRE_PASSWORD_KEY] = CryptoBox.encrypt(password)
             it[LIBRE_REGION_KEY] = region.trim().lowercase().ifBlank { "la" }
         }
     }
@@ -478,7 +497,7 @@ class PreferencesManager @Inject constructor(
     suspend fun setNightscoutCredentials(url: String, secret: String) {
         context.dataStore.edit {
             it[NIGHTSCOUT_URL_KEY] = url.trim()
-            it[NIGHTSCOUT_SECRET_KEY] = secret.trim()
+            it[NIGHTSCOUT_SECRET_KEY] = CryptoBox.encrypt(secret.trim())
         }
     }
 
@@ -608,39 +627,20 @@ class PreferencesManager @Inject constructor(
 
     private val prefsJson = Json { ignoreUnknownKeys = true }
 
-    val chatSessionsFlow: Flow<List<ChatSessionRecord>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[CHAT_SESSIONS_JSON_KEY] ?: return@map emptyList()
-        runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(raw) }
-            .getOrDefault(emptyList())
-            .sortedByDescending { it.updatedAtMs }
-    }
-
-    suspend fun saveChatSession(session: ChatSessionRecord) {
+    /**
+     * Drains and clears legacy DataStore JSON chat sessions (pre-Room v6) once for migration into SQLite.
+     */
+    suspend fun consumeLegacyChatSessions(): List<ChatSessionRecord> {
+        var migrated = emptyList<ChatSessionRecord>()
         context.dataStore.edit { prefs ->
-            val current = prefs[CHAT_SESSIONS_JSON_KEY]?.let {
-                runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
-            val updated = (listOf(session) + current.filterNot { it.id == session.id })
-                .sortedByDescending { it.updatedAtMs }
-                .take(25)
-            prefs[CHAT_SESSIONS_JSON_KEY] = prefsJson.encodeToString(updated)
-        }
-    }
-
-    suspend fun deleteChatSession(sessionId: String) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[CHAT_SESSIONS_JSON_KEY]?.let {
-                runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(it) }.getOrDefault(emptyList())
-            } ?: emptyList()
-            val updated = current.filterNot { it.id == sessionId }
-            prefs[CHAT_SESSIONS_JSON_KEY] = prefsJson.encodeToString(updated)
-        }
-    }
-
-    suspend fun clearAllChatSessions() {
-        context.dataStore.edit { prefs ->
+            val raw = prefs[CHAT_SESSIONS_JSON_KEY]
+            if (!raw.isNullOrBlank()) {
+                migrated = runCatching { prefsJson.decodeFromString<List<ChatSessionRecord>>(raw) }
+                    .getOrDefault(emptyList())
+            }
             prefs.remove(CHAT_SESSIONS_JSON_KEY)
         }
+        return migrated
     }
 
     private fun decodeLearnedMemories(raw: String?): List<LearnedMemoryEntry> {
