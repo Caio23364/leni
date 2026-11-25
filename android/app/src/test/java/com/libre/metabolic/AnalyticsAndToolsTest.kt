@@ -373,12 +373,14 @@ class AnalyticsAndToolsTest {
     }
 
     @Test
-    fun `insulin catalog search covers all 18 formulations across basal rapid and premixed`() {
-        assertEquals(18, InsulinCatalog.entries.size)
+    fun `insulin catalog search covers all 20 formulations across basal rapid and premixed`() {
+        assertEquals(20, InsulinCatalog.entries.size)
         assertTrue(InsulinCatalog.search("zulrik").any { it.id == "basal_glargina_u100" })
         assertTrue(InsulinCatalog.search("awiqli").any { it.id == "basal_icodec" && it.durationLabel.contains("7 dias") })
         assertTrue(InsulinCatalog.search("ryzodeg").any { it.id == "mix_ryzodeg" && it.category == InsulinCategory.PREMIXED })
         assertTrue(InsulinCatalog.search("afrezza").any { it.id == "rapid_afrezza" && it.clinicalNotes.contains("DPOC", ignoreCase = true) })
+        assertTrue(InsulinCatalog.search("soliqua").any { it.id == "basal_soliqua" })
+        assertTrue(InsulinCatalog.search("xultophy").any { it.id == "basal_xultophy" })
         assertTrue(InsulinCatalog.search("SUS", category = InsulinCategory.BASAL).any { it.id == "basal_nph" })
     }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.InsulinRegimenConfig
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.remote.OpenFdaClient
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.InsulinCatalog
 import com.libre.metabolic.domain.model.InsulinCategory
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -37,13 +39,17 @@ data class OnboardingUiState(
     val aiMessages: List<ChatMessage> = emptyList(),
     val isAiSending: Boolean = false,
     val aiError: String? = null,
-    val isSaving: Boolean = false
+    val isSaving: Boolean = false,
+    val isInsulinScanning: Boolean = false,
+    val insulinScanMessage: String? = null,
+    val insulinScanError: String? = null
 )
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
     private val repository: MetabolicRepository,
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val openFdaClient: OpenFdaClient
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OnboardingUiState())
@@ -73,17 +79,23 @@ class OnboardingViewModel @Inject constructor(
     private fun observePreferences() {
         viewModelScope.launch {
             preferencesManager.insulinRegimenFlow.collectLatest { regimen ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { current ->
+                    // Never clear user-typed basal input when preferences flow emits
+                    val preservedBasalInput = if (current.basalDailyUnitsInput.isNotBlank()) {
+                        current.basalDailyUnitsInput
+                    } else if (regimen.basalDailyScheduledUnits > 0.0) {
+                        if (regimen.basalDailyScheduledUnits % 1.0 == 0.0) {
+                            regimen.basalDailyScheduledUnits.toInt().toString()
+                        } else {
+                            regimen.basalDailyScheduledUnits.toString()
+                        }
+                    } else {
+                        ""
+                    }
+                    current.copy(
                         rapidName = regimen.rapidName,
                         basalName = regimen.basalName,
-                        basalDailyUnitsInput = if (regimen.basalDailyScheduledUnits > 0.0) {
-                            if (regimen.basalDailyScheduledUnits % 1.0 == 0.0) {
-                                regimen.basalDailyScheduledUnits.toInt().toString()
-                            } else {
-                                regimen.basalDailyScheduledUnits.toString()
-                            }
-                        } else ""
+                        basalDailyUnitsInput = preservedBasalInput
                     )
                 }
             }
@@ -132,6 +144,7 @@ class OnboardingViewModel @Inject constructor(
         _uiState.update { it.copy(usesRapid = true, rapidName = entry.displayName) }
         viewModelScope.launch {
             val current = preferencesManager.getInsulinRegimen()
+            val userTypedUnits = _uiState.value.basalDailyUnitsInput.trim().replace(',', '.').toDoubleOrNull()
             preferencesManager.setInsulinRegimen(
                 current.copy(
                     rapidName = entry.displayName,
@@ -142,7 +155,8 @@ class OnboardingViewModel @Inject constructor(
                     rapidUnitsPerContainer = entry.defaultContainerUnits,
                     rapidContainerType = entry.defaultContainerLabel,
                     rapidClinicalNotes = entry.clinicalNotes,
-                    isPremixed = entry.category == InsulinCategory.PREMIXED
+                    isPremixed = entry.category == InsulinCategory.PREMIXED,
+                    basalDailyScheduledUnits = userTypedUnits ?: current.basalDailyScheduledUnits
                 )
             )
         }
@@ -151,19 +165,25 @@ class OnboardingViewModel @Inject constructor(
     fun selectBasalPreset(catalogId: String?) {
         if (catalogId == null) {
             _uiState.update { it.copy(usesBasal = false, basalDailyUnitsInput = "") }
+            viewModelScope.launch {
+                val current = preferencesManager.getInsulinRegimen()
+                preferencesManager.setInsulinRegimen(current.copy(basalDailyScheduledUnits = 0.0))
+            }
             return
         }
         val entry = InsulinCatalog.entries.firstOrNull { it.id == catalogId } ?: return
         _uiState.update { it.copy(usesBasal = true, basalName = entry.displayName) }
         viewModelScope.launch {
             val current = preferencesManager.getInsulinRegimen()
+            val userTypedUnits = _uiState.value.basalDailyUnitsInput.trim().replace(',', '.').toDoubleOrNull()
             preferencesManager.setInsulinRegimen(
                 current.copy(
                     basalName = entry.displayName,
                     basalDurationHours = (entry.durationMinutes / 60).coerceIn(6, 168),
                     basalUnitsPerContainer = entry.defaultContainerUnits,
                     basalContainerType = entry.defaultContainerLabel,
-                    basalClinicalNotes = entry.clinicalNotes
+                    basalClinicalNotes = entry.clinicalNotes,
+                    basalDailyScheduledUnits = userTypedUnits ?: current.basalDailyScheduledUnits
                 )
             )
         }
@@ -171,6 +191,176 @@ class OnboardingViewModel @Inject constructor(
 
     fun updateBasalDailyUnitsInput(value: String) {
         _uiState.update { it.copy(basalDailyUnitsInput = value) }
+        val parsed = value.trim().replace(',', '.').toDoubleOrNull()
+        if (parsed != null && parsed >= 0.0) {
+            viewModelScope.launch {
+                val current = preferencesManager.getInsulinRegimen()
+                preferencesManager.setInsulinRegimen(current.copy(basalDailyScheduledUnits = parsed))
+            }
+        }
+    }
+
+    fun saveCustomRapidInsulin(
+        name: String,
+        durationMinutes: Int,
+        unitsPerContainer: Double
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        _uiState.update { it.copy(usesRapid = true, rapidName = cleanName) }
+        viewModelScope.launch {
+            val current = preferencesManager.getInsulinRegimen()
+            val userTypedUnits = _uiState.value.basalDailyUnitsInput.trim().replace(',', '.').toDoubleOrNull()
+            preferencesManager.setInsulinRegimen(
+                current.copy(
+                    rapidName = cleanName,
+                    rapidOnsetMinutes = 15,
+                    rapidPeakMinutes = (durationMinutes / 4).coerceAtLeast(30),
+                    rapidDurationMinutes = durationMinutes.coerceIn(60, 720),
+                    rapidFraction = 1.0,
+                    rapidUnitsPerContainer = unitsPerContainer.coerceAtLeast(10.0),
+                    rapidContainerType = "Personalizada (${unitsPerContainer.toInt()}U)",
+                    rapidClinicalNotes = "Insulina rápida/bolus personalizada",
+                    isPremixed = false,
+                    basalDailyScheduledUnits = userTypedUnits ?: current.basalDailyScheduledUnits
+                )
+            )
+        }
+    }
+
+    fun saveCustomBasalInsulin(
+        name: String,
+        durationHours: Int,
+        unitsPerContainer: Double
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        _uiState.update { it.copy(usesBasal = true, basalName = cleanName) }
+        viewModelScope.launch {
+            val current = preferencesManager.getInsulinRegimen()
+            val userTypedUnits = _uiState.value.basalDailyUnitsInput.trim().replace(',', '.').toDoubleOrNull()
+            preferencesManager.setInsulinRegimen(
+                current.copy(
+                    basalName = cleanName,
+                    basalDurationHours = durationHours.coerceIn(6, 168),
+                    basalUnitsPerContainer = unitsPerContainer.coerceAtLeast(10.0),
+                    basalContainerType = "Personalizada (${unitsPerContainer.toInt()}U)",
+                    basalClinicalNotes = "Insulina basal personalizada",
+                    basalDailyScheduledUnits = userTypedUnits ?: current.basalDailyScheduledUnits
+                )
+            )
+        }
+    }
+
+    fun analyzeInsulinPhoto(photoFile: File) {
+        _uiState.update {
+            it.copy(
+                isInsulinScanning = true,
+                insulinScanError = null,
+                insulinScanMessage = "Analisando foto da embalagem/caneta..."
+            )
+        }
+        val prompt = "Por favor, examine atentamente esta foto de embalagem/frasco/caneta de insulina. Identifique a marca, tipo de insulina (se é rápida/ultrarrápida prandial ou basal longa), duração e unidades do frasco/caneta. Execute a ferramenta `configure_insulin_regimen` com os parâmetros apropriados (como `rapid_query`, `basal_query`, `rapid_units_per_container` ou `basal_units_per_container`) para registrar este medicamento no aplicativo."
+        val userMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = "user",
+            content = "📷 Foto da insulina para identificação: $prompt",
+            imageUri = photoFile.absolutePath
+        )
+        viewModelScope.launch {
+            repository.sendChatMessage(listOf(userMsg), photoFile)
+                .onSuccess { reply ->
+                    _uiState.update {
+                        it.copy(
+                            isInsulinScanning = false,
+                            insulinScanMessage = reply.text.ifBlank { "Insulina identificada e configurada com sucesso!" }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isInsulinScanning = false,
+                            insulinScanError = "Erro ao identificar foto: ${err.message}"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun lookupInsulinBarcode(barcode: String) {
+        val cleanBarcode = barcode.trim()
+        if (cleanBarcode.isBlank()) return
+
+        _uiState.update {
+            it.copy(
+                isInsulinScanning = true,
+                insulinScanError = null,
+                insulinScanMessage = "Buscando código $cleanBarcode no catálogo..."
+            )
+        }
+
+        // 1. Direct Catalog Match
+        val catalogEntry = InsulinCatalog.findByBarcode(cleanBarcode)
+        if (catalogEntry != null) {
+            if (catalogEntry.category == InsulinCategory.BASAL) {
+                selectBasalPreset(catalogEntry.id)
+            } else {
+                selectRapidPreset(catalogEntry.id)
+            }
+            _uiState.update {
+                it.copy(
+                    isInsulinScanning = false,
+                    insulinScanMessage = "Insulina identificada no catálogo: ${catalogEntry.displayName}"
+                )
+            }
+            return
+        }
+
+        // 2. OpenFDA / AI Fallback
+        viewModelScope.launch {
+            val fdaResult = runCatching { openFdaClient.lookupMedication(cleanBarcode) }.getOrNull()
+            val fdaMedName = fdaResult?.getOrNull()?.name
+
+            val prompt = buildString {
+                append("O usuário leu o código de barras EAN/UPC $cleanBarcode de um medicamento/insulina.")
+                if (!fdaMedName.isNullOrBlank()) {
+                    append(" Pela base regulatória/bula, trata-se de: $fdaMedName.")
+                }
+                append(" Identifique se é insulina rápida, ultrarrápida ou basal, qual a marca e unidades por caneta/frasco, e chame a ferramenta `configure_insulin_regimen` para atualizar as configurações.")
+            }
+
+            val userMsg = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                role = "user",
+                content = prompt
+            )
+            repository.sendChatMessage(listOf(userMsg), null)
+                .onSuccess { reply ->
+                    _uiState.update {
+                        it.copy(
+                            isInsulinScanning = false,
+                            insulinScanMessage = reply.text.ifBlank { "Código de barras processado com sucesso!" }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isInsulinScanning = false,
+                            insulinScanError = if (!fdaMedName.isNullOrBlank()) {
+                                "Detectado \"$fdaMedName\", mas não foi possível configurar automaticamente via IA."
+                            } else {
+                                "Código $cleanBarcode não encontrado: ${err.message}"
+                            }
+                        )
+                    }
+                }
+        }
+    }
+
+    fun dismissInsulinScanNotice() {
+        _uiState.update { it.copy(insulinScanMessage = null, insulinScanError = null) }
     }
 
     fun saveApiConfig(preset: AiProviderPreset, apiKey: String) {

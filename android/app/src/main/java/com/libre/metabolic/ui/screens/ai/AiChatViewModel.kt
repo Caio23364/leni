@@ -3,6 +3,8 @@ package com.libre.metabolic.ui.screens.ai
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.data.remote.GeminiAudioService
+import com.libre.metabolic.data.remote.LiveSessionState
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -36,22 +39,32 @@ data class AiChatUiState(
     ),
     val isSending: Boolean = false,
     val error: String? = null,
-    val hasApiKey: Boolean = true
+    val hasApiKey: Boolean = true,
+    val speakingMessageId: String? = null,
+    val ttsAutoRead: Boolean = false
 )
 
 @HiltViewModel
 class AiChatViewModel @Inject constructor(
     private val repository: MetabolicRepository,
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val audioService: GeminiAudioService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
 
+    val liveState: StateFlow<LiveSessionState> = audioService.liveState
+
     init {
         viewModelScope.launch {
             preferencesManager.geminiApiKeyFlow.collectLatest { key ->
                 _uiState.update { it.copy(hasApiKey = key.isNotBlank()) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesManager.ttsAutoReadFlow.collectLatest { autoRead ->
+                _uiState.update { it.copy(ttsAutoRead = autoRead) }
             }
         }
     }
@@ -96,6 +109,9 @@ class AiChatViewModel @Inject constructor(
                         executedTools = reply.executedTools
                     )
                     _uiState.update { it.copy(messages = it.messages + botMsg, isSending = false) }
+                    if (_uiState.value.ttsAutoRead) {
+                        toggleSpeakMessage(botMsg.id, botMsg.content)
+                    }
                 }
                 .onFailure { err ->
                     val prefix = if (isPortugueseLocale()) {
@@ -111,5 +127,87 @@ class AiChatViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun toggleSpeakMessage(messageId: String, text: String) {
+        if (_uiState.value.speakingMessageId == messageId) {
+            stopSpeaking()
+            return
+        }
+        _uiState.update { it.copy(speakingMessageId = messageId) }
+        viewModelScope.launch {
+            val apiKey = preferencesManager.geminiApiKeyFlow.first()
+            val model = preferencesManager.ttsModelFlow.first()
+            val voice = preferencesManager.ttsVoiceFlow.first()
+            audioService.speak(
+                text = text,
+                apiKey = apiKey,
+                model = model,
+                voice = voice,
+                onFinished = {
+                    _uiState.update { state ->
+                        if (state.speakingMessageId == messageId) {
+                            state.copy(speakingMessageId = null)
+                        } else {
+                            state
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    fun stopSpeaking() {
+        audioService.stopSpeaking()
+        _uiState.update { it.copy(speakingMessageId = null) }
+    }
+
+    fun startLiveMode() {
+        stopSpeaking()
+        viewModelScope.launch {
+            val apiKey = preferencesManager.geminiApiKeyFlow.first()
+            val liveModel = preferencesManager.liveModelFlow.first()
+            val voice = preferencesManager.ttsVoiceFlow.first()
+            val contextSummary = buildMetabolicContext()
+            audioService.startLiveSession(
+                apiKey = apiKey,
+                model = liveModel,
+                voice = voice,
+                metabolicContext = contextSummary
+            )
+        }
+    }
+
+    fun toggleLiveMute() {
+        audioService.toggleMute()
+    }
+
+    fun stopLiveMode() {
+        audioService.stopLiveSession()
+    }
+
+    private suspend fun buildMetabolicContext(): String {
+        val latestReading = runCatching { repository.observeLatestReadings().first().firstOrNull() }.getOrNull()
+        val dashboard = runCatching { repository.getDashboard().getOrNull() }.getOrNull()
+        val activeInsulin = runCatching { repository.getActiveInsulin().getOrNull() }.getOrNull()
+
+        return buildString {
+            latestReading?.let {
+                appendLine("- Latest glucose: ${it.value.toInt()} mg/dL (${it.trend.arrow} ${it.trend.label})")
+            }
+            dashboard?.let {
+                appendLine("- 24h Mean: ${it.metrics.mean.toInt()} mg/dL, TIR: ${it.metrics.tir.toInt()}%, CV: ${it.metrics.cv.toInt()}%, GRI Zone: ${it.metrics.griZone}")
+                appendLine("- Target range: ${it.profile.targetMin.toInt()}-${it.profile.targetMax.toInt()} mg/dL")
+            }
+            activeInsulin?.let {
+                appendLine("- Active insulin (IOB): ${"%.2f".format(Locale.US, it.activeUnits)} U (${it.insulinName})")
+            }
+        }.trim()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audioService.stopSpeaking()
+        audioService.stopLiveSession()
     }
 }

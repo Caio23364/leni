@@ -1,5 +1,8 @@
 package com.libre.metabolic.ui.screens.onboarding
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -28,14 +31,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
@@ -58,11 +65,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,6 +79,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.data.local.AiProviderPreset
+import com.libre.metabolic.ui.components.BarcodeScannerDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -412,10 +426,33 @@ private fun OnboardingInsulinStep(
     state: OnboardingUiState,
     viewModel: OnboardingViewModel
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showBarcodeScanner by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { selectedUri ->
+            scope.launch {
+                val tempFile = withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val targetFile = File(context.cacheDir, "insulin_$now.jpg")
+                    context.contentResolver.openInputStream(selectedUri)?.use { input ->
+                        targetFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    targetFile
+                }
+                viewModel.analyzeInsulinPhoto(tempFile)
+            }
+        }
+    }
+
     val rapidPresets = listOf(
         "NovoRapid" to "rapid_asparte",
         "Fiasp" to "rapid_fiasp",
         "Humalog" to "rapid_lispro",
+        "Lyumjev" to "rapid_lyumjev",
         "Apidra" to "rapid_glulisina",
         "Regular (SUS)" to "rapid_regular"
     )
@@ -424,8 +461,26 @@ private fun OnboardingInsulinStep(
         "Tresiba" to "basal_degludeca",
         "Toujeo" to "basal_glargina_u300",
         "NPH (SUS)" to "basal_nph",
-        "Levemir" to "basal_detemir"
+        "Levemir" to "basal_detemir",
+        "Soliqua" to "basal_soliqua",
+        "Xultophy" to "basal_xultophy"
     )
+
+    val isStandardRapid = rapidPresets.any { state.rapidName.contains(it.first.substringBefore(" "), ignoreCase = true) }
+    var showCustomRapidForm by remember { mutableStateOf(!isStandardRapid && state.usesRapid) }
+    var customRapidName by remember(state.rapidName) {
+        mutableStateOf(if (!isStandardRapid && state.usesRapid) state.rapidName else "")
+    }
+    var customRapidDuration by remember { mutableStateOf("240") }
+    var customRapidUnits by remember { mutableStateOf("300") }
+
+    val isStandardBasal = basalPresets.any { state.basalName.contains(it.first.substringBefore(" "), ignoreCase = true) }
+    var showCustomBasalForm by remember { mutableStateOf(!isStandardBasal && state.usesBasal) }
+    var customBasalName by remember(state.basalName) {
+        mutableStateOf(if (!isStandardBasal && state.usesBasal) state.basalName else "")
+    }
+    var customBasalDuration by remember { mutableStateOf("24") }
+    var customBasalUnits by remember { mutableStateOf("300") }
 
     Column(
         modifier = Modifier
@@ -445,6 +500,130 @@ private fun OnboardingInsulinStep(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        // Photo & Barcode Actions Card
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Identificação Rápida de Insulina",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "Tire uma foto ou leia o código de barras da embalagem para preencher o tipo, marca e dosagem automaticamente via IA.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { photoPickerLauncher.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.isInsulinScanning
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fotografar caixa", style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = { showBarcodeScanner = true },
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.isInsulinScanning
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ler código", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        // Scanning / Result Feedback Card
+        if (state.isInsulinScanning) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                    Text(
+                        text = state.insulinScanMessage ?: "Identificando insulina com IA...",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        } else if (state.insulinScanMessage != null) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = state.insulinScanMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = viewModel::dismissInsulinScanNotice,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        } else if (state.insulinScanError != null) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = state.insulinScanError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = viewModel::dismissInsulinScanNotice,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        // Rapid Insulin Card
         Card(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -454,45 +633,223 @@ private fun OnboardingInsulinStep(
                     Icon(Icons.Default.Medication, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.onboarding_rapid_label), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
+                if (state.usesRapid) {
+                    Text(
+                        text = "Selecionada: ${state.rapidName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     rapidPresets.forEach { (label, id) ->
-                        val selected = state.usesRapid && state.rapidName.contains(label.substringBefore(" "), ignoreCase = true)
+                        val selected = state.usesRapid && !showCustomRapidForm && state.rapidName.contains(label.substringBefore(" "), ignoreCase = true)
                         FilterChip(
                             selected = selected,
-                            onClick = { viewModel.selectRapidPreset(id) },
+                            onClick = {
+                                showCustomRapidForm = false
+                                viewModel.selectRapidPreset(id)
+                            },
                             label = { Text(label) }
                         )
                     }
                     FilterChip(
+                        selected = state.usesRapid && showCustomRapidForm,
+                        onClick = {
+                            showCustomRapidForm = true
+                            if (!state.usesRapid) {
+                                viewModel.saveCustomRapidInsulin(
+                                    customRapidName.ifBlank { "Insulina Rápida Personalizada" },
+                                    customRapidDuration.toIntOrNull() ?: 240,
+                                    customRapidUnits.toDoubleOrNull() ?: 300.0
+                                )
+                            }
+                        },
+                        label = { Text("Outra / Personalizada") }
+                    )
+                    FilterChip(
                         selected = !state.usesRapid,
-                        onClick = { viewModel.selectRapidPreset(null) },
+                        onClick = {
+                            showCustomRapidForm = false
+                            viewModel.selectRapidPreset(null)
+                        },
                         label = { Text(stringResource(R.string.onboarding_none_insulin)) }
                     )
+                }
+
+                // Custom Rapid Insulin Entry Form
+                if (state.usesRapid && showCustomRapidForm) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Configurar Insulina Rápida/Prandial Personalizada",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            OutlinedTextField(
+                                value = customRapidName,
+                                onValueChange = { customRapidName = it },
+                                label = { Text("Nome da Insulina Rápida") },
+                                placeholder = { Text("Ex: Humalog Mix / FiAsp Cartucho") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = customRapidDuration,
+                                    onValueChange = { customRapidDuration = it },
+                                    label = { Text("Duração (min)") },
+                                    placeholder = { Text("240 (4h)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = customRapidUnits,
+                                    onValueChange = { customRapidUnits = it },
+                                    label = { Text("Unidades/Caneta") },
+                                    placeholder = { Text("300") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    viewModel.saveCustomRapidInsulin(
+                                        name = customRapidName.ifBlank { "Insulina Rápida Personalizada" },
+                                        durationMinutes = customRapidDuration.toIntOrNull() ?: 240,
+                                        unitsPerContainer = customRapidUnits.toDoubleOrNull() ?: 300.0
+                                    )
+                                },
+                                enabled = customRapidName.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Salvar Insulina Rápida Personalizada")
+                            }
+                        }
+                    }
                 }
             }
         }
 
+        // Basal Insulin Card
         Card(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.onboarding_basal_label), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (state.usesBasal) {
+                    Text(
+                        text = "Selecionada: ${state.basalName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     basalPresets.forEach { (label, id) ->
-                        val selected = state.usesBasal && state.basalName.contains(label.substringBefore(" "), ignoreCase = true)
+                        val selected = state.usesBasal && !showCustomBasalForm && state.basalName.contains(label.substringBefore(" "), ignoreCase = true)
                         FilterChip(
                             selected = selected,
-                            onClick = { viewModel.selectBasalPreset(id) },
+                            onClick = {
+                                showCustomBasalForm = false
+                                viewModel.selectBasalPreset(id)
+                            },
                             label = { Text(label) }
                         )
                     }
                     FilterChip(
+                        selected = state.usesBasal && showCustomBasalForm,
+                        onClick = {
+                            showCustomBasalForm = true
+                            if (!state.usesBasal) {
+                                viewModel.saveCustomBasalInsulin(
+                                    customBasalName.ifBlank { "Insulina Basal Personalizada" },
+                                    customBasalDuration.toIntOrNull() ?: 24,
+                                    customBasalUnits.toDoubleOrNull() ?: 300.0
+                                )
+                            }
+                        },
+                        label = { Text("Outra / Personalizada") }
+                    )
+                    FilterChip(
                         selected = !state.usesBasal,
-                        onClick = { viewModel.selectBasalPreset(null) },
+                        onClick = {
+                            showCustomBasalForm = false
+                            viewModel.selectBasalPreset(null)
+                        },
                         label = { Text(stringResource(R.string.onboarding_none_insulin)) }
                     )
                 }
+
+                // Custom Basal Insulin Entry Form
+                if (state.usesBasal && showCustomBasalForm) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Configurar Insulina Basal Personalizada",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            OutlinedTextField(
+                                value = customBasalName,
+                                onValueChange = { customBasalName = it },
+                                label = { Text("Nome da Insulina Basal") },
+                                placeholder = { Text("Ex: Glargina Biossimilar") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = customBasalDuration,
+                                    onValueChange = { customBasalDuration = it },
+                                    label = { Text("Duração (horas)") },
+                                    placeholder = { Text("24") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = customBasalUnits,
+                                    onValueChange = { customBasalUnits = it },
+                                    label = { Text("Unidades/Caneta") },
+                                    placeholder = { Text("300") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    viewModel.saveCustomBasalInsulin(
+                                        name = customBasalName.ifBlank { "Insulina Basal Personalizada" },
+                                        durationHours = customBasalDuration.toIntOrNull() ?: 24,
+                                        unitsPerContainer = customBasalUnits.toDoubleOrNull() ?: 300.0
+                                    )
+                                },
+                                enabled = customBasalName.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Salvar Insulina Basal Personalizada")
+                            }
+                        }
+                    }
+                }
+
                 if (state.usesBasal) {
                     OutlinedTextField(
                         value = state.basalDailyUnitsInput,
@@ -506,6 +863,16 @@ private fun OnboardingInsulinStep(
                 }
             }
         }
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { code ->
+                showBarcodeScanner = false
+                viewModel.lookupInsulinBarcode(code)
+            },
+            onDismiss = { showBarcodeScanner = false }
+        )
     }
 }
 

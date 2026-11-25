@@ -1256,6 +1256,11 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     val uiCustom by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val updateCheckEnabled by viewModel.updateCheckEnabled.collectAsStateWithLifecycle()
 
+    val ttsAutoRead by viewModel.ttsAutoRead.collectAsStateWithLifecycle()
+    val ttsModel by viewModel.ttsModel.collectAsStateWithLifecycle()
+    val ttsVoice by viewModel.ttsVoice.collectAsStateWithLifecycle()
+    val liveModel by viewModel.liveModel.collectAsStateWithLifecycle()
+
     var selectedPreset by remember(savedPreset) { mutableStateOf(savedPreset) }
     var baseUrlText by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
     var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
@@ -1390,9 +1395,9 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                     "nvidia/nemotron-3-ultra:free"
                                 )
                                 AiProviderPreset.GEMINI -> listOf(
-                                    "gemini-2.5-flash",
-                                    "gemini-2.5-flash-lite",
-                                    "gemini-2.5-pro"
+                                    "gemini-3.8-flash",
+                                    "gemini-3.8-flash-lite",
+                                    "gemini-2.5-flash"
                                 )
                                 AiProviderPreset.CUSTOM -> listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
                             }
@@ -1426,6 +1431,112 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                 Text(stringResource(R.string.settings_ai_save))
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Acessibilidade: Voz (TTS) & Modo Live",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Leitura automática de respostas (TTS)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Lê em voz alta as respostas geradas pela Leni após a conclusão.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = ttsAutoRead,
+                            onCheckedChange = { viewModel.setTtsAutoRead(it) }
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Modelo de Voz (TTS)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        val ttsModels = listOf(
+                            "gemini-3.8-flash-lite-tts" to "Free / Rápido",
+                            "gemini-3.8-flash-tts" to "Free / Estúdio",
+                            "android-local" to "Offline (Nativo)"
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ttsModels.forEach { (modelId, desc) ->
+                                FilterChip(
+                                    selected = ttsModel == modelId,
+                                    onClick = { viewModel.setTtsModel(modelId) },
+                                    label = { Text("$modelId ($desc)", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Voz da Assistente",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        val voices = listOf("Kore", "Aoede", "Charon", "Fenrir", "Puck")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            voices.forEach { voice ->
+                                FilterChip(
+                                    selected = ttsVoice == voice,
+                                    onClick = { viewModel.setTtsVoice(voice) },
+                                    label = { Text(voice, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Modo Live Bidirecional",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Modelo: $liveModel (Free Tier)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

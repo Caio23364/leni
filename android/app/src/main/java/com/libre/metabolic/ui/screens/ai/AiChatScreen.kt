@@ -1,6 +1,9 @@
 package com.libre.metabolic.ui.screens.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,22 +34,34 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,23 +71,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
+import com.libre.metabolic.data.remote.LiveSessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 private fun formatMarkdownToAnnotatedString(raw: String, codeBg: Color): AnnotatedString {
     return buildAnnotatedString {
@@ -149,15 +172,46 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBg: C
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AiChatScreen(viewModel: AiChatViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val liveState by viewModel.liveState.collectAsStateWithLifecycle()
     var inputText by remember { mutableStateOf("") }
+    var showLiveSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val codeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val isPt = remember { Locale.getDefault().language.equals("pt", ignoreCase = true) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showLiveSheet = true
+            viewModel.startLiveMode()
+        } else {
+            Toast.makeText(
+                context,
+                if (isPt) "Permissão de microfone necessária para o Modo Live." else "Microphone permission is required for Live Mode.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun launchLiveMode() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showLiveSheet = true
+            viewModel.startLiveMode()
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -191,6 +245,43 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isPt) "Copiloto Leni" else "Leni Copilot",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val liveDesc = if (isPt) "Iniciar conversa por voz em tempo real (Modo Live)" else "Start real-time voice conversation (Live Mode)"
+                FilledTonalButton(
+                    onClick = { launchLiveMode() },
+                    enabled = state.hasApiKey,
+                    modifier = Modifier.semantics { contentDescription = liveDesc },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isPt) "Modo Live" else "Live Mode",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+
         if (!state.hasApiKey) {
             var quickKey by remember { mutableStateOf("") }
             Card(
@@ -310,12 +401,49 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                             color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.widthIn(max = 310.dp)
                         ) {
-                            Text(
-                                text = formattedText,
-                                modifier = Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Column {
+                                Text(
+                                    text = formattedText,
+                                    modifier = Modifier.padding(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 12.dp,
+                                        bottom = if (isUser) 12.dp else 4.dp
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (!isUser) {
+                                    val isSpeakingThis = state.speakingMessageId == msg.id
+                                    val speakLabel = when {
+                                        isSpeakingThis && isPt -> "Parar leitura"
+                                        isSpeakingThis -> "Stop reading"
+                                        isPt -> "Ouvir mensagem"
+                                        else -> "Read aloud"
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = { viewModel.toggleSpeakMessage(msg.id, msg.content) },
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .semantics { contentDescription = speakLabel }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSpeakingThis) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = speakLabel,
+                                                tint = if (isSpeakingThis) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -435,6 +563,182 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_cd_send))
                 }
             }
+        }
+    }
+
+    if (showLiveSheet) {
+        LiveModeBottomSheet(
+            liveState = liveState,
+            isPt = isPt,
+            onToggleMute = { viewModel.toggleLiveMute() },
+            onEndSession = {
+                viewModel.stopLiveMode()
+                showLiveSheet = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LiveModeBottomSheet(
+    liveState: LiveSessionState,
+    isPt: Boolean,
+    onToggleMute: () -> Unit,
+    onEndSession: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val pulseTransition = rememberInfiniteTransition(label = "live_voice_pulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+
+    val isActiveVoice = liveState.isModelSpeaking || (liveState.isListening && !liveState.isMuted)
+
+    val statusText = when {
+        liveState.error != null -> if (isPt) "Erro na conexão" else "Connection error"
+        !liveState.isConnected -> if (isPt) "Conectando ao Gemini Live..." else "Connecting to Gemini Live..."
+        liveState.isModelSpeaking -> if (isPt) "Leni falando..." else "Leni speaking..."
+        liveState.isMuted -> if (isPt) "Microfone silenciado" else "Microphone muted"
+        else -> if (isPt) "Ouvindo você..." else "Listening..."
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onEndSession,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = when {
+                    liveState.error != null -> MaterialTheme.colorScheme.errorContainer
+                    liveState.isConnected -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+            ) {
+                Text(
+                    text = statusText,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = when {
+                        liveState.error != null -> MaterialTheme.colorScheme.onErrorContainer
+                        liveState.isConnected -> MaterialTheme.colorScheme.onPrimaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .scale(if (isActiveVoice) pulseScale else 1f)
+                    .background(
+                        color = if (liveState.isModelSpeaking) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                        } else {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                        },
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!liveState.isConnected && liveState.error == null) {
+                    CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                } else {
+                    Icon(
+                        imageVector = if (liveState.isMuted && !liveState.isModelSpeaking) {
+                            Icons.Default.MicOff
+                        } else {
+                            Icons.Default.GraphicEq
+                        },
+                        contentDescription = statusText,
+                        tint = if (liveState.isModelSpeaking) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = liveState.lastTranscript.ifBlank {
+                    if (isPt) {
+                        "Fale naturalmente com o Leni sobre sua glicemia, refeições ou insulina."
+                    } else {
+                        "Speak naturally with Leni about your glucose, meals, or insulin."
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            liveState.error?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+            ) {
+                FilledTonalButton(
+                    onClick = onToggleMute,
+                    enabled = liveState.isConnected
+                ) {
+                    Icon(
+                        imageVector = if (liveState.isMuted) Icons.Default.Mic else Icons.Default.MicOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            liveState.isMuted && isPt -> "Ativar mic"
+                            liveState.isMuted -> "Unmute"
+                            isPt -> "Silenciar"
+                            else -> "Mute"
+                        }
+                    )
+                }
+
+                Button(
+                    onClick = onEndSession,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CallEnd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isPt) "Encerrar" else "End Session")
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

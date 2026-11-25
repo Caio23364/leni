@@ -53,20 +53,19 @@ enum class AiProviderPreset(
         id = "openrouter",
         label = "OpenRouter",
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        defaultModel = "google/gemini-2.5-flash",
+        defaultModel = "openrouter/free",
         suggestedModels = listOf(
-            "google/gemini-2.5-flash",
-            "openai/gpt-4o-mini",
-            "anthropic/claude-3.5-sonnet",
-            "meta-llama/llama-3.3-70b-instruct"
+            "openrouter/free",
+            "google/gemma-4-31b-it:free",
+            "nvidia/nemotron-3-ultra:free"
         )
     ),
     GEMINI(
         id = "gemini",
         label = "Google Gemini (OpenAI /v1)",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-        defaultModel = "gemini-2.5-flash",
-        suggestedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+        defaultModel = "gemini-3.8-flash",
+        suggestedModels = listOf("gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash")
     ),
     CUSTOM(
         id = "custom",
@@ -166,6 +165,10 @@ class PreferencesManager @Inject constructor(
         private val OPENFDA_MODULE_ENABLED_KEY = booleanPreferencesKey("module_openfda_enabled")
 
         private val SICK_DAY_EXPIRES_KEY = longPreferencesKey("sick_day_expires")
+        private val TTS_AUTO_READ_KEY = booleanPreferencesKey("tts_auto_read")
+        private val TTS_MODEL_KEY = stringPreferencesKey("tts_model")
+        private val TTS_VOICE_KEY = stringPreferencesKey("tts_voice")
+        private val LIVE_MODEL_KEY = stringPreferencesKey("live_model")
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
@@ -209,7 +212,7 @@ class PreferencesManager @Inject constructor(
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
     val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }
     val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_API_KEY] ?: "" }
-    val geminiModelFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_MODEL_KEY] ?: "gemini-2.5-flash" }
+    val geminiModelFlow: Flow<String> = context.dataStore.data.map { it[GEMINI_MODEL_KEY] ?: "gemini-3.8-flash" }
     val aiProviderPresetFlow: Flow<AiProviderPreset> = context.dataStore.data.map {
         AiProviderPreset.fromId(it[AI_PROVIDER_PRESET_KEY])
     }
@@ -219,12 +222,33 @@ class PreferencesManager @Inject constructor(
     }
     val lastAiInsightRunMsFlow: Flow<Long> = context.dataStore.data.map { it[LAST_AI_INSIGHT_RUN_MS_KEY] ?: 0L }
 
+    val ttsAutoReadFlow: Flow<Boolean> = context.dataStore.data.map { it[TTS_AUTO_READ_KEY] ?: false }
+    val ttsModelFlow: Flow<String> = context.dataStore.data.map { it[TTS_MODEL_KEY] ?: "gemini-3.8-flash-lite-tts" }
+    val ttsVoiceFlow: Flow<String> = context.dataStore.data.map { it[TTS_VOICE_KEY] ?: "Kore" }
+    val liveModelFlow: Flow<String> = context.dataStore.data.map { it[LIVE_MODEL_KEY] ?: "gemini-2.5-flash-native-audio-preview-12-2025" }
+
     val updateCheckEnabledFlow: Flow<Boolean> = context.dataStore.data.map {
         it[UPDATE_CHECK_ENABLED_KEY] ?: true
     }
 
     suspend fun setUpdateCheckEnabled(enabled: Boolean) {
         context.dataStore.edit { it[UPDATE_CHECK_ENABLED_KEY] = enabled }
+    }
+
+    suspend fun setTtsAutoRead(enabled: Boolean) {
+        context.dataStore.edit { it[TTS_AUTO_READ_KEY] = enabled }
+    }
+
+    suspend fun setTtsModel(model: String) {
+        context.dataStore.edit { it[TTS_MODEL_KEY] = model }
+    }
+
+    suspend fun setTtsVoice(voice: String) {
+        context.dataStore.edit { it[TTS_VOICE_KEY] = voice }
+    }
+
+    suspend fun setLiveModel(model: String) {
+        context.dataStore.edit { it[LIVE_MODEL_KEY] = model }
     }
 
     val libreEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[LIBRE_ENABLED_KEY] ?: true }

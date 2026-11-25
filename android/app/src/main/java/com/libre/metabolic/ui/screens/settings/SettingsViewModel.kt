@@ -140,6 +140,42 @@ class SettingsViewModel @Inject constructor(
         .map { it > System.currentTimeMillis() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val ttsAutoRead: StateFlow<Boolean> = preferencesManager.ttsAutoReadFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val ttsModel: StateFlow<String> = preferencesManager.ttsModelFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-3.8-flash-lite-tts")
+
+    val ttsVoice: StateFlow<String> = preferencesManager.ttsVoiceFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Kore")
+
+    val liveModel: StateFlow<String> = preferencesManager.liveModelFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-2.5-flash-native-audio-preview-12-2025")
+
+    fun setTtsAutoRead(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setTtsAutoRead(enabled)
+        }
+    }
+
+    fun setTtsModel(model: String) {
+        viewModelScope.launch {
+            preferencesManager.setTtsModel(model)
+        }
+    }
+
+    fun setTtsVoice(voice: String) {
+        viewModelScope.launch {
+            preferencesManager.setTtsVoice(voice)
+        }
+    }
+
+    fun setLiveModel(model: String) {
+        viewModelScope.launch {
+            preferencesManager.setLiveModel(model)
+        }
+    }
+
     init {
         checkHealthConnectStatus()
         loadProfile()
