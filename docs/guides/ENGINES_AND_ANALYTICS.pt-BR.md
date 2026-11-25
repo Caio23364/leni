@@ -150,22 +150,22 @@ B_{\text{correção}} = \max(0.0,\; B_{\text{corr\_bruta}} - \text{IOB}), \qquad
 - **Nuvem de Predição (60 minutos):** Desenha um leque pontilhado para a próxima 1 hora (pontos de 10 em 10 min). O modelo projeta sua velocidade atual, mas suaviza gradualmente a curva (já que nenhuma subida ou queda dura para sempre na mesma velocidade) e abre uma faixa de incerteza proporcional ao seu `CV%` recente.
 
 ### 🔬 Explicação Detalhada (Técnica & Matemática)
-- **Detecção de Lag Time** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
-  Com as duas últimas leituras cronológicas $(t_{n-1}, x_{n-1})$ e $(t_n, x_n)$, onde $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
+- **Detecção de Lag Time** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Usa a leitura mais recente $(t_n, x_n)$ e a leitura de referência anterior $(t_b, x_b)$ separada por $\Delta t_{\min} \in [4, 60]$ minutos (com fallback para $[1, 4)$ min se não houver mais espaçadas, eliminando ruído sub-minuto e lacunas obsoletas $> 60$ min):
 
 ```math
-\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Alerta de Lag} = \bigl(|\text{RoC}| \ge 2.0\bigr)
+\text{RoC} = \frac{x_n - x_b}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Alerta de Lag} = \bigl(|\text{RoC}| \ge 2.0\bigr)
 ```
 
-- **Trajetória Exponencial Amortecida & Banda de Incerteza** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
-  Chamado por `MetabolicRepositoryImpl.getChartData()` usando o `CV%` das últimas 12 leituras e a `RoC` atual. Para cada passo $i \in \{1..6\}$ em $m = 10i$ minutos futuros, taxa limitada $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$ e piso $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
+- **Trajetória Exponencial Amortecida & Banda de Incerteza Difusiva** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Chamado por `MetabolicRepositoryImpl.getChartData()` usando o `CV%` das últimas 12 leituras e a `RoC` atual. Para cada passo $i \in \{1..6\}$ em $m = 10i$ minutos futuros, taxa limitada $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$ e volatilidade limitada $\sigma = \text{clamp}(\text{CV}, 10.0, 60.0) / 100.0$ ($\tau = 30.0\text{ min}$), o desvio do erro cresce com $\sqrt{t}$:
 
 ```math
-\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)
+\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \text{clamp}\bigl(x_n + \Delta(m),\; 20.0,\; 650.0\bigr)
 ```
 
 ```math
-\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad \text{Faixa}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \hat{y} + \text{spread}\bigr]
+\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \sqrt{\frac{i}{6.0}}, \qquad \text{Faixa}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \min(650.0,\; \hat{y} + \text{spread})\bigr]
 ```
 
 ---

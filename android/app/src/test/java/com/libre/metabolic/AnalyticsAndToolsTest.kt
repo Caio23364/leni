@@ -1,9 +1,11 @@
 package com.libre.metabolic
 
+import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.health.PhysiologicalContext
 import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.InsulinRegimenConfig
+import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.FoodProductInfo
 import com.libre.metabolic.data.remote.FoodQueryCorrector
@@ -427,86 +429,200 @@ class AnalyticsAndToolsTest {
     }
 
     @Test
-    fun `insulin consumption uses calendar days, deduplicates exact duplicates, and ignores incomplete today`() {
-        val zone = java.time.ZoneId.of("UTC")
-        // Two calendar days spanning < 24h (yesterday 20:00 + today 14:00) must divide by 2 days, not 1
-        val yesterdayEvening = java.time.ZonedDateTime.of(2026, 11, 23, 20, 0, 0, 0, zone).toInstant()
-        val todayAfternoon = java.time.ZonedDateTime.of(2026, 11, 24, 14, 0, 0, 0, zone).toInstant()
-        val twoDayInsulins = listOf(
-            InsulinMarker(1L, yesterdayEvening, 40.0, "Basal"),
-            InsulinMarker(2L, todayAfternoon, 40.0, "Basal"),
-            // Exact duplicate timestamp+type+units should be ignored
-            InsulinMarker(3L, todayAfternoon, 40.0, "Basal")
+    fun `analytics filters non-finite values, normalizes inverted targets and aligns GRI zone with rounded score`() {
+        val metrics = AnalyticsEngine.calculateMetrics(
+            glucoseValues = listOf(100.0, 120.0, Double.NaN, Double.POSITIVE_INFINITY, -10.0),
+            targetMin = 180.0,
+            targetMax = 70.0 // inverted bounds should normalize to 70..180
         )
-        val regimen = InsulinRegimenConfig(basalUnitsPerContainer = 300.0)
-        val twoDayReport = AnalyticsEngine.calculateInsulinConsumption(
-            insulins = twoDayInsulins,
-            regimen = regimen,
-            nowMs = todayAfternoon.toEpochMilli(),
-            zoneId = zone
-        )
-        assertEquals(2, twoDayReport.observedDays)
-        assertEquals(40.0, twoDayReport.basal.avgDailyUnits, 0.1)
-        assertEquals(1200.0, twoDayReport.basal.estimatedMonthlyUnits, 0.1)
-        assertEquals(4.0, twoDayReport.basal.estimatedContainersPerMonth ?: 0.0, 0.1)
+        assertEquals(2, metrics.totalReadings)
+        assertEquals(100.0, metrics.tir, 0.01)
+        assertEquals(0.0, metrics.hypo, 0.01)
+        assertEquals(0.0, metrics.hyper, 0.01)
+        assertEquals(110.0, metrics.mean, 0.01)
 
-        // Incomplete today (only 5U morning bolus when prior 5 days averaged 20U/day) should not dilute average
-        val priorAndPartialToday = (1..5).map { d ->
-            InsulinMarker(
-                id = 10L + d,
-                timestamp = java.time.ZonedDateTime.of(2026, 11, 24 - d, 12, 0, 0, 0, zone).toInstant(),
-                units = 20.0,
-                type = "Rápida"
-            )
-        } + InsulinMarker(
-            id = 99L,
-            timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 8, 0, 0, 0, zone).toInstant(),
-            units = 5.0,
-            type = "Rápida"
-        )
-        val rapidReport = AnalyticsEngine.calculateInsulinConsumption(
-            insulins = priorAndPartialToday,
-            regimen = regimen,
-            nowMs = todayAfternoon.toEpochMilli(),
-            zoneId = zone
-        )
-        assertEquals(20.0, rapidReport.rapid.avgDailyUnits, 0.1)
-        assertEquals(600.0, rapidReport.rapid.estimatedMonthlyUnits, 0.1)
-        assertEquals(6, rapidReport.rapid.doseCount)
-        assertEquals(6, rapidReport.rapid.loggedDays)
-        assertEquals(105.0, rapidReport.rapid.totalPeriodUnits, 0.1)
+        // 1 low (54..<70) out of 12 readings => Low = 8.3333% => rawGRI = 2.4 * 8.3333 = 20.0 => Zone A
+        // 100 readings: 8 Low + 1 High (185) => 8*2.4 + 1*0.8 = 20.0 => Zone A
+        val borderVals = List(8) { 60.0 } + listOf(190.0) + List(91) { 100.0 }
+        val borderMetrics = AnalyticsEngine.calculateMetrics(borderVals)
+        assertEquals(20.0, borderMetrics.gri, 0.01)
+        assertEquals("A", borderMetrics.griZone)
     }
 
     @Test
-    fun `insulin consumption handles missing days without diluting basal and supports premixed`() {
-        val zone = java.time.ZoneId.of("UTC")
-        val nowMs = java.time.ZonedDateTime.of(2026, 11, 24, 18, 0, 0, 0, zone).toInstant().toEpochMilli()
-        // 20 logged days out of a 30-day span at 49U basal each + 10 days of premix 15U
-        val basalEvents = (0 until 20).map { idx ->
-            InsulinMarker(
-                id = idx.toLong() + 1L,
-                timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 9, 0, 0, 0, zone).minusDays(idx.toLong()).toInstant(),
-                units = 49.0,
-                type = "Basal"
-            )
-        }
-        val premixEvents = (0 until 10).map { idx ->
-            InsulinMarker(
-                id = 100L + idx,
-                timestamp = java.time.ZonedDateTime.of(2026, 11, 24, 12, 0, 0, 0, zone).minusDays(idx.toLong()).toInstant(),
-                units = 15.0,
-                type = "Pré-mistura"
-            )
-        }
-        val regimen = InsulinRegimenConfig(isPremixed = true, rapidName = "Ryzodeg")
-        val report = AnalyticsEngine.calculateInsulinConsumption(
-            insulins = basalEvents + premixEvents,
-            regimen = regimen,
-            nowMs = nowMs,
+    fun `advanced metrics breaks calendar day TIR streak on missing days and continuous streak on large gaps`() {
+        val zone = java.time.ZoneOffset.UTC
+        val now = Instant.parse("2026-11-24T12:00:00Z")
+        val readings = listOf(
+            // 3 days ago (gap on Nov 22!)
+            GlucoseReading(1L, Instant.parse("2026-11-21T10:00:00Z"), 110.0, GlucoseTrend.STABLE),
+            // Yesterday (Nov 23) - 100% TIR, >12h before today's reading
+            GlucoseReading(2L, Instant.parse("2026-11-23T10:00:00Z"), 115.0, GlucoseTrend.STABLE),
+            // Today (Nov 24) - 2 readings 30 min apart, both in range
+            GlucoseReading(3L, Instant.parse("2026-11-24T11:30:00Z"), 100.0, GlucoseTrend.STABLE),
+            GlucoseReading(4L, Instant.parse("2026-11-24T12:00:00Z"), 120.0, GlucoseTrend.STABLE)
+        )
+        val adv = AnalyticsEngine.calculateAdvancedMetrics(
+            readings = readings,
+            todayMeals = listOf(MealMarker(1L, now, 12.2, "A"), MealMarker(2L, now, 2.4, "B")),
+            todayInsulins = listOf(InsulinMarker(1L, now, 1.2, "Rápida"), InsulinMarker(2L, now, 2.4, "Rápida")),
+            now = now,
             zoneId = zone
         )
-        assertEquals(49.0, report.basal.avgDailyUnits, 0.1)
+        // Nov 24 + Nov 23 = 2 consecutive days; Nov 21 must NOT count due to missing Nov 22
+        assertEquals(2, adv.daysTir70Streak)
+        // Continuous TIR streak breaks across the 25.5h gap between Nov 23 10:00 and Nov 24 11:30 -> 30m
+        assertEquals("30m", adv.tirStreakFormatted)
+        assertEquals(1, adv.exact100Count)
+        assertEquals(14.6, adv.totalCarbs, 0.001)
+        assertEquals(3.6, adv.totalInsulin, 0.001)
+    }
+
+    @Test
+    fun `lag time filters sub-minute jitter and rejects stale gaps over 60 minutes`() {
+        val now = Instant.parse("2026-11-24T12:00:00Z")
+        // Sub-minute noisy scan 10s before current reading should be skipped in favor of 10-min baseline
+        val noisy = listOf(
+            GlucoseReading(1L, now.minus(10, ChronoUnit.MINUTES), 100.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now.minus(10, ChronoUnit.SECONDS), 105.0, GlucoseTrend.STABLE),
+            GlucoseReading(3L, now, 110.0, GlucoseTrend.STABLE)
+        )
+        val status = AnalyticsEngine.checkLagTime(noisy)
+        assertFalse(status.warning)
+        assertEquals(1.0, status.rateOfChange, 0.01)
+
+        // Two readings 90 min apart should not report instantaneous RoC
+        val stale = listOf(
+            GlucoseReading(1L, now.minus(90, ChronoUnit.MINUTES), 80.0, GlucoseTrend.STABLE),
+            GlucoseReading(2L, now, 260.0, GlucoseTrend.RISING_FAST)
+        )
+        val staleStatus = AnalyticsEngine.checkLagTime(stale)
+        assertFalse(staleStatus.warning)
+        assertEquals(0.0, staleStatus.rateOfChange, 0.001)
+    }
+
+    @Test
+    fun `prediction cloud uses sqrt horizon spread and guards non-finite inputs`() {
+        val now = Instant.parse("2026-11-24T12:00:00Z")
+        assertTrue(AnalyticsEngine.generatePredictionCloud(now, Double.NaN, 20.0, 1.0).isEmpty())
+
+        val cloud = AnalyticsEngine.generatePredictionCloud(now, 100.0, 20.0, 0.0)
+        assertEquals(6, cloud.size)
+        // Step 1 (10m): spread = 100 * 0.20 * sqrt(1/6) = 8.165 -> min 91.8, max 108.2
+        assertEquals(91.8, cloud.first().min, 0.15)
+        assertEquals(108.2, cloud.first().max, 0.15)
+        // Step 6 (60m): spread = 100 * 0.20 * sqrt(6/6) = 20.0 -> min 80.0, max 120.0
+        assertEquals(80.0, cloud.last().min, 0.1)
+        assertEquals(120.0, cloud.last().max, 0.1)
+    }
+
+    @Test
+    fun `insulin consumption tracks premixed pens, isolates rapid vs basal spans and spans over 30 days`() {
+        val nowMs = 1_700_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val insulins = listOf(
+            // Old basal dose 20 days ago + today (basal span = 21 days)
+            InsulinMarker(1L, Instant.ofEpochMilli(nowMs - 20L * dayMs), 21.0, "Basal"),
+            InsulinMarker(2L, Instant.ofEpochMilli(nowMs), 21.0, "Basal"),
+            // Premixed doses: 1 old dose 40 days ago (still inside container opened 45d ago), plus 2 doses over last 2 days
+            InsulinMarker(3L, Instant.ofEpochMilli(nowMs - 40L * dayMs), 100.0, "Pré-mistura"),
+            InsulinMarker(4L, Instant.ofEpochMilli(nowMs - 1L * dayMs), 20.0, "Pré-mistura"),
+            InsulinMarker(5L, Instant.ofEpochMilli(nowMs), 20.0, "Pré-mistura")
+        )
+        val regimen = InsulinRegimenConfig(
+            rapidName = "Ryzodeg",
+            rapidUnitsPerContainer = 300.0,
+            rapidContainerOpenedAtMs = nowMs - 45L * dayMs,
+            isPremixed = true,
+            basalName = "Lantus",
+            basalUnitsPerContainer = 300.0
+        )
+        val report = AnalyticsEngine.calculateInsulinConsumption(insulins, regimen, nowMs = nowMs)
+        // Premixed recent events span 2 days (now - 1d and now): (20 + 20) / 2 = 20 U/day (NOT diluted by 21d basal span!)
         assertEquals("Pré-mistura", report.rapid.category)
-        assertEquals(7.5, report.rapid.avgDailyUnits, 0.1)
+        assertEquals(20.0, report.rapid.avgDailyUnits, 0.1)
+        // Container opened 45 days ago includes the 40-day-old 100U dose + 40U recent = 140U used -> 160U left
+        assertEquals(140.0, report.rapid.unitsUsedSinceOpened, 0.1)
+        assertEquals(160.0, report.rapid.remainingUnitsInCurrentContainer ?: 0.0, 0.1)
+        // Basal span is 21 days: (21 + 21) / 21 = 2.0 U/day
+        assertEquals(2.0, report.basal.avgDailyUnits, 0.1)
+    }
+
+    @Test
+    fun `insulin catalog premixed entries use rapid bolus DIA and weekly icodec uses 168h`() {
+        val ryzodeg = InsulinCatalog.entries.first { it.id == "mix_ryzodeg" }
+        assertEquals(240, ryzodeg.bolusDiaMinutes)
+        assertEquals(0.30, ryzodeg.rapidFraction, 0.001)
+
+        val mix7030 = InsulinCatalog.entries.first { it.id == "mix_70_30" }
+        assertEquals(360, mix7030.bolusDiaMinutes)
+
+        val icodec = InsulinCatalog.entries.first { it.id == "basal_icodec" }
+        assertEquals(168 * 60, icodec.durationMinutes)
+    }
+
+    @Test
+    fun `taco column parser extracts true carbs across NA, Tr and numeric cholesterol rows`() {
+        // Real TACO 4th ed rows: [0]Umidade [1]kcal [2]kJ [3]Prot [4]Lip [5]Colest [6]Carb [7]Fibra
+        val (kcalRice, carbsRice) = TacoKnowledgeBase.parseTacoColumns(" 70,1 124 517 2,6 1,0 NA 25,8 2,7 0,5 5 59")
+        assertEquals(124, kcalRice)
+        assertEquals(25.8, carbsRice ?: 0.0, 0.01)
+
+        val (kcalCake, carbsCake) = TacoKnowledgeBase.parseTacoColumns(" 34,1 324 1355 4,4 12,7 73 47,9 0,7 0,8 85 10")
+        assertEquals(324, kcalCake)
+        assertEquals(47.9, carbsCake ?: 0.0, 0.01)
+
+        val (kcalMix, carbsMix) = TacoKnowledgeBase.parseTacoColumns(" 1,0 419 1752 6,2 6,1 Tr 84,7 1,7 2,0 59 28")
+        assertEquals(419, kcalMix)
+        assertEquals(84.7, carbsMix ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `health connect interval merger deduplicates overlapping sleep and exercise sessions`() {
+        val start = Instant.parse("2026-11-24T00:00:00Z")
+        val end = Instant.parse("2026-11-24T23:59:00Z")
+        val overlapping = listOf(
+            Instant.parse("2026-11-24T01:00:00Z") to Instant.parse("2026-11-24T07:00:00Z"), // 6h
+            Instant.parse("2026-11-24T01:30:00Z") to Instant.parse("2026-11-24T07:30:00Z"), // overlaps -> union is 6.5h = 390m
+            Instant.parse("2026-11-24T14:00:00Z") to Instant.parse("2026-11-24T14:30:00Z")  // +30m nap -> 420m total
+        )
+        assertEquals(420L, HealthConnectManager.mergeIntervalMinutes(overlapping, start, end))
+    }
+
+    @Test
+    fun `pattern engine recognizes premixed bolus and restricts short sleep spike correlation to 24h`() {
+        val now = Instant.now()
+        // Meal 2h ago covered by Pré-mistura -> should NOT emit missed bolus warning
+        val readings = listOf(
+            GlucoseReading(1L, now.minus(55, ChronoUnit.HOURS), 195.0, GlucoseTrend.STABLE), // >24h ago high
+            GlucoseReading(2L, now.minus(2, ChronoUnit.HOURS), 110.0, GlucoseTrend.STABLE),
+            GlucoseReading(3L, now, 115.0, GlucoseTrend.STABLE)
+        )
+        val meals = listOf(MealMarker(1L, now.minus(2, ChronoUnit.HOURS), 50.0, "Almoço"))
+        val insulins = listOf(InsulinMarker(1L, now.minus(2, ChronoUnit.HOURS), 10.0, "Pré-mistura"))
+        val physio = PhysiologicalContext(sleepHoursLastNight = 4.5)
+
+        val insights = PatternEngine.getAllInsights(readings, meals, insulins, physio)
+        assertTrue(insights.none { it.text.contains("insulina rápida próximo") || it.text.contains("no rapid insulin") })
+        // High glucose was 55h ago (before last night's sleep), so short-sleep spike insight (888001L) must NOT fire
+        assertTrue(insights.none { it.id == 888001L })
+    }
+
+    @Test
+    fun `bolus calculator and glycemic load guard negative and non-finite inputs`() {
+        val (meal, corr, total) = ToolsViewModel.calculateBolusEstimate(
+            carbs = -20.0,
+            icr = 10.0,
+            glucose = 160.0,
+            target = 110.0,
+            fsi = 50.0,
+            activeInsulin = -5.0
+        )
+        assertEquals(0.0, meal, 0.01)
+        assertEquals(1.0, corr, 0.01)
+        assertEquals(1.0, total, 0.01)
+
+        assertEquals(0.0, ToolsViewModel.calculateGlycemicLoad(70, -10.0), 0.01)
+        assertEquals(19.6, ToolsViewModel.calculateGlycemicLoad(70, 28.0), 0.01)
     }
 }

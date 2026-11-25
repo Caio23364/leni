@@ -14,6 +14,7 @@ import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.libre.metabolic.data.remote.dto.HealthConnectReadingDto
@@ -67,6 +68,39 @@ class HealthConnectManager @Inject constructor(
 ) {
     companion object {
         const val PROVIDER_PACKAGE_NAME = "com.google.android.apps.healthdata"
+
+        /**
+         * Merges overlapping [start, end] intervals (clamped to [windowStart, windowEnd])
+         * to prevent double-counting when multiple apps/wearables write to Health Connect.
+         */
+        fun mergeIntervalMinutes(
+            intervals: List<Pair<Instant, Instant>>,
+            windowStart: Instant,
+            windowEnd: Instant
+        ): Long {
+            val clamped = intervals.mapNotNull { (s, e) ->
+                val start = if (s.isBefore(windowStart)) windowStart else s
+                val end = if (e.isAfter(windowEnd)) windowEnd else e
+                if (end.isAfter(start)) start to end else null
+            }.sortedBy { it.first }
+            if (clamped.isEmpty()) return 0L
+
+            var totalMs = 0L
+            var curStart = clamped.first().first
+            var curEnd = clamped.first().second
+            for (i in 1 until clamped.size) {
+                val (nextStart, nextEnd) = clamped[i]
+                if (!nextStart.isAfter(curEnd)) {
+                    if (nextEnd.isAfter(curEnd)) curEnd = nextEnd
+                } else {
+                    totalMs += Duration.between(curStart, curEnd).toMillis()
+                    curStart = nextStart
+                    curEnd = nextEnd
+                }
+            }
+            totalMs += Duration.between(curStart, curEnd).toMillis()
+            return totalMs / 60_000L
+        }
     }
 
     val glucoseReadPermission = HealthPermission.getReadPermission(BloodGlucoseRecord::class)
@@ -285,7 +319,14 @@ class HealthConnectManager @Inject constructor(
                 runCatching {
                     val records = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, range)).records
                     if (records.isEmpty()) null
-                    else records.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() } / 60.0
+                    else {
+                        val mergedMins = mergeIntervalMinutes(
+                            intervals = records.map { it.startTime to it.endTime },
+                            windowStart = startTime,
+                            windowEnd = endTime
+                        )
+                        if (mergedMins > 0L) round((mergedMins / 60.0) * 10.0) / 10.0 else null
+                    }
                 }.getOrNull()
             } else null
         }
@@ -293,8 +334,14 @@ class HealthConnectManager @Inject constructor(
         val stepsDeferred = async {
             if (stepsReadPermission in granted) {
                 runCatching {
-                    client.readRecords(ReadRecordsRequest(StepsRecord::class, range)).records
-                        .sumOf { it.count }
+                    val agg = client.aggregate(
+                        AggregateRequest(
+                            metrics = setOf(StepsRecord.COUNT_TOTAL),
+                            timeRangeFilter = range
+                        )
+                    )
+                    agg[StepsRecord.COUNT_TOTAL]
+                        ?: client.readRecords(ReadRecordsRequest(StepsRecord::class, range)).records.sumOf { it.count }
                 }.getOrDefault(0L)
             } else 0L
         }
@@ -313,8 +360,12 @@ class HealthConnectManager @Inject constructor(
         val exerciseDeferred = async {
             if (exerciseReadPermission in granted) {
                 runCatching {
-                    client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
-                        .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+                    val records = client.readRecords(ReadRecordsRequest(ExerciseSessionRecord::class, range)).records
+                    mergeIntervalMinutes(
+                        intervals = records.map { it.startTime to it.endTime },
+                        windowStart = startTime,
+                        windowEnd = endTime
+                    )
                 }.getOrDefault(0L)
             } else 0L
         }
@@ -322,8 +373,10 @@ class HealthConnectManager @Inject constructor(
         val hrvDeferred = async {
             if (hrvReadPermission in granted) {
                 runCatching {
-                    val recs = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
-                    if (recs.isEmpty()) null else recs.map { it.heartRateVariabilityMillis }.average()
+                    val vals = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, range)).records
+                        .map { it.heartRateVariabilityMillis }
+                        .filter { it.isFinite() && it > 0.0 }
+                    if (vals.isEmpty()) null else round(vals.average() * 10.0) / 10.0
                 }.getOrNull()
             } else null
         }

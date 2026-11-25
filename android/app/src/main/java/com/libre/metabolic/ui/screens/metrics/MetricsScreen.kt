@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,12 +61,12 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
     val profile = state.dashboard.profile
 
     val timeFormatter = remember {
-        DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+        DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
     }
 
     val narrative = when {
         metrics.totalReadings == 0 -> stringResource(R.string.metrics_narrative_empty)
-        metrics.cv >= 36.0 -> stringResource(R.string.metrics_narrative_high_cv)
+        metrics.cv > 36.0 -> stringResource(R.string.metrics_narrative_high_cv)
         metrics.tir >= 70.0 -> stringResource(R.string.metrics_narrative_good)
         else -> stringResource(R.string.metrics_narrative_low_tir)
     }
@@ -175,8 +177,8 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_cv_title),
                     value = "${metrics.cv}%",
-                    subtitle = if (metrics.cv >= 36) stringResource(R.string.metrics_cv_unstable) else stringResource(R.string.metrics_cv_stable),
-                    accentColor = if (metrics.cv >= 36) GlucoseHyper else GlucoseInRange,
+                    subtitle = if (metrics.cv > 36.0) stringResource(R.string.metrics_cv_unstable) else stringResource(R.string.metrics_cv_stable),
+                    accentColor = if (metrics.cv > 36.0) GlucoseHyper else GlucoseInRange,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -226,20 +228,23 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                 metrics.gri <= 60.0 -> GlucoseHyper
                 else -> GlucoseHypo
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_titr_title),
                     value = "${metrics.titr}%",
                     subtitle = stringResource(R.string.metrics_titr_sub),
                     accentColor = if (metrics.titr >= 50.0) GlucoseInRange else GlucoseHyper,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_gri_title),
                     value = "${metrics.gri} (${metrics.griZone})",
                     subtitle = stringResource(R.string.metrics_gri_sub, metrics.griZone),
                     accentColor = griAccent,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
@@ -253,10 +258,13 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                     else -> stringResource(R.string.bmi_obesity)
                 }
                 val bmiAccent = if (bmiVal in 18.5..24.9) GlucoseInRange else MaterialTheme.colorScheme.primary
+                val weightText = profile.weight?.let { w ->
+                    if (w % 1.0 == 0.0) "${w.toInt()}" else String.format(java.util.Locale.US, "%.1f", w)
+                } ?: "--"
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_bmi_title),
                     value = "$bmiVal kg/m²",
-                    subtitle = "$bmiCategory • ${profile.weight?.toInt() ?: "--"} kg • ${profile.heightCm?.toInt() ?: "--"} cm",
+                    subtitle = "$bmiCategory • $weightText kg • ${profile.heightCm?.toInt() ?: "--"} cm",
                     accentColor = bmiAccent,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -4,7 +4,7 @@
 
 # Leni — Metabolic Intelligence
 
-**Privacy-first, 100% on-device native Android companion for Continuous Glucose Monitoring (CGM), capillary self-monitoring, clinical metrics, and Gemini AI.**
+**Privacy-first, 100% on-device native Android companion for Continuous Glucose Monitoring (CGM), capillary self-monitoring, clinical analytics (TIR/TITR/GRI/GMI), insulin pharmacokinetics, and OpenAI-compatible AI.**
 
 <p>
   <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Active-F5A623?style=for-the-badge" alt="English" /></a>
@@ -30,41 +30,75 @@
 
 ## 📱 Visual Tour
 
-> Captured live on Android with synthetic demo data (`app.leni.health`):
+> Captured live on Android Pixel 7 (Android 14 · `app.leni.health` v5) using synthetic 7-day LibreView demo data (`118 mg/dL`):
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/home.png" alt="Home Dashboard & Glucose Curve" width="230" /><br/>
-      <b>Home Dashboard & Curve</b><br/>
-      <sub>Hero card, capillary &amp; CGM curve, IOB (4h decay), 48h learning mode, and prediction</sub>
+      <img src="docs/screenshots/home.png" alt="Home Dashboard & 24h Curve" width="220" /><br/>
+      <b>Home Dashboard (24h · Light)</b><br/>
+      <sub>Live glucose hero, quick logs, 24h CGM curve with basal/bolus tracks, meals, capillary ring, prediction cone &amp; timeline</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/metrics.png" alt="Clinical Metrics & AGP PDF" width="230" /><br/>
+      <img src="docs/screenshots/home_dark.png" alt="Graphite & Amber Dark Mode (7d)" width="220" /><br/>
+      <b>Dark Mode · Graphite &amp; Amber (7d)</b><br/>
+      <sub>Native Material 3 dark palette displaying 7-day circadian overlay, multi-day insulin tracks &amp; meal markers</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/metrics.png" alt="Clinical Metrics, TITR, GRI & BMI" width="220" /><br/>
       <b>Clinical Metrics &amp; AGP PDF</b><br/>
-      <sub>TBR/TIR/TAR bar, CV, estimated GMI, streaks, daily totals, and one-tap AGP PDF export</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/tools_food_search.png" alt="Food Search & Did You Mean" width="230" /><br/>
-      <b>Food Search &amp; "Did You Mean"</b><br/>
-      <sub>Natural product search with on-device spell correction, Nutri-Score, and net carbs</sub>
+      <sub>TBR/TIR/TAR bar, CV%, GMI, TITR (70–140), Klonoff GRI (Zone A), &gt;70% streak, BMI card &amp; one-tap AGP PDF</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/health_connect.png" alt="Health Connect & Sensors" width="230" /><br/>
-      <b>Health Connect (8/8) &amp; Sensors</b><br/>
-      <sub>Glucose, Sleep, Steps, HR, Exercise, HRV, Weight, Height + LibreLinkUp, Nightscout &amp; CSV/PDF</sub>
+      <img src="docs/screenshots/tools_food_search.png" alt="Food Search & Nutri-Score" width="220" /><br/>
+      <b>Food &amp; Product Search</b><br/>
+      <sub>Open Food Facts + TACO search with Nutri-Score badges, total vs. net carbs per 100g, and serving carbs</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/customize.png" alt="Modular Customization" width="230" /><br/>
+      <img src="docs/screenshots/food_gi_portion.png" alt="Estimated Glycemic Index & Portion Picker" width="220" /><br/>
+      <b>Glycemic Index &amp; Portions</b><br/>
+      <sub>Estimated GI gauge (Low/Med/High), product photo, and interactive 0.5x–3x portion selector with Glycemic Load</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/barcode_scanner.png" alt="CameraX Barcode Scanner" width="220" /><br/>
+      <b>CameraX Barcode Scanner</b><br/>
+      <sub>EAN-13/UPC/QR bottom sheet with tap-to-focus reticle, flash toggle, pinch/slider zoom &amp; manual entry</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/insulins_consumption.png" alt="Insulin Catalog & Pen Longevity" width="220" /><br/>
+      <b>Insulin Regimen &amp; Consumption</b><br/>
+      <sub>18-formulation pharmacokinetic catalog, DIA fine-tuning, and per-pen longevity &amp; monthly usage estimates</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/assistant.png" alt="AI Copilot with TACO RAG & Multimodal" width="220" /><br/>
+      <b>AI Metabolic Copilot</b><br/>
+      <sub>OpenAI <code>/v1</code>-compatible assistant (OpenRouter, Gemini, Custom) with local TACO FTS4 RAG &amp; plate photo input</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/health_connect.png" alt="Health Connect & LibreView CSV/PDF Import" width="220" /><br/>
+      <b>Health Connect (8/8) &amp; Imports</b><br/>
+      <sub>Connected across all 8 Health Connect signals alongside Nightscout &amp; offline LibreView <code>.csv</code> / <code>.pdf</code> import</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/android_auto.png" alt="Android Auto & Safe Driving" width="220" /><br/>
+      <b>Android Auto &amp; Safe Driving</b><br/>
+      <sub>Car dashboard toggle, <code>CarExtender</code> voice replies, live IOB display, and configurable 15g quick-rescue carbs</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/customize.png" alt="Modular Customization" width="220" /><br/>
       <b>Modular Customization</b><br/>
-      <sub>Toggle Android Auto, AI Copilot, Insights, Barcode &amp; Search modules, or reorder bottom tabs</sub>
+      <sub>Enable or disable Android Auto, AI Copilot, Insights, Scanner, Search &amp; OpenFDA modules, or reorder bottom tabs</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/widget.png" alt="Jetpack Glance Widget" width="230" /><br/>
+      <img src="docs/screenshots/widget.png" alt="Jetpack Glance Home Widget" width="220" /><br/>
       <b>Jetpack Glance Widget</b><br/>
-      <sub>Live home-screen glucose value, trend arrow, and timestamp without opening the app</sub>
+      <sub>Live Android home-screen widget showing glucose (118 mg/dL), trend arrow, and timestamp without opening the app</sub>
     </td>
   </tr>
 </table>
@@ -155,15 +189,16 @@ cd android
 
 ## ✨ Key Features
 
-- **Real-Time CGM & Capillary Mode:** Connects directly to LibreLinkUp (`BR`/Global auto-routing) or Nightscout, and works seamlessly with manual fingerstick capillary logs (`isCalibration`) even when no CGM sensor is active.
-- **Google Health Connect (`1.1.0-rc01`):** Bi-directional readiness across 8 health record types (Blood Glucose, Sleep, Steps, Heart Rate, Exercise, HRV, Weight, Height) with in-app rationale and per-permission diagnostic chips.
-- **Clinical Analytics & Native AGP PDF:** Time in Range (`TBR` / `TIR` / `TAR`), Glycemic Variability (`CV%`), GMI (`HbA1c` estimate), 4-hour Active Insulin (`IOB`), Lag Time alerts, >70% streaks, BMI calculation, and local `PdfDocument` reports.
-- **Pattern Engine & Alert Replay:** 48-hour initial metabolic learning mode followed by heuristic detection for unexpected spikes, post-meal hypoglycemia, missed/delayed boluses, and sleep/HRV/exercise correlations — with persistent **"View notice again"** prompt history in Recent Events.
-- **Nutrition Calculator, Barcode Scanner & Bulas:**
-  - CameraX + ML Kit barcode scanner (`ModalBottomSheet`) with tap-to-focus (`FocusMeteringAction`), animated focus reticle, torch, and zoom.
-  - Natural food search via Open Food Facts (`BR` + `World` + local TACO table) with `FoodQueryCorrector` spell-correction chips.
+- **Real-Time CGM, Capillary & Offline Import:** Connects directly to LibreLinkUp (`BR`/Global auto-routing) or Nightscout, supports manual fingerstick calibrations (`isCalibration`), and imports offline LibreView `.csv` exports and AGP `.pdf` reports with conflict reconciliation.
+- **Google Health Connect (`1.1.0-rc01`):** Bi-directional sync across 8 health record types (Blood Glucose, Sleep, Steps, Heart Rate, Exercise, HRV, Weight, Height) with in-app rationale and per-permission status chips.
+- **Clinical Analytics & Native AGP PDF:** Time in Range (`TBR` / `TIR` / `TAR`), Tight Normoglycemia (**TITR** `70–140 mg/dL`), **Glycemia Risk Index (GRI)** Zones A–E, Glycemic Variability (`CV%`), GMI (`HbA1c`), >70% streaks, BMI calculation, Lag Time alerts, $\sqrt{t}$ uncertainty prediction cone, and local `PdfDocument` reports.
+- **18-Formulation Insulin Catalog & Pen Longevity:** Configure basal, rapid/ultra-rapid, and premixed insulins with customizable DIA, visual decay curves on Home, IOB-aware bolus estimation, and pen/vial duration & monthly consumption forecasts.
+- **Pattern Engine & Alert Replay:** 48-hour initial metabolic learning mode followed by heuristic detection for unexpected spikes, post-meal hypoglycemia, missed/delayed boluses, and sleep/HRV/exercise correlations — with **"View notice again"** prompt history in Recent Events.
+- **Nutrition Calculator, Barcode Scanner & Drug Labels:**
+  - CameraX + ML Kit barcode scanner (`ModalBottomSheet`) with tap-to-focus (`FocusMeteringAction`), animated amber focus reticle, torch, and zoom slider.
+  - Natural food search via Open Food Facts (`BR` + `World` + local TACO table) with `FoodQueryCorrector` spell-correction chips, Nutri-Score, estimated Glycemic Index gauge, and interactive `0.5x–3x` portion & Glycemic Load selector.
   - Medication glycemic impact lookup via OpenFDA (with PT-BR → EN clinical dictionary).
-- **Gemini AI Copilot (On-Device Direct + TACO FTS4 RAG):** Multimodal meal photo carb estimation and conversational assistant equipped with 6 function-calling tools (`record_meal`, `record_insulin`, `calibrate_glucose`, `record_context_event`, `search_taco`, `get_metabolic_summary`).
+- **OpenAI `/v1` AI Copilot (OpenRouter / Gemini / Custom + TACO FTS4 RAG):** Multimodal meal photo carb estimation, scheduled 4-hour proactive brief insights, and conversational assistant equipped with 6 function-calling tools (`record_meal`, `record_insulin`, `calibrate_glucose`, `record_context_event`, `search_taco`, `get_metabolic_summary`).
 - **Companion Surfaces:** Jetpack Glance home-screen widget, Android Auto (`PaneTemplate` + `CarExtender` voice replies), configurable hypo/severe-hyper `AlertNotifier`, modular feature toggles & bottom-tab customization, and JSON settings backup v2.
 
 ---

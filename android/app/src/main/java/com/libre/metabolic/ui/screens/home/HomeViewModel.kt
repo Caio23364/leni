@@ -54,6 +54,7 @@ class HomeViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    private val dismissedInsightIds = mutableSetOf<Long>()
 
     val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
         .map { expires -> expires > System.currentTimeMillis() }
@@ -136,7 +137,9 @@ class HomeViewModel @Inject constructor(
             }
             val insightsJob = launch {
                 repository.getInsights().onSuccess { list ->
-                    _uiState.update { it.copy(insights = list) }
+                    _uiState.update {
+                        it.copy(insights = list.filterNot { item -> item.id in dismissedInsightIds })
+                    }
                 }
             }
             val timelineJob = launch {
@@ -177,17 +180,20 @@ class HomeViewModel @Inject constructor(
 
     fun answerInsight(insight: InsightItem, option: String) {
         viewModelScope.launch {
-            repository.recordContextEvent(
-                insightId = insight.id,
-                answer = option,
-                description = "Resposta registrada no Leni",
-                alertPrompt = insight.text
-            )
+            dismissedInsightIds += insight.id
             _uiState.update { state ->
                 state.copy(insights = state.insights.filterNot { it.id == insight.id })
             }
-            repository.getTimeline().onSuccess { list ->
-                _uiState.update { it.copy(timeline = list) }
+            if (insight.id != 0L) {
+                repository.recordContextEvent(
+                    insightId = insight.id,
+                    answer = option,
+                    description = insight.text,
+                    alertPrompt = insight.text
+                )
+                repository.getTimeline().onSuccess { list ->
+                    _uiState.update { it.copy(timeline = list) }
+                }
             }
         }
     }

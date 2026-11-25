@@ -163,7 +163,7 @@ class OpenFdaClient @Inject constructor(
                         else "ℹ️ Consult your doctor or pharmacist regarding dosing and timing."
                 }
 
-                val ptSummary = ptClinicalSummaries[clean]
+                val ptSummary = if (pt) ptClinicalSummaries[clean] else null
                 val combinedSummary = buildString {
                     if (!ptSummary.isNullOrBlank()) {
                         appendLine(ptSummary)

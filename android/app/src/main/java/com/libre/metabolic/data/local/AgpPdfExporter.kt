@@ -66,8 +66,12 @@ class AgpPdfExporter @Inject constructor(
                 y += 24f
                 val barWidth = 515f
                 val barHeight = 22f
-                val hypoW = (m.hypo.toFloat() / 100f) * barWidth
-                val tirW = (m.tir.toFloat() / 100f) * barWidth
+                val p = dashboard.profile
+                val tMin = kotlin.math.round(p.targetMin).toInt()
+                val tMax = kotlin.math.round(p.targetMax).toInt()
+                val totalPct = (m.hypo + m.tir + m.hyper).toFloat().coerceAtLeast(100f)
+                val hypoW = ((m.hypo.toFloat() / totalPct) * barWidth).coerceIn(0f, barWidth)
+                val tirW = ((m.tir.toFloat() / totalPct) * barWidth).coerceIn(0f, barWidth - hypoW)
                 val hyperW = (barWidth - hypoW - tirW).coerceAtLeast(0f)
 
                 val hypoPaint = Paint().apply { color = Color.parseColor("#EF4444") }
@@ -78,22 +82,22 @@ class AgpPdfExporter @Inject constructor(
                 canvas.drawRect(40f + hypoW, y, 40f + hypoW + tirW, y + barHeight, tirPaint)
                 canvas.drawRect(40f + hypoW + tirW, y, 40f + hypoW + tirW + hyperW, y + barHeight, hyperPaint)
                 y += barHeight + 16f
-                canvas.drawText("TBR <70: ${m.hypo}%   |   TIR 70–180: ${m.tir}% (Meta >70%)   |   TAR >180: ${m.hyper}% (Meta <25%)", 40f, y, subtitlePaint)
+                canvas.drawText("TBR <$tMin: ${m.hypo}%   |   TIR ${tMin}–${tMax}: ${m.tir}% (Meta ≥70%)   |   TAR >$tMax: ${m.hyper}% (Meta <25%)", 40f, y, subtitlePaint)
 
                 y += 32f
                 canvas.drawText("1. Métricas Padrão AGP (Ambulatory Glucose Profile)", 40f, y, sectionPaint)
                 y += 24f
-                canvas.drawText("• Tempo no Alvo (TIR 70–180 mg/dL): ${m.tir}%  (Meta > 70%)", 48f, y, bodyPaint)
+                canvas.drawText("• Tempo no Alvo (TIR ${tMin}–${tMax} mg/dL): ${m.tir}%  (Meta ≥ 70%)", 48f, y, bodyPaint)
                 y += 22f
-                canvas.drawText("• Abaixo do Alvo (TBR < 70 mg/dL): ${m.hypo}%  |  Severa (< 54): ${m.severeHypo}%", 48f, y, bodyPaint)
+                canvas.drawText("• Abaixo do Alvo (TBR < $tMin mg/dL): ${m.hypo}%  |  Severa (< 54): ${m.severeHypo}%", 48f, y, bodyPaint)
                 y += 22f
-                canvas.drawText("• Acima do Alvo (TAR > 180 mg/dL): ${m.hyper}%  |  Severa (> 250): ${m.severeHyper}%", 48f, y, bodyPaint)
+                canvas.drawText("• Acima do Alvo (TAR > $tMax mg/dL): ${m.hyper}%  |  Severa (> 250): ${m.severeHyper}%", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• Glicemia Média: ${m.mean} mg/dL", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• GMI (HbA1c estimada): ${m.gmi}%", 48f, y, bodyPaint)
                 y += 22f
-                canvas.drawText("• Variabilidade Glicêmica (CV): ${m.cv}%  (Meta < 36%)", 48f, y, bodyPaint)
+                canvas.drawText("• Variabilidade Glicêmica (CV): ${m.cv}%  (Meta ≤ 36%)", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• Normoglicemia Estrita (TITR 70–140 mg/dL): ${m.titr}%  (Ref. > 50%)", 48f, y, bodyPaint)
                 y += 22f
@@ -102,13 +106,12 @@ class AgpPdfExporter @Inject constructor(
                 y += 40f
                 canvas.drawText("2. Resumo Recente & Perfil", 40f, y, sectionPaint)
                 y += 24f
-                canvas.drawText("• Raia atual no alvo: ${adv.tirStreakFormatted}  |  Dias seguidos >70% TIR: ${adv.daysTir70Streak}d", 48f, y, bodyPaint)
+                canvas.drawText("• Raia atual no alvo: ${adv.tirStreakFormatted}  |  Dias seguidos ≥70% TIR: ${adv.daysTir70Streak}d", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• Hiper / Hipo nas últimas 24h: ${adv.highs24h} / ${adv.lows24h}", 48f, y, bodyPaint)
                 y += 22f
                 canvas.drawText("• Carboidratos hoje: ${adv.totalCarbs.toInt()} g  |  Insulina hoje: ${adv.totalInsulin} U", 48f, y, bodyPaint)
                 y += 22f
-                val p = dashboard.profile
                 val bmiText = p.bmi?.let { " • IMC $it kg/m²" } ?: ""
                 val heightText = p.heightCm?.let { " • Altura ${it.toInt()} cm" } ?: ""
                 canvas.drawText("• Perfil: Idade ${p.age ?: "--"} anos • Peso ${p.weight ?: "--"} kg$heightText$bmiText", 48f, y, bodyPaint)

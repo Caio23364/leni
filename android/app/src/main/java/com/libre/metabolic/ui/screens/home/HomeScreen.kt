@@ -91,16 +91,21 @@ fun HomeScreen(viewModel: HomeViewModel) {
         uiConfig.homeSectionsOrder.filter { it !in uiConfig.hiddenHomeSections }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshAll()
+    }
+
     PullToRefreshBox(
         isRefreshing = state.isSyncing,
         onRefresh = viewModel::performSync,
         modifier = Modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             state.availableUpdate?.let { update ->
                 item(key = "github_update_banner") {
                     Card(
@@ -142,53 +147,9 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 }
             }
 
-            if (isSickDay) {
-                item(key = "sick_day_banner") {
-                    BannerAlert(text = stringResource(R.string.sick_day_banner), accentColor = GlucoseHyper)
-                }
-            }
-
-            if (state.dashboard.lagTime.warning) {
-                item(key = "lag_time_banner") {
-                    BannerAlert(
-                        text = stringResource(R.string.lag_time_banner),
-                        accentColor = GlucoseHypo,
-                        showIcon = true
-                    )
-                }
-            }
-
             state.errorMessage?.let { err ->
                 item(key = "error_banner") {
                     ErrorStateView(message = err, onRetry = viewModel::performSync)
-                }
-            }
-
-            if (alertConfig.alertsEnabled && latestReading != null) {
-                if (latestReading.value < alertConfig.hypoAlertThreshold) {
-                    item(key = "hypo_alert_banner") {
-                        BannerAlert(
-                            text = stringResource(
-                                R.string.home_hypo_banner,
-                                latestReading.value.toInt(),
-                                alertConfig.hypoAlertThreshold.toInt()
-                            ),
-                            accentColor = GlucoseHypo,
-                            showIcon = true
-                        )
-                    }
-                } else if (latestReading.value > alertConfig.hyperAlertThreshold) {
-                    item(key = "hyper_alert_banner") {
-                        BannerAlert(
-                            text = stringResource(
-                                R.string.home_hyper_banner,
-                                latestReading.value.toInt(),
-                                alertConfig.hyperAlertThreshold.toInt()
-                            ),
-                            accentColor = GlucoseHyper,
-                            showIcon = true
-                        )
-                    }
                 }
             }
 
@@ -312,6 +273,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     }
                 }
             }
+        }
         }
     }
 

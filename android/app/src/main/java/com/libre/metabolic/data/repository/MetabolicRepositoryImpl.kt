@@ -120,7 +120,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                         targetMin = profileEntity.targetMin,
                         targetMax = profileEntity.targetMax
                     ),
-                    lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(2)),
+                    lagTime = AnalyticsEngine.checkLagTime(readings.takeLast(12)),
                     activeInsulin = AnalyticsEngine.calculateActiveInsulin(
                         insulins = recentInsulins,
                         diaMinutes = regimen.rapidDurationMinutes.toDouble(),
@@ -157,19 +157,15 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getInsulinConsumption(): Result<InsulinConsumptionReport> = withContext(Dispatchers.IO) {
         runCatching {
             val regimen = preferencesManager.getInsulinRegimen()
-            val now = Instant.now()
-            val thirtyDaysAgo = now.minus(30, ChronoUnit.DAYS).toEpochMilli()
-            val openedCandidates = listOf(regimen.rapidContainerOpenedAtMs, regimen.basalContainerOpenedAtMs)
-                .filter { it > 0L }
-            val querySince = (openedCandidates + thirtyDaysAgo).minOrNull() ?: thirtyDaysAgo
-            var insulins = insulinDao.getInsulinsSince(querySince).map { it.toDomain() }
-            if (insulins.none { it.timestamp.toEpochMilli() >= thirtyDaysAgo }) {
-                val ninetyDaysAgo = now.minus(90, ChronoUnit.DAYS).toEpochMilli()
-                if (ninetyDaysAgo < querySince) {
-                    insulins = insulinDao.getInsulinsSince(ninetyDaysAgo).map { it.toDomain() }
-                }
-            }
-            AnalyticsEngine.calculateInsulinConsumption(insulins = insulins, regimen = regimen)
+            val nowMs = System.currentTimeMillis()
+            val thirtyDaysAgo = Instant.ofEpochMilli(nowMs).minus(30, ChronoUnit.DAYS).toEpochMilli()
+            val maxLookback = Instant.ofEpochMilli(nowMs).minus(180, ChronoUnit.DAYS).toEpochMilli()
+            val earliestOpened = listOf(regimen.rapidContainerOpenedAtMs, regimen.basalContainerOpenedAtMs)
+                .filter { it in maxLookback..nowMs }
+                .minOrNull()
+            val querySince = if (earliestOpened != null) minOf(thirtyDaysAgo, earliestOpened) else thirtyDaysAgo
+            val insulins = insulinDao.getInsulinsSince(querySince).map { it.toDomain() }
+            AnalyticsEngine.calculateInsulinConsumption(insulins = insulins, regimen = regimen, nowMs = nowMs)
         }
     }
 
@@ -188,8 +184,10 @@ class MetabolicRepositoryImpl @Inject constructor(
 
                 val prediction = if (readings.size >= 2) {
                     val latest = readings.last()
-                    val recentMetrics = AnalyticsEngine.calculateMetrics(readings.takeLast(12).map { it.value })
-                    val roc = AnalyticsEngine.checkLagTime(readings.takeLast(2)).rateOfChange
+                    val cgmOnly = readings.filter { !it.isCalibration }
+                    val rocSource = if (cgmOnly.size >= 2 && !latest.isCalibration) cgmOnly else readings
+                    val recentMetrics = AnalyticsEngine.calculateMetrics(rocSource.takeLast(12).map { it.value })
+                    val roc = AnalyticsEngine.checkLagTime(rocSource.takeLast(12)).rateOfChange
                     AnalyticsEngine.generatePredictionCloud(
                         lastTimestamp = latest.timestamp,
                         lastVal = latest.value,
@@ -483,8 +481,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val regimenDeferred = async { preferencesManager.getInsulinRegimen() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
                 val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
-                val readingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
-                val insulins30dDeferred = async { insulinDao.getInsulinsSince(thirtyDaysAgo).map { it.toDomain() } }
+                val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
+                val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(since24h).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity() }
                 val physioDeferred = async { healthConnectManager.readPhysiologicalContext(24) }
                 val lastUserQuery = history.lastOrNull { it.role == "user" }?.content.orEmpty()
@@ -494,9 +492,15 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val model = modelDeferred.await()
                 val baseUrl = baseUrlDeferred.await()
                 val regimen = regimenDeferred.await()
-                val readings = readingsDeferred.await()
-                val insulins30d = insulins30dDeferred.await()
-                val diaWindowMs = Instant.now().minus(((regimen.rapidDurationMinutes / 60) + 1).coerceAtLeast(4).toLong(), ChronoUnit.HOURS)
+                val nowMs = System.currentTimeMillis()
+                val maxLookback = Instant.ofEpochMilli(nowMs).minus(180, ChronoUnit.DAYS).toEpochMilli()
+                val earliestOpened = listOf(regimen.rapidContainerOpenedAtMs, regimen.basalContainerOpenedAtMs)
+                    .filter { it in maxLookback..nowMs }
+                    .minOrNull()
+                val insulinsQuerySince = if (earliestOpened != null) minOf(thirtyDaysAgo, earliestOpened) else thirtyDaysAgo
+                val insulins30d = insulinDao.getInsulinsSince(insulinsQuerySince).map { it.toDomain() }
+                val readings = cgmReadingsDeferred.await().ifEmpty { allReadingsDeferred.await() }
+                val diaWindowMs = Instant.ofEpochMilli(nowMs).minus(regimen.rapidDurationMinutes.toLong(), ChronoUnit.MINUTES)
                 val recentInsulins = insulins30d.filter { !it.timestamp.isBefore(diaWindowMs) }
                 val profile = profileDeferred.await()
                 val physio = physioDeferred.await()
@@ -830,13 +834,15 @@ class MetabolicRepositoryImpl @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val current = profileDao.getProfile() ?: MetabolicProfileEntity()
+            val safeMin = targetMin.coerceIn(50.0, 140.0)
+            val safeMax = targetMax.coerceIn(safeMin + 20.0, 300.0)
             profileDao.upsert(
                 current.copy(
                     age = age,
                     weight = weight,
                     heightCm = heightCm,
-                    targetMin = targetMin.coerceIn(50.0, 140.0),
-                    targetMax = targetMax.coerceIn(120.0, 300.0)
+                    targetMin = safeMin,
+                    targetMax = safeMax
                 )
             )
         }

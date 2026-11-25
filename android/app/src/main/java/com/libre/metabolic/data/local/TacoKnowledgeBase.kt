@@ -120,13 +120,9 @@ class TacoKnowledgeBase @Inject constructor(
                 if (!tokens.any { lowerName.contains(it) }) continue
                 if (!seen.add(lowerName)) continue
 
-                // Extract trailing numeric columns after the food name to estimate kcal / carbs when available
-                val afterName = chunk.substring(match.range.last + 1).take(70)
-                val nums = Regex("""\d+(?:[.,]\d+)?""").findAll(afterName)
-                    .mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }
-                    .toList()
-                val kcal = nums.getOrNull(1)?.toInt()?.takeIf { it in 5..900 }
-                val carbs = nums.getOrNull(4)?.takeIf { it in 0.0..100.0 }
+                // Extract positional TACO columns: [0]Umidade [1]kcal [2]kJ [3]Proteína [4]Lipídeos [5]Colesterol [6]Carboidrato
+                val afterName = chunk.substring(match.range.last + 1).take(90)
+                val (kcal, carbs) = parseTacoColumns(afterName)
 
                 items += TacoFoodItem(
                     name = rawName,
@@ -137,5 +133,40 @@ class TacoKnowledgeBase @Inject constructor(
             }
         }
         items
+    }
+
+    companion object {
+        private val tacoColumnRegex = Regex("""(?:\d+(?:[.,]\d+)?|NA|Tr|\*|—)""")
+
+        /**
+         * Parses positional columns of TACO 4th Edition primary composition rows:
+         * [0] Umidade (%), [1] Energia (kcal), [2] Energia (kJ), [3] Proteína (g),
+         * [4] Lipídeos (g), [5] Colesterol (mg | NA | Tr), [6] Carboidrato (g | NA | Tr).
+         * Validates kcal <-> kJ consistency (~4.184) so non-primary TACO tables are not misread.
+         */
+        fun parseTacoColumns(afterName: String): Pair<Int?, Double?> {
+            val tokens = tacoColumnRegex.findAll(afterName).map { it.value }.toList()
+            if (tokens.size < 7) return null to null
+
+            fun parseNumeric(token: String): Double? = when (token) {
+                "Tr" -> 0.0
+                "NA", "*", "—" -> null
+                else -> token.replace(',', '.').toDoubleOrNull()
+            }
+
+            val kcalVal = parseNumeric(tokens[1])?.takeIf { it in 1.0..950.0 }
+            val kjVal = parseNumeric(tokens[2])
+            if (kcalVal != null && kjVal != null && kjVal > 0.0) {
+                val expectedKj = kcalVal * 4.184
+                if (kotlin.math.abs(kjVal - expectedKj) > expectedKj * 0.15 + 10.0) {
+                    return null to null
+                }
+            } else {
+                return null to null
+            }
+
+            val carbsVal = parseNumeric(tokens[6])?.takeIf { it in 0.0..100.0 }
+            return kcalVal.toInt() to carbsVal
+        }
     }
 }

@@ -18,6 +18,7 @@ data class InsulinCatalogEntry(
     val onsetMinutes: Int,
     val peakMinutes: Int,
     val durationMinutes: Int,
+    val bolusDiaMinutes: Int = durationMinutes,
     val rapidFraction: Double = 1.0,
     val defaultContainerUnits: Double = 300.0,
     val defaultContainerLabel: String = "Caneta 3 mL (300U)",
@@ -137,7 +138,7 @@ object InsulinCatalog {
             durationLabel = "7 dias (168h)",
             onsetMinutes = 360,
             peakMinutes = 4320,
-            durationMinutes = 72 * 60, // Capped for short-term chart window; full label 168h preserved
+            durationMinutes = 168 * 60,
             rapidFraction = 0.0,
             defaultContainerUnits = 700.0,
             defaultContainerLabel = "Caneta Semanal (700U/mL)",
@@ -278,6 +279,7 @@ object InsulinCatalog {
             onsetMinutes = 30,
             peakMinutes = 180,
             durationMinutes = 16 * 60,
+            bolusDiaMinutes = 360, // Regular rapid component DIA (6h)
             rapidFraction = 0.30,
             defaultContainerUnits = 300.0,
             defaultContainerLabel = "Caneta/Refil 3 mL (300U)",
@@ -295,6 +297,7 @@ object InsulinCatalog {
             onsetMinutes = 10,
             peakMinutes = 90,
             durationMinutes = 16 * 60,
+            bolusDiaMinutes = 240, // Aspart rapid component DIA (4h)
             rapidFraction = 0.30,
             defaultContainerUnits = 300.0,
             defaultContainerLabel = "Caneta 3 mL (300U)",
@@ -312,6 +315,7 @@ object InsulinCatalog {
             onsetMinutes = 10,
             peakMinutes = 90,
             durationMinutes = 16 * 60,
+            bolusDiaMinutes = 240, // Lispro rapid component DIA (4h)
             rapidFraction = 0.25,
             defaultContainerUnits = 300.0,
             defaultContainerLabel = "Caneta 3 mL (300U)",
@@ -329,6 +333,7 @@ object InsulinCatalog {
             onsetMinutes = 10,
             peakMinutes = 90,
             durationMinutes = 16 * 60,
+            bolusDiaMinutes = 240, // Lispro rapid component DIA (4h)
             rapidFraction = 0.50,
             defaultContainerUnits = 300.0,
             defaultContainerLabel = "Caneta 3 mL (300U)",
@@ -346,6 +351,7 @@ object InsulinCatalog {
             onsetMinutes = 15,
             peakMinutes = 90,
             durationMinutes = 42 * 60,
+            bolusDiaMinutes = 240, // Aspart rapid component DIA (4h)
             rapidFraction = 0.30,
             defaultContainerUnits = 300.0,
             defaultContainerLabel = "Caneta 3 mL (300U)",

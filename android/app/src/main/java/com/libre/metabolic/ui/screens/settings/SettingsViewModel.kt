@@ -90,16 +90,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     val aiProviderPreset: StateFlow<AiProviderPreset> = preferencesManager.aiProviderPresetFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.GEMINI)
 
     val aiBaseUrl: StateFlow<String> = preferencesManager.aiBaseUrlFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER.defaultBaseUrl)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.GEMINI.defaultBaseUrl)
 
     val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val geminiModel: StateFlow<String> = preferencesManager.geminiModelFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.OPENROUTER.defaultModel)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.GEMINI.defaultModel)
 
     val libreEnabled: StateFlow<Boolean> = preferencesManager.libreEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)

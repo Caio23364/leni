@@ -133,9 +133,10 @@ data class MetabolicProfile(
         get() {
             val w = weight ?: return null
             val h = heightCm ?: return null
-            if (w <= 0.0 || h <= 40.0) return null
+            if (!w.isFinite() || !h.isFinite() || w <= 0.0 || h <= 40.0) return null
             val meters = h / 100.0
             val raw = w / (meters * meters)
+            if (!raw.isFinite()) return null
             return kotlin.math.round(raw * 10.0) / 10.0
         }
 }

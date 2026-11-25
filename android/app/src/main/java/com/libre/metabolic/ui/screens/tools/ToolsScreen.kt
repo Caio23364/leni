@@ -335,7 +335,6 @@ private fun MealCalculatorTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateItem()
                         .clickable { viewModel.selectSearchedProduct(item) }
                 ) {
                     Column(
@@ -714,12 +713,12 @@ private fun MealCalculatorTab(
 
                                 val glLabel = when {
                                     glycemicLoad <= 10.0 -> "Baixa"
-                                    glycemicLoad <= 19.0 -> "Moderada"
+                                    glycemicLoad < 20.0 -> "Moderada"
                                     else -> "Alta"
                                 }
                                 val glColor = when {
                                     glycemicLoad <= 10.0 -> GlucoseInRange
-                                    glycemicLoad <= 19.0 -> GlucoseHyper
+                                    glycemicLoad < 20.0 -> GlucoseHyper
                                     else -> GlucoseHypo
                                 }
                                 Row(
@@ -1107,14 +1106,13 @@ private fun InsulinsInfoTab(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        LazyColumn(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 260.dp),
-                            contentPadding = PaddingValues(8.dp),
+                                .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(filteredCatalog, key = { it.id }) { entry ->
+                            filteredCatalog.forEach { entry ->
                                 val isCurrentSelected = regimen.rapidName == entry.displayName ||
                                     regimen.basalName == entry.displayName
                                 InsulinCatalogSelectorRow(
@@ -1347,7 +1345,7 @@ private fun InsulinCatalogSelectorRow(
                     text = entry.brands.joinToString(", "),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Text(
                     text = if (isSelected) "✓ Em uso" else entry.subCategory,

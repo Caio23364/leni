@@ -15,8 +15,8 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
   - `PreferencesManager` (DataStore): credenciais/toggles de LibreLinkUp, Nightscout, Health Connect, provedor IA compatível com **OpenAI `/v1/chat/completions`** (presets **OpenRouter**, **Google Gemini `/v1`** e **Custom Base URL** + `lastAiInsightRunMs`), catálogo de 18 formulações de insulina (`InsulinCatalog` / `InsulinRegimenConfig` com Basais, Rápidas/Ultrarrápidas e Pré-misturadas/Bifásicas), metas, padrões da calculadora, Android Auto e `UiCustomizationConfig`.
   - `SettingsBackupManager`: exportação/importação JSON (v2) para migração de aparelho.
 - **Motores On-Device:**
-  - `AnalyticsEngine.kt`: TIR, TBR/TAR, CV, GMI, IOB (4h), *Lag Time* e nuvem de predição.
-  - `PatternEngine.kt`: Modo aprendizado nas primeiras 48h + detecção de picos, hipo pós-prandial, omissão/atraso de bolus e correlações com sono/exercício/HRV.
+  - `AnalyticsEngine.kt`: TIR, TITR (70–140), TBR/TAR, GRI (Klonoff 2023 + Zonas A–E), CV (≤36%), GMI (Bergenstal 2018), IOB configurável (com `bolusDiaMinutes` e `rapidFraction` para pré-misturas), consumo de canetas/frascos, *Lag Time* (filtro de ruído sub-minuto) e nuvem de predição com difusão $\sqrt{t}$.
+  - `PatternEngine.kt`: Modo aprendizado nas primeiras 48h + detecção de picos, hipo pós-prandial, omissão/atraso de bolus (incluindo pré-misturas) e correlações com sono (24h)/exercício/HRV.
 - **Integrações Nativas & APIs Gratuitas:**
   - `HealthConnectManager.kt` (`1.1.0-rc01`): `BloodGlucoseRecord` (paginado), `SleepSessionRecord`, `StepsRecord`, `HeartRateRecord`, `ExerciseSessionRecord`, `HeartRateVariabilityRmssdRecord`, `WeightRecord` e `HeightRecord` (com rationale e aliases Android 13/14+ diretamente na `MainActivity`).
   - `LibreDirectClient.kt` & `NightscoutDirectClient.kt`.

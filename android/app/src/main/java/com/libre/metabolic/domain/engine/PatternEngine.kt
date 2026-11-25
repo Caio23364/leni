@@ -17,13 +17,18 @@ object PatternEngine {
 
     private fun isPt(): Boolean = Locale.getDefault().language.equals("pt", ignoreCase = true)
 
+    private fun isBolusInsulin(type: String): Boolean =
+        AnalyticsEngine.isRapidType(type) || AnalyticsEngine.isPremixedType(type)
+
     fun getAllInsights(
         glucose: List<GlucoseReading>,
         meals: List<MealMarker>,
         insulins: List<InsulinMarker>,
         physio: PhysiologicalContext = PhysiologicalContext()
     ): List<InsightItem> {
-        val sorted = glucose.sortedBy { it.timestamp }
+        val sorted = glucose
+            .filter { it.value.isFinite() && it.value > 0.0 }
+            .sortedBy { it.timestamp }
         val observationHours = if (sorted.size >= 2) {
             Duration.between(sorted.first().timestamp, sorted.last().timestamp).toHours()
         } else 0L
@@ -47,7 +52,7 @@ object PatternEngine {
         insights += detectUnexpectedPeaks(sorted, meals)
         insights += detectPostprandialHypo(sorted, insulins)
         insights += detectDelayedBolus(sorted, insulins)
-        insights += detectMissedBolus(meals, insulins)
+        insights += detectMissedBolus(sorted, meals, insulins)
         insights += detectPhysiologicalCorrelations(sorted, physio)
         insights += detectNocturnalTrend(sorted)
 
@@ -91,7 +96,7 @@ object PatternEngine {
                 minDeque.removeFirst()
             }
 
-            if (latestMs - currentMs > 3 * 60 * 60 * 1000L) continue
+            if ((latestMs - currentMs) !in 0L..(3 * 60 * 60 * 1000L)) continue
 
             val minVal = g[minDeque.first()].value
             if (r.value - minVal >= 40.0) {
@@ -129,9 +134,9 @@ object PatternEngine {
         val insights = mutableListOf<InsightItem>()
 
         for (ins in insulins) {
-            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
+            if (!isBolusInsulin(ins.type)) continue
             val startMs = ins.timestamp.toEpochMilli()
-            if (latestMs - startMs > 6 * 60 * 60 * 1000L) continue
+            if ((latestMs - startMs) !in 0L..(6 * 60 * 60 * 1000L)) continue
 
             val windowData = g.filter { it.timestamp.toEpochMilli() in startMs..(startMs + 3 * 60 * 60 * 1000L) }
             if (windowData.isNotEmpty() && windowData.minOf { it.value } < 70.0) {
@@ -160,9 +165,9 @@ object PatternEngine {
         val insights = mutableListOf<InsightItem>()
 
         for (ins in insulins) {
-            if (!ins.type.equals("Rápida", ignoreCase = true) && !ins.type.equals("Rapid", ignoreCase = true)) continue
+            if (!isBolusInsulin(ins.type)) continue
             val startMs = ins.timestamp.toEpochMilli()
-            if (latestMs - startMs > 4 * 60 * 60 * 1000L) continue
+            if ((latestMs - startMs) !in 0L..(4 * 60 * 60 * 1000L)) continue
 
             val windowData = g.filter { it.timestamp.toEpochMilli() in (startMs - 15 * 60 * 1000L)..startMs }
             if (windowData.isNotEmpty()) {
@@ -192,28 +197,37 @@ object PatternEngine {
         return insights
     }
 
-    private fun detectMissedBolus(meals: List<MealMarker>, insulins: List<InsulinMarker>): List<InsightItem> {
-        if (meals.isEmpty()) return emptyList()
-        val rapidInsulins = insulins.filter {
-            it.type.equals("Rápida", ignoreCase = true) || it.type.equals("Rapid", ignoreCase = true)
-        }
-        val nowMs = System.currentTimeMillis()
+    private fun detectMissedBolus(
+        g: List<GlucoseReading>,
+        meals: List<MealMarker>,
+        insulins: List<InsulinMarker>
+    ): List<InsightItem> {
+        if (meals.isEmpty() || g.isEmpty()) return emptyList()
+        val bolusInsulins = insulins.filter { isBolusInsulin(it.type) }
+        val refMs = maxOf(g.last().timestamp.toEpochMilli(), System.currentTimeMillis())
         val insights = mutableListOf<InsightItem>()
 
         for (m in meals) {
-            if ((m.carbsGrams ?: 0.0) >= 15.0) {
+            val carbs = m.carbsGrams ?: 0.0
+            if (carbs.isFinite() && carbs >= 15.0) {
                 val startMs = m.timestamp.toEpochMilli()
-                if (nowMs - startMs > 5 * 60 * 60 * 1000L) continue
+                if ((refMs - startMs) !in 0L..(5 * 60 * 60 * 1000L)) continue
 
-                val windowIns = rapidInsulins.filter {
+                val isHypoRescue = carbs <= 20.0 && g.any { reading ->
+                    val rMs = reading.timestamp.toEpochMilli()
+                    rMs in (startMs - 15 * 60 * 1000L)..startMs && reading.value < 70.0
+                }
+                if (isHypoRescue) continue
+
+                val windowIns = bolusInsulins.filter {
                     it.timestamp.toEpochMilli() in (startMs - 60 * 60 * 1000L)..(startMs + 60 * 60 * 1000L)
                 }
                 if (windowIns.isEmpty()) {
                     val timeStr = timeFormatter.format(m.timestamp)
                     val text = if (isPt()) {
-                        "Notei uma refeição de ${m.carbsGrams?.toInt()}g às $timeStr, mas nenhum registro de insulina rápida próximo. Você aplicou e não anotou?"
+                        "Notei uma refeição de ${carbs.toInt()}g às $timeStr, mas nenhum registro de insulina rápida próximo. Você aplicou e não anotou?"
                     } else {
-                        "I noticed a ${m.carbsGrams?.toInt()}g carb meal at $timeStr with no rapid insulin logged nearby. Did you dose without logging?"
+                        "I noticed a ${carbs.toInt()}g carb meal at $timeStr with no rapid insulin logged nearby. Did you dose without logging?"
                     }
                     if (insights.none { it.text == text }) {
                         insights += InsightItem(
@@ -238,9 +252,9 @@ object PatternEngine {
             val hour = it.timestamp.atZone(ZoneId.systemDefault()).hour
             hour in 0..5
         }
-        if (nightData.isEmpty()) return emptyList()
+        if (nightData.size < 2) return emptyList()
         val metrics = AnalyticsEngine.calculateMetrics(nightData.map { it.value })
-        if (metrics.totalReadings == 0) return emptyList()
+        if (metrics.totalReadings < 2) return emptyList()
 
         return listOf(
             InsightItem(
@@ -261,8 +275,14 @@ object PatternEngine {
         physio: PhysiologicalContext
     ): List<InsightItem> {
         val insights = mutableListOf<InsightItem>()
+        val latestMs = glucose.lastOrNull()?.timestamp?.toEpochMilli()
+        val last24hGlucose = if (latestMs != null) {
+            val cutoff24h = latestMs - 24L * 60L * 60L * 1000L
+            glucose.filter { it.timestamp.toEpochMilli() in cutoff24h..latestMs }
+        } else emptyList()
+
         val sleep = physio.sleepHoursLastNight
-        if (sleep != null && sleep < 6.0 && glucose.any { it.value > 160.0 }) {
+        if (sleep != null && sleep.isFinite() && sleep < 6.0 && last24hGlucose.any { it.value > 160.0 }) {
             insights += InsightItem(
                 id = 888001L,
                 type = "info",

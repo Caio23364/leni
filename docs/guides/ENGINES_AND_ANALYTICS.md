@@ -150,22 +150,22 @@ B_{\text{corr}} = \max(0.0,\; B_{\text{raw\_corr}} - \text{IOB}), \qquad B_{\tex
 - **Prediction Cloud:** Over the next **60 minutes** (drawn every 10 minutes), Leni projects where your glucose is heading based on your current speed, gradually slowing the slope down (assuming trends don't sprint in a straight line forever) and widening a shaded uncertainty fan based on how volatile (`CV%`) your glucose has been lately.
 
 ### 🔬 Detailed Technical & Mathematical Breakdown
-- **Lag Time Detection** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L131-L143)):
-  Uses the last two chronological readings $(t_{n-1}, x_{n-1})$ and $(t_n, x_n)$ where $\Delta t_{\min} = (t_n - t_{n-1})/60000 > 0$:
+- **Lag Time Detection** ([`AnalyticsEngine.checkLagTime`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Uses the latest reading $(t_n, x_n)$ and the most recent prior baseline reading $(t_b, x_b)$ separated by $\Delta t_{\min} \in [4, 60]$ minutes (falling back to $[1, 4)$ min if only closer readings exist, filtering sub-minute scan jitter and stale gaps $> 60$ min):
 
 ```math
-\text{RoC} = \frac{x_n - x_{n-1}}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Lag Warning} = \bigl(|\text{RoC}| \ge 2.0\bigr)
+\text{RoC} = \frac{x_n - x_b}{\Delta t_{\min}} \quad (\text{mg/dL/min}), \qquad \text{Lag Warning} = \bigl(|\text{RoC}| \ge 2.0\bigr)
 ```
 
-- **Exponentially Damped Trajectory & Uncertainty Cloud** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt#L145-L166)):
-  Invoked in `MetabolicRepositoryImpl.getChartData()` using the recent 12-reading $\text{CV\%}$ and current $\text{RoC}$. For horizon steps $i \in \{1..6\}$ at $m = 10i$ minutes ahead, clamped rate $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$, and variance floor $\sigma = \max(\text{CV}, 10.0) / 100.0$ ($\tau = 30.0\text{ min}$):
+- **Exponentially Damped Trajectory & Diffusion Uncertainty Cloud** ([`AnalyticsEngine.generatePredictionCloud`](../../android/app/src/main/java/com/libre/metabolic/domain/engine/AnalyticsEngine.kt)):
+  Invoked in `MetabolicRepositoryImpl.getChartData()` using the recent 12-reading $\text{CV\%}$ and current $\text{RoC}$. For horizon steps $i \in \{1..6\}$ at $m = 10i$ minutes ahead, clamped rate $r = \text{clamp}(\text{RoC}, -2.0, +2.0)$, and bounded volatility $\sigma = \text{clamp}(\text{CV}, 10.0, 60.0) / 100.0$ ($\tau = 30.0\text{ min}$), prediction error standard deviation scales with $\sqrt{t}$:
 
 ```math
-\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \max\bigl(20.0,\; x_n + \Delta(m)\bigr)
+\Delta(m) = r \cdot 30.0 \cdot \left(1 - e^{-m / 30.0}\right), \qquad \hat{y}(m) = \text{clamp}\bigl(x_n + \Delta(m),\; 20.0,\; 650.0\bigr)
 ```
 
 ```math
-\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \left(\frac{i}{6.0}\right), \qquad \text{Band}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \hat{y} + \text{spread}\bigr]
+\text{spread}(i) = \hat{y}(10i) \cdot \sigma \cdot \sqrt{\frac{i}{6.0}}, \qquad \text{Band}(i) = \bigl[\max(20.0,\; \hat{y} - \text{spread}),\; \min(650.0,\; \hat{y} + \text{spread})\bigr]
 ```
 
 ---

@@ -4,7 +4,7 @@
 
 # Leni — Inteligência Metabólica
 
-**Aplicativo Android nativo, focado em privacidade e 100% on-device para Monitoramento Contínuo de Glicose (CGM), ponta de dedo capilar, métricas clínicas e IA Gemini.**
+**Aplicativo Android nativo, focado em privacidade e 100% on-device para Monitoramento Contínuo de Glicose (CGM), ponta de dedo capilar, métricas clínicas (TIR/TITR/GRI/GMI), farmacocinética de insulinas e IA compatível com OpenAI `/v1`.**
 
 <p>
   <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸_English-Read-2A2D36?style=for-the-badge" alt="English" /></a>
@@ -30,41 +30,75 @@
 
 ## 📱 Tour Visual
 
-> Capturado ao vivo no Android com dados sintéticos de demonstração (`app.leni.health`):
+> Capturado ao vivo no Android Pixel 7 (Android 14 · `app.leni.health` v5) com dados sintéticos de 7 dias no LibreView (`118 mg/dL`):
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/home.png" alt="Painel Inicial e Curva Glicêmica" width="230" /><br/>
-      <b>Painel Inicial &amp; Curva Glicêmica</b><br/>
-      <sub>Card principal, curva CGM/capilar, IOB (4h), modo aprendizado de 48h e nuvem de predição</sub>
+      <img src="docs/screenshots/home.png" alt="Painel Inicial e Curva 24h" width="220" /><br/>
+      <b>Painel Inicial (24h · Claro)</b><br/>
+      <sub>Card hero com glicemia atual, atalhos rápidos, curva de 24h com faixas basal/bolus, refeições, ponta de dedo, nuvem de predição e eventos</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/metrics.png" alt="Métricas Clínicas e PDF AGP" width="230" /><br/>
+      <img src="docs/screenshots/home_dark.png" alt="Modo Escuro Grafite e Âmbar (7d)" width="220" /><br/>
+      <b>Modo Escuro · Grafite &amp; Âmbar (7d)</b><br/>
+      <sub>Tema escuro nativo em Material 3 exibindo 7 dias de ritmo circadiano, trilhas diárias de insulina e marcadores de refeição</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/metrics.png" alt="Métricas Clínicas, TITR, GRI e IMC" width="220" /><br/>
       <b>Métricas Clínicas &amp; PDF AGP</b><br/>
-      <sub>Barra TBR/TIR/TAR, CV%, GMI estimado, sequências, totais do dia e exportação de PDF AGP</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/tools_food_search.png" alt="Busca de Alimentos e Você Quis Dizer" width="230" /><br/>
-      <b>Busca de Alimentos &amp; "Você quis dizer"</b><br/>
-      <sub>Pesquisa natural com corretor ortográfico on-device, Nutri-Score e carboidratos líquidos</sub>
+      <sub>Barra TBR/TIR/TAR, CV%, GMI, TITR (70–140), GRI (Zona A), sequência &gt;70%, card de IMC e exportação AGP em PDF</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/health_connect.png" alt="Health Connect e Sensores" width="230" /><br/>
-      <b>Health Connect (8/8) &amp; Sensores</b><br/>
-      <sub>Glicose, Sono, Passos, FC, Exercício, HRV, Peso, Altura + LibreLinkUp, Nightscout e CSV/PDF</sub>
+      <img src="docs/screenshots/tools_food_search.png" alt="Busca de Alimentos e Nutri-Score" width="220" /><br/>
+      <b>Busca de Alimentos &amp; Produtos</b><br/>
+      <sub>Pesquisa no Open Food Facts + TACO local com selo Nutri-Score, carboidratos totais/líquidos por 100g e por porção</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/customize.png" alt="Personalização Modular" width="230" /><br/>
+      <img src="docs/screenshots/food_gi_portion.png" alt="Índice Glicêmico e Seletor de Porção" width="220" /><br/>
+      <b>Índice Glicêmico &amp; Porções</b><br/>
+      <sub>Medidor visual de IG estimado (Baixo/Médio/Alto), foto do produto e seletor de porções (0.5x–3x) com Carga Glicêmica</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/barcode_scanner.png" alt="Leitor de Código de Barras CameraX" width="220" /><br/>
+      <b>Leitor de Código de Barras</b><br/>
+      <sub>Bottom sheet CameraX (EAN-13/UPC/QR) com retículo animado, foco por toque, lanterna, zoom e digitação manual</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/insulins_consumption.png" alt="Catálogo de Insulinas e Consumo de Canetas" width="220" /><br/>
+      <b>Insulinas &amp; Consumo Mensal</b><br/>
+      <sub>Catálogo com 18 formulações farmacocinéticas, ajuste fino de DIA e previsão de duração/consumo mensal por caneta</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/assistant.png" alt="Copiloto IA com RAG TACO e Multimodal" width="220" /><br/>
+      <b>Copiloto Metabólico IA</b><br/>
+      <sub>Cliente compatível com OpenAI <code>/v1</code> (OpenRouter, Gemini, Custom) conectado à Tabela TACO (FTS4 RAG) e fotos de pratos</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/health_connect.png" alt="Health Connect e Importação LibreView" width="220" /><br/>
+      <b>Health Connect (8/8) &amp; Importação</b><br/>
+      <sub>Status completo dos 8 sinais do Health Connect ao lado de Nightscout e importador offline LibreView (<code>.csv</code> / <code>.pdf</code>)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/android_auto.png" alt="Android Auto e Condução Segura" width="220" /><br/>
+      <b>Android Auto &amp; Condução</b><br/>
+      <sub>Painel veicular, alertas por voz via <code>CarExtender</code>, exibição de IOB no carro e carboidrato rápido configurável (15g)</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/customize.png" alt="Personalização Modular" width="220" /><br/>
       <b>Personalização Modular</b><br/>
-      <sub>Ative/desative Android Auto, Copiloto IA, Insights, Scanner e Busca, ou reordene menus</sub>
+      <sub>Ative ou oculte Android Auto, Copiloto IA, Insights, Scanner, Busca e Bulas OpenFDA, ou reordene as abas inferiores</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/widget.png" alt="Widget Jetpack Glance" width="230" /><br/>
+      <img src="docs/screenshots/widget.png" alt="Widget Jetpack Glance" width="220" /><br/>
       <b>Widget Jetpack Glance</b><br/>
-      <sub>Glicemia atual, seta de tendência e horário direto na tela inicial do Android</sub>
+      <sub>Glicemia ao vivo (118 mg/dL), seta de tendência e horário direto na tela inicial do Android sem abrir o aplicativo</sub>
     </td>
   </tr>
 </table>
@@ -155,15 +189,16 @@ cd android
 
 ## ✨ Principais Recursos
 
-- **CGM em Tempo Real & Modo Capilar:** Conecta-se diretamente ao LibreLinkUp (com roteamento automático `BR`/Global) ou Nightscout e funciona normalmente com registros capilares manuais (`isCalibration`), desenhando curvas e métricas mesmo sem sensor conectado.
+- **CGM em Tempo Real, Modo Capilar & Importação Offline:** Conecta-se diretamente ao LibreLinkUp (`BR`/Global) ou Nightscout, funciona com registros capilares manuais (`isCalibration`) e importa exportações `.csv` e relatórios AGP `.pdf` do LibreView com reconciliação de duplicatas.
 - **Google Health Connect (`1.1.0-rc01`):** Integração nativa para 8 tipos de dados (Glicose, Sono, Passos, Frequência Cardíaca, Exercício, HRV, Peso e Altura) com tela de justificativa de privacidade e chips individuais de permissão.
-- **Métricas Clínicas & PDF AGP Nativo:** Tempo no Alvo (`TBR` / `TIR` / `TAR`), Variabilidade (`CV%`), GMI (`HbA1c` estimada), Insulina Ativa (`IOB` 4h), alerta de Lag Time, sequências >70%, IMC e relatórios locais via `PdfDocument`.
+- **Métricas Clínicas & PDF AGP Nativo:** Tempo no Alvo (`TBR` / `TIR` / `TAR`), Normoglicemia Estrita (**TITR** `70–140 mg/dL`), **Índice de Risco Glicêmico (GRI)** Zonas A–E, Variabilidade (`CV%`), GMI (`HbA1c`), sequências >70%, IMC, alerta de Lag Time, cone de predição ($\sqrt{t}$) e relatórios locais via `PdfDocument`.
+- **Catálogo de 18 Insulinas & Consumo de Canetas:** Configure insulinas basais, rápidas/ultrarrápidas e pré-misturadas com DIA ajustável, curvas de decaimento no gráfico, calculadora de bolus considerando IOB e previsão de duração/consumo mensal de canetas e ampolas.
 - **Motor de Padrões & Histórico de Avisos:** Modo aprendizado nas primeiras 48h e detecção heurística de picos inesperados, hipo pós-prandial, omissão/atraso de bolus e correlações com sono/HRV/treino — salvando o aviso original para consulta em **"Ver aviso novamente"** nos Últimos Eventos.
 - **Calculadora Nutricional, Scanner & Bulas:**
   - Scanner de código de barras (`BarcodeScannerSheet` com CameraX + ML Kit) com foco por toque (`FocusMeteringAction`), retículo animado, lanterna e zoom.
-  - Busca natural de alimentos via Open Food Facts (`BR` + `World` + TACO local) com chips **"Você quis dizer"** (`FoodQueryCorrector`).
+  - Busca natural de alimentos via Open Food Facts (`BR` + `World` + TACO local) com chips **"Você quis dizer"** (`FoodQueryCorrector`), Nutri-Score, medidor de Índice Glicêmico estimado e seletor interativo `0.5x–3x` com Carga Glicêmica.
   - Consulta de impacto glicêmico de medicamentos via OpenFDA (com dicionário clínico PT-BR → EN).
-- **Copiloto IA Gemini (Direct + RAG TACO FTS4):** Estimativa multimodal de carboidratos por foto e chat com 6 ferramentas (`record_meal`, `record_insulin`, `calibrate_glucose`, `record_context_event`, `search_taco`, `get_metabolic_summary`).
+- **Copiloto IA OpenAI `/v1` (OpenRouter / Gemini / Custom + RAG TACO FTS4):** Estimativa multimodal de carboidratos por foto, insights breves agendados a cada 4h (após 48h) e chat com 6 ferramentas (`record_meal`, `record_insulin`, `calibrate_glucose`, `record_context_event`, `search_taco`, `get_metabolic_summary`).
 - **Companheiros & Customização:** Widget Jetpack Glance, painel Android Auto (`PaneTemplate` + resposta por voz via `CarExtender`), alertas dedicados de hipoglicemia e hiperglicemia severa (`AlertNotifier`), gerenciamento modular de recursos/abas e backup JSON v2.
 
 ---

@@ -55,13 +55,17 @@ import com.libre.metabolic.ui.theme.MealAccent
 fun downsampleReadings(readings: List<GlucoseReading>, maxPoints: Int = 120): List<GlucoseReading> {
     if (readings.size <= maxPoints || maxPoints < 4) return readings
     val bucketCount = (maxPoints - 2) / 2
-    val bucketSize = (readings.size - 2).toFloat() / bucketCount.toFloat()
+    val bucketSize = (readings.size - 2).toDouble() / bucketCount.toDouble()
     val result = ArrayList<GlucoseReading>(maxPoints)
     result.add(readings.first())
 
     for (i in 0 until bucketCount) {
         val start = 1 + (i * bucketSize).toInt()
-        val end = (1 + ((i + 1) * bucketSize).toInt()).coerceAtMost(readings.size - 1)
+        val end = if (i == bucketCount - 1) {
+            readings.size - 1
+        } else {
+            (1 + ((i + 1) * bucketSize).toInt()).coerceAtMost(readings.size - 1)
+        }
         if (start >= end) continue
         val slice = readings.subList(start, end)
         val minItem = slice.minBy { it.value }
@@ -118,7 +122,11 @@ fun GlucoseChart(
     var selectedReading by remember(sampledReadings) { mutableStateOf<GlucoseReading?>(null) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
 
-    val minVal = 40.0
+    val minVal = minOf(
+        40.0,
+        (sampledReadings.minOfOrNull { it.value } ?: 40.0) - 5.0,
+        (predictions.minOfOrNull { it.min } ?: 40.0) - 5.0
+    ).coerceAtLeast(20.0)
     val maxVal = maxOf(
         260.0,
         (sampledReadings.maxOfOrNull { it.value } ?: 220.0) + 20.0,
@@ -180,11 +188,23 @@ fun GlucoseChart(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .padding(vertical = 8.dp)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .height(220.dp)
+                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("${maxVal.toInt()}", style = MaterialTheme.typography.labelSmall, color = mutedColor)
+                Text("${targetMax.toInt()}", style = MaterialTheme.typography.labelSmall, color = GlucoseHyper.copy(alpha = 0.8f))
+                Text("${targetMin.toInt()}", style = MaterialTheme.typography.labelSmall, color = GlucoseHypo.copy(alpha = 0.8f))
+            }
+            Spacer(Modifier.width(4.dp))
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(220.dp)
+                    .padding(vertical = 8.dp)
                 .semantics {
                     contentDescription = "Gráfico de curva glicêmica com ${sampledReadings.size} leituras, faixa-alvo de ${targetMin.toInt()} a ${targetMax.toInt()} mg/dL"
                 }
@@ -263,25 +283,29 @@ fun GlucoseChart(
             }
 
             if (sampledReadings.size >= 2) {
-                curvePath.reset()
-                sampledReadings.forEachIndexed { index, r ->
-                    val x = xFor(r.timestamp)
-                    val y = yFor(r.value)
-                    if (index == 0) {
-                        curvePath.moveTo(x, y)
-                    } else {
-                        val prev = sampledReadings[index - 1]
-                        val prevX = xFor(prev.timestamp)
-                        val prevY = yFor(prev.value)
-                        val midX = (prevX + x) / 2f
-                        curvePath.cubicTo(midX, prevY, midX, y, x, y)
+                for (index in 1 until sampledReadings.size) {
+                    val prev = sampledReadings[index - 1]
+                    val curr = sampledReadings[index]
+                    val prevX = xFor(prev.timestamp)
+                    val prevY = yFor(prev.value)
+                    val x = xFor(curr.timestamp)
+                    val y = yFor(curr.value)
+                    val midX = (prevX + x) / 2f
+                    val segAvg = (prev.value + curr.value) / 2.0
+                    val segColor = when {
+                        segAvg < targetMin -> GlucoseHypo
+                        segAvg > targetMax -> GlucoseHyper
+                        else -> GlucoseInRange
                     }
+                    curvePath.reset()
+                    curvePath.moveTo(prevX, prevY)
+                    curvePath.cubicTo(midX, prevY, midX, y, x, y)
+                    drawPath(
+                        path = curvePath,
+                        color = segColor,
+                        style = curveStroke
+                    )
                 }
-                drawPath(
-                    path = curvePath,
-                    color = GlucoseInRange,
-                    style = curveStroke
-                )
             } else {
                 val single = sampledReadings.first()
                 val singleY = yFor(single.value)
@@ -317,7 +341,7 @@ fun GlucoseChart(
                 val insMs = ins.timestamp.toEpochMilli()
                 val isBasal = ins.type.equals("Basal", ignoreCase = true)
                 val durationMs = if (isBasal) {
-                    basalDurationHours.coerceIn(6, 72) * 3_600_000L
+                    basalDurationHours.coerceIn(6, 168) * 3_600_000L
                 } else {
                     rapidDurationMinutes.coerceIn(60, 480) * 60_000L
                 }
@@ -377,6 +401,19 @@ fun GlucoseChart(
                 drawCircle(color = Color.White, radius = 3.5f, center = Offset(selX, selY))
             }
         }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val midMs = startMs + (endMs - startMs) / 2L
+            Text(timeFormatter.format(Instant.ofEpochMilli(startMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            Text(timeFormatter.format(Instant.ofEpochMilli(midMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            Text(timeFormatter.format(Instant.ofEpochMilli(endMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+        }
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -394,7 +431,7 @@ fun GlucoseChart(
                 }
                 Text(stringResource(R.string.chart_legend_meal), style = MaterialTheme.typography.labelMedium, color = MealAccent)
                 val rapidLabel = rapidInsulinName.substringBefore(" (").ifBlank { "Rápida" }
-                val rapidHrs = ((rapidDurationMinutes / 60.0) * 10).toInt() / 10.0
+                val rapidHrs = kotlin.math.round((rapidDurationMinutes / 60.0) * 10.0) / 10.0
                 val fmtRapidHrs = if (rapidHrs % 1.0 == 0.0) "${rapidHrs.toInt()}h" else "${rapidHrs}h"
                 Text("💉 $rapidLabel ($fmtRapidHrs)", style = MaterialTheme.typography.labelMedium, color = InsulinAccent)
                 if (filteredInsulins.any { it.type.equals("Basal", ignoreCase = true) }) {

@@ -107,9 +107,9 @@ class ToolsViewModel @Inject constructor(
             val iob = repository.getActiveInsulin().getOrNull()?.activeUnits ?: 0.0
             updateAndRecalculate {
                 copy(
-                    icrInput = defaults.defaultIcr.roundToInt().toString(),
-                    fsiInput = defaults.defaultFsi.roundToInt().toString(),
-                    targetInput = defaults.defaultTargetGlucose.roundToInt().toString(),
+                    icrInput = formatCleanDecimal(defaults.defaultIcr),
+                    fsiInput = formatCleanDecimal(defaults.defaultFsi),
+                    targetInput = formatCleanDecimal(defaults.defaultTargetGlucose),
                     activeInsulinDeducted = iob
                 )
             }
@@ -158,7 +158,7 @@ class ToolsViewModel @Inject constructor(
                 rapidName = entry.displayName,
                 rapidOnsetMinutes = entry.onsetMinutes,
                 rapidPeakMinutes = entry.peakMinutes,
-                rapidDurationMinutes = entry.durationMinutes,
+                rapidDurationMinutes = entry.bolusDiaMinutes,
                 rapidUnitsPerContainer = entry.defaultContainerUnits,
                 rapidContainerType = entry.defaultContainerLabel,
                 rapidFraction = entry.rapidFraction,
@@ -278,7 +278,7 @@ class ToolsViewModel @Inject constructor(
     }
 
     fun selectTacoItem(item: TacoFoodItem) {
-        val carbsStr = item.carbsPer100g?.roundToInt()?.toString().orEmpty()
+        val carbsStr = item.carbsPer100g?.let { formatCleanDecimal(it) }.orEmpty()
         if (carbsStr.isNotEmpty()) {
             updateAndRecalculate {
                 copy(
@@ -340,8 +340,10 @@ class ToolsViewModel @Inject constructor(
                 portionBasis = defaultBasis,
                 portionsInput = "1",
                 searchResults = if (clearSearchList) emptyList() else searchResults,
+                tacoItems = if (clearSearchList) emptyList() else tacoItems,
+                liveDidYouMean = if (clearSearchList) emptyList() else liveDidYouMean,
                 mealSavedMessage = null,
-                carbsInput = round1(baseCarbs).roundToInt().toString()
+                carbsInput = formatCleanDecimal(baseCarbs)
             )
         }
         loadEphemeralProductImage(product.imageUrl)
@@ -366,7 +368,7 @@ class ToolsViewModel @Inject constructor(
         updateAndRecalculate {
             copy(
                 portionBasis = basis,
-                carbsInput = scaledCarbs.roundToInt().toString(),
+                carbsInput = formatCleanDecimal(scaledCarbs),
                 mealSavedMessage = null
             )
         }
@@ -379,7 +381,7 @@ class ToolsViewModel @Inject constructor(
         }
         val parsed = value.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 50.0)
         val newCarbs = if (parsed != null) {
-            round1(baseCarbsFor(product, _uiState.value.portionBasis) * parsed).roundToInt().toString()
+            formatCleanDecimal(baseCarbsFor(product, _uiState.value.portionBasis) * parsed)
         } else _uiState.value.carbsInput
 
         updateAndRecalculate {
@@ -485,29 +487,42 @@ class ToolsViewModel @Inject constructor(
 
     companion object {
         fun baseCarbsFor(product: FoodProductInfo, basis: PortionBasis): Double {
-            return when (basis) {
+            val raw = when (basis) {
                 PortionBasis.SERVING -> product.carbsPerServing ?: product.netCarbsPer100g
                 PortionBasis.PER_100G -> product.netCarbsPer100g
             }
+            return if (raw.isFinite()) raw.coerceAtLeast(0.0) else 0.0
         }
 
         fun calculateScaledCarbs(product: FoodProductInfo, basis: PortionBasis, portions: Double): Double {
-            return round1(baseCarbsFor(product, basis) * portions.coerceAtLeast(0.0))
+            val safePortions = if (portions.isFinite()) portions.coerceAtLeast(0.0) else 0.0
+            return round1(baseCarbsFor(product, basis) * safePortions)
         }
 
         fun estimateGlycemicIndex(product: FoodProductInfo): Int {
-            if (product.carbsPer100g <= 2.0) return 15
-            val sugarRatio = (product.sugarsPer100g / product.carbsPer100g.coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+            val carbs = product.carbsPer100g.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+            if (carbs <= 2.0) return 15
+            val sugars = product.sugarsPer100g.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+            val fiber = product.fiberPer100g.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+            val proteins = product.proteinsPer100g.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+            val fat = product.fatPer100g.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+            val sugarRatio = (sugars / carbs.coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+            if (carbs < 8.0) {
+                val lowCarbGi = 25.0 + (sugarRatio * 15.0) - (fiber * 1.5) - (proteins * 0.6) - (fat * 0.4)
+                return lowCarbGi.roundToInt().coerceIn(15, 45)
+            }
             val rawGi = 52.0 +
                 (sugarRatio * 30.0) -
-                (product.fiberPer100g * 2.2) -
-                (product.proteinsPer100g * 0.55) -
-                (product.fatPer100g * 0.35)
+                (fiber * 2.2) -
+                (proteins * 0.55) -
+                (fat * 0.35)
             return rawGi.roundToInt().coerceIn(15, 95)
         }
 
         fun calculateGlycemicLoad(gi: Int, netCarbsGrams: Double): Double {
-            return round1((gi * netCarbsGrams.coerceAtLeast(0.0)) / 100.0)
+            val safeGi = gi.coerceIn(0, 100)
+            val safeCarbs = if (netCarbsGrams.isFinite()) netCarbsGrams.coerceAtLeast(0.0) else 0.0
+            return round1((safeGi * safeCarbs) / 100.0)
         }
 
         fun calculateBolusEstimate(
@@ -518,16 +533,27 @@ class ToolsViewModel @Inject constructor(
             fsi: Double,
             activeInsulin: Double = 0.0
         ): Triple<Double, Double, Double> {
-            val safeIcr = icr.coerceAtLeast(1.0)
-            val safeFsi = fsi.coerceAtLeast(1.0)
-            val meal = carbs / safeIcr
-            val rawCorr = if (glucose != null && glucose > target) {
-                max(0.0, (glucose - target) / safeFsi)
+            val safeCarbs = if (carbs.isFinite()) carbs.coerceAtLeast(0.0) else 0.0
+            val safeIcr = if (icr.isFinite()) icr.coerceAtLeast(1.0) else 15.0
+            val safeFsi = if (fsi.isFinite()) fsi.coerceAtLeast(1.0) else 50.0
+            val safeTarget = if (target.isFinite()) target.coerceAtLeast(40.0) else 110.0
+            val safeIob = if (activeInsulin.isFinite()) activeInsulin.coerceAtLeast(0.0) else 0.0
+            val safeGlucose = glucose?.takeIf { it.isFinite() && it > 0.0 }
+
+            val meal = safeCarbs / safeIcr
+            val rawCorr = if (safeGlucose != null && safeGlucose > safeTarget) {
+                max(0.0, (safeGlucose - safeTarget) / safeFsi)
             } else 0.0
-            val corr = max(0.0, rawCorr - activeInsulin)
+            val corr = max(0.0, rawCorr - safeIob)
             return Triple(round1(meal), round1(corr), round1(meal + corr))
         }
 
-        private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+        internal fun formatCleanDecimal(v: Double): String {
+            val rounded = round1(v)
+            return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+        }
+
+        private fun round1(v: Double): Double =
+            if (v.isFinite()) kotlin.math.round(v * 10.0) / 10.0 else 0.0
     }
 }
