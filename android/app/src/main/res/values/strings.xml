@@ -254,7 +254,7 @@
     <string name="settings_ai_provider_label">Provedor / Endpoint Compatível</string>
     <string name="settings_ai_base_url">URL Base (/v1)</string>
     <string name="settings_ai_key">Chave de API (Bearer)</string>
-    <string name="settings_ai_model">Modelo (ex: google/gemini-2.5-flash)</string>
+    <string name="settings_ai_model">Modelo (ex: google/gemini-3.8-flash)</string>
     <string name="settings_ai_periodic_hint">Sensores conectados sincronizam a cada 6 min e a IA gera um insight breve a cada 4h (após 48h iniciais de observação).</string>
     <string name="settings_ai_save">Salvar Configurações de IA</string>
     <string name="settings_battery_title">Sincronização em Segundo Plano</string>

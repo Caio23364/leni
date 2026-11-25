@@ -427,7 +427,7 @@ class AnalyticsAndToolsTest {
         assertEquals(AiProviderPreset.OPENROUTER, AiProviderPreset.fromId("openrouter"))
         assertEquals(AiProviderPreset.CUSTOM, AiProviderPreset.fromId("custom"))
         assertEquals("https://openrouter.ai/api/v1/chat/completions", GeminiDirectService.resolveChatCompletionsUrl("https://openrouter.ai/api/v1/"))
-        assertEquals("gemini-2.5-flash", GeminiDirectService.normalizeModelForEndpoint("google/gemini-2.5-flash", AiProviderPreset.GEMINI.defaultBaseUrl))
+        assertEquals("gemini-3.8-flash", GeminiDirectService.normalizeModelForEndpoint("google/gemini-3.8-flash", AiProviderPreset.GEMINI.defaultBaseUrl))
     }
 
     @Test

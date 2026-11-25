@@ -254,7 +254,7 @@
     <string name="settings_ai_provider_label">Provider / Compatible Endpoint</string>
     <string name="settings_ai_base_url">Base URL (/v1)</string>
     <string name="settings_ai_key">API Key (Bearer)</string>
-    <string name="settings_ai_model">Model (e.g. google/gemini-2.5-flash)</string>
+    <string name="settings_ai_model">Model (e.g. google/gemini-3.8-flash)</string>
     <string name="settings_ai_periodic_hint">Connected sensors pull every 6 min and AI writes a brief insight every 4h (after the initial 48h observation period).</string>
     <string name="settings_ai_save">Save AI Settings</string>
     <string name="settings_battery_title">Background Sync Reliability</string>

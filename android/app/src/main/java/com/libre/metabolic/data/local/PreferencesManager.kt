@@ -68,7 +68,7 @@ enum class AiProviderPreset(
         label = "Google Gemini (OpenAI /v1)",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
         defaultModel = "gemini-3.8-flash",
-        suggestedModels = listOf("gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash")
+        suggestedModels = listOf("gemini-3.8-flash", "gemini-3.8-flash-lite")
     ),
     POLLINATIONS(
         id = "pollinations",
