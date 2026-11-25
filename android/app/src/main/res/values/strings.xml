@@ -109,8 +109,8 @@
     <string name="tools_tab_sensors">Sensores</string>
     <string name="tools_tab_labels">Bulas</string>
     <string name="tools_calc_title">Calculadora de Insulina para Refeições</string>
-    <string name="tools_food_search_hint">Buscar alimento ou produto (ex: pão, arroz, iogurte)</string>
-    <string name="tools_food_search_btn">Pesquisar produto</string>
+    <string name="tools_food_search_hint">Buscar produto ou alimento industrializado (ex: iogurte, biscoito, pão)</string>
+    <string name="tools_food_search_btn">Pesquisar produto industrializado</string>
     <string name="tools_did_you_mean">Você quis dizer:</string>
     <string name="tools_search_results_title">%1$d produtos encontrados (toque para usar)</string>
     <string name="tools_taco_local_match">Referência Local — Tabela TACO</string>

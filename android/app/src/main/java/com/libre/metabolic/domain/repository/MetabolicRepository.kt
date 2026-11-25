@@ -1,6 +1,8 @@
 package com.libre.metabolic.domain.repository
 
 import com.libre.metabolic.data.health.HealthConnectSyncSummary
+import com.libre.metabolic.data.remote.ToolExecutionResult
+import kotlinx.serialization.json.JsonObject
 import com.libre.metabolic.domain.model.ActiveInsulin
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.ChatMessage
@@ -38,6 +40,7 @@ interface MetabolicRepository {
     ): Result<Unit>
     suspend fun deleteEvent(category: String, id: Long): Result<Unit>
     suspend fun sendChatMessage(history: List<ChatMessage>, attachment: File?): Result<ChatReply>
+    suspend fun executeAiTool(name: String, args: JsonObject?): ToolExecutionResult
     fun observeChatSessions(): Flow<List<ChatSession>>
     fun observeChatMessages(sessionId: String): Flow<List<ChatMessage>>
     suspend fun createChatSession(title: String = ""): Result<ChatSession>

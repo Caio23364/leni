@@ -121,6 +121,7 @@ fun GlucoseChart(
     val hasCapillary = remember(sampledReadings) { sampledReadings.any { it.isCalibration } }
     var selectedReading by remember(sampledReadings) { mutableStateOf<GlucoseReading?>(null) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
+    val dateTimeFormatter = remember { DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault()) }
 
     val minVal = minOf(
         40.0,
@@ -147,6 +148,9 @@ fun GlucoseChart(
             predictions.lastOrNull()?.timestamp?.toEpochMilli() ?: sampledReadings.last().timestamp.toEpochMilli()
         ).coerceAtLeast(startMs + 60_000L)
     }
+
+    val isMultiDay = (endMs - startMs) > 26 * 3_600_000L
+    val activeFormatter = if (isMultiDay) dateTimeFormatter else timeFormatter
 
     val filteredMeals = remember(meals, startMs, endMs) {
         meals.filter {
@@ -181,7 +185,7 @@ fun GlucoseChart(
                     R.string.chart_selected_point,
                     sel.value.toInt(),
                     sel.trend.arrow,
-                    timeFormatter.format(sel.timestamp)
+                    activeFormatter.format(sel.timestamp)
                 ) + capTag,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -410,9 +414,9 @@ fun GlucoseChart(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             val midMs = startMs + (endMs - startMs) / 2L
-            Text(timeFormatter.format(Instant.ofEpochMilli(startMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
-            Text(timeFormatter.format(Instant.ofEpochMilli(midMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
-            Text(timeFormatter.format(Instant.ofEpochMilli(endMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            Text(activeFormatter.format(Instant.ofEpochMilli(startMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            Text(activeFormatter.format(Instant.ofEpochMilli(midMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
+            Text(activeFormatter.format(Instant.ofEpochMilli(endMs)), style = MaterialTheme.typography.labelSmall, color = mutedColor)
         }
 
         FlowRow(

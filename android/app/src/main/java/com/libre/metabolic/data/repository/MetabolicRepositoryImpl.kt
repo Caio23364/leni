@@ -575,9 +575,15 @@ class MetabolicRepositoryImpl @Inject constructor(
                     memories.forEach { appendLine("- $it") }
                 }
 
+                val isPt = java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)
+                val languageDirective = if (isPt) {
+                    "O idioma do aplicativo é Português (Brasil). Responda inicialmente em Português do Brasil, a menos que o usuário escreva em outro idioma."
+                } else {
+                    "The app language is English. Respond initially in English unless the user writes in another language."
+                }
                 val systemPrompt = """
                     Você é Leni, uma IA especialista em inteligência metabólica e estabilidade glicêmica conversando com o paciente.
-                    Responda no mesmo idioma da mensagem do usuário (Português ou Inglês).
+                    $languageDirective
                     Seja conciso, calmo, claro e bem estruturado (use listas curtas com `-` e **negrito** apenas em números ou pontos-chave).
                     Você possui ferramentas (tools) para registrar ações e configurar o aplicativo para o usuário:
                     - Use `record_meal` quando o usuário pedir para registrar/anotar uma refeição ou carboidratos.
@@ -709,6 +715,11 @@ class MetabolicRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    override suspend fun executeAiTool(name: String, args: JsonObject?): ToolExecutionResult =
+        withContext(Dispatchers.IO) {
+            executeChatTool(name, args)
+        }
 
     private suspend fun executeChatTool(name: String, args: JsonObject?): ToolExecutionResult {
         return when (name) {

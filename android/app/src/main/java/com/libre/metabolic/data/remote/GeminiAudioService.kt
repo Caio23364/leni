@@ -113,6 +113,7 @@ class GeminiAudioService @Inject constructor(
     private val liveLifecycleLock = Any()
     private var connectTimeoutJob: Job? = null
     private var webSocket: WebSocket? = null
+    private var liveToolExecutor: (suspend (name: String, args: JsonObject?) -> ToolExecutionResult)? = null
     private var micJob: Job? = null
     @Volatile
     private var audioRecord: AudioRecord? = null
@@ -403,7 +404,8 @@ class GeminiAudioService @Inject constructor(
         apiKey: String,
         model: String,
         voice: String,
-        metabolicContext: String
+        metabolicContext: String,
+        toolExecutor: (suspend (name: String, args: JsonObject?) -> ToolExecutionResult)? = null
     ) {
         stopSpeaking()
 
@@ -446,7 +448,12 @@ class GeminiAudioService @Inject constructor(
 
         val systemInstructionText = buildString {
             appendLine("You are Leni, an accessible, empathetic metabolic & diabetes voice copilot.")
-            appendLine("Respond concisely in the same language the user speaks (Portuguese or English). Avoid markdown formatting in voice responses.")
+            if (isPortuguese()) {
+                appendLine("O idioma padrão do aplicativo é Português do Brasil. Inicie e responda em Português do Brasil, a menos que o usuário fale em outro idioma.")
+            } else {
+                appendLine("The app language is English. Start and respond in English unless the user speaks another language.")
+            }
+            appendLine("Respond concisely and avoid markdown formatting in voice responses. You have access to tools to log meals, insulin, calibrations, context events, query TACO/Open Food Facts, and update user settings.")
             if (metabolicContext.isNotBlank()) {
                 appendLine()
                 appendLine("Current metabolic context:")
@@ -471,6 +478,17 @@ class GeminiAudioService @Inject constructor(
                 }
                 putJsonObject("inputAudioTranscription") {}
                 putJsonObject("outputAudioTranscription") {}
+                val declarations = geminiDirectService.getLiveFunctionDeclarations()
+                if (declarations.isNotEmpty()) {
+                    put(
+                        "tools",
+                        buildJsonArray {
+                            add(buildJsonObject {
+                                put("functionDeclarations", declarations)
+                            })
+                        }
+                    )
+                }
                 putJsonObject("generationConfig") {
                     put(
                         "responseModalities",
@@ -489,6 +507,7 @@ class GeminiAudioService @Inject constructor(
 
         synchronized(liveLifecycleLock) {
             tearDownLiveSessionLocked(resetState = false)
+            liveToolExecutor = toolExecutor
             synchronized(transcriptLock) {
                 liveSessionTranscript.clear()
             }
@@ -645,6 +664,7 @@ class GeminiAudioService @Inject constructor(
         }
         val ws = webSocket
         webSocket = null
+        liveToolExecutor = null
         runCatching { ws?.close(1000, "Session ended") }
         runCatching { ws?.cancel() }
         stopMicrophoneAndTrack()
@@ -738,12 +758,18 @@ class GeminiAudioService @Inject constructor(
                 return@launch
             }
 
-            if (!isActive || sessionId != liveSessionCounter.get() || !_liveState.value.isConnected) {
+            val canStartRecording = synchronized(liveLifecycleLock) {
+                if (!isActive || sessionId != liveSessionCounter.get() || !_liveState.value.isConnected) {
+                    false
+                } else {
+                    audioRecord = recorder
+                    true
+                }
+            }
+            if (!canStartRecording) {
                 runCatching { recorder.release() }
                 return@launch
             }
-
-            audioRecord = recorder
             var localAec: AcousticEchoCanceler? = null
             if (AcousticEchoCanceler.isAvailable()) {
                 runCatching {
@@ -808,6 +834,42 @@ class GeminiAudioService @Inject constructor(
             root["error"]?.jsonObject?.let { errObj ->
                 val errMsg = errObj["message"]?.jsonPrimitive?.contentOrNull ?: "Live API error"
                 _liveState.update { it.copy(error = errMsg) }
+                return
+            }
+
+            root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray?.let { calls ->
+                val executor = liveToolExecutor
+                val activeWs = webSocket
+                if (executor != null && activeWs != null && calls.isNotEmpty()) {
+                    serviceScope.launch {
+                        val responses = buildJsonArray {
+                            for (callEl in calls) {
+                                val callObj = callEl as? JsonObject ?: continue
+                                val callId = callObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val callName = callObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val callArgs = callObj["args"] as? JsonObject
+                                if (callName.isBlank()) continue
+                                val result = runCatching { executor(callName, callArgs) }
+                                    .getOrElse { err ->
+                                        ToolExecutionResult(buildJsonObject { put("error", err.message ?: "Tool error") })
+                                    }
+                                add(buildJsonObject {
+                                    if (callId.isNotBlank()) put("id", callId)
+                                    put("name", callName)
+                                    put("response", result.output)
+                                })
+                            }
+                        }
+                        if (responses.isNotEmpty()) {
+                            val toolRespJson = buildJsonObject {
+                                putJsonObject("toolResponse") {
+                                    put("functionResponses", responses)
+                                }
+                            }.toString()
+                            runCatching { activeWs.send(toolRespJson) }
+                        }
+                    }
+                }
                 return
             }
 
@@ -1095,18 +1157,19 @@ class GeminiAudioService @Inject constructor(
     }
 
     private fun stopMicrophoneAndTrack() {
-        micJob?.cancel()
-        micJob = null
-
+        val recorderToStop = audioRecord
+        audioRecord = null
         runCatching {
-            audioRecord?.let {
+            recorderToStop?.let {
                 if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                     it.stop()
                 }
                 it.release()
             }
         }
-        audioRecord = null
+
+        micJob?.cancel()
+        micJob = null
 
         runCatching {
             echoCanceler?.release()

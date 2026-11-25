@@ -109,8 +109,8 @@
     <string name="tools_tab_sensors">Sensors</string>
     <string name="tools_tab_labels">Labels</string>
     <string name="tools_calc_title">Meal Insulin Calculator</string>
-    <string name="tools_food_search_hint">Search food or product (e.g. bread, rice, yogurt)</string>
-    <string name="tools_food_search_btn">Search product</string>
+    <string name="tools_food_search_hint">Search packaged product or food (e.g. yogurt, crackers, bread)</string>
+    <string name="tools_food_search_btn">Search packaged product</string>
     <string name="tools_did_you_mean">Did you mean:</string>
     <string name="tools_search_results_title">%1$d products found (tap to select)</string>
     <string name="tools_taco_local_match">Local Reference — TACO Table</string>

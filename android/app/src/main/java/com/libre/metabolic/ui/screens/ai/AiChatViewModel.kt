@@ -397,7 +397,8 @@ class AiChatViewModel @Inject constructor(
                 apiKey = apiKey,
                 model = liveModel,
                 voice = voice,
-                metabolicContext = contextSummary
+                metabolicContext = contextSummary,
+                toolExecutor = { name, args -> repository.executeAiTool(name, args) }
             )
         }
     }

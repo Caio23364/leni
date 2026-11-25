@@ -194,7 +194,6 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     var showLiveSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
-    var liveWasActive by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -226,18 +225,6 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
             viewModel.startLiveMode()
         } else {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    // Fecha a folha do Modo Live se a sessão for encerrada externamente (troca de aba, falha, etc.)
-    LaunchedEffect(liveState.isConnected, liveState.isConnecting, liveState.error, showLiveSheet) {
-        if (!showLiveSheet) {
-            liveWasActive = false
-        } else if (liveState.isConnected || liveState.isConnecting) {
-            liveWasActive = true
-        } else if (liveWasActive && liveState.error == null) {
-            liveWasActive = false
-            showLiveSheet = false
         }
     }
 

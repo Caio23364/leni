@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -213,6 +214,16 @@ class GeminiDirectService @Inject constructor(
             } else {
                 trimmed.ifBlank { AiProviderPreset.OPENROUTER.defaultModel }
             }
+        }
+    }
+
+    fun getLiveFunctionDeclarations(): JsonArray = buildJsonArray {
+        buildTools().forEach { tool ->
+            add(buildJsonObject {
+                put("name", tool.function.name)
+                put("description", tool.function.description)
+                put("parameters", tool.function.parameters)
+            })
         }
     }
 

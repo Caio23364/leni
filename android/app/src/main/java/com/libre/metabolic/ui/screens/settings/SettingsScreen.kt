@@ -1396,8 +1396,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                 )
                                 AiProviderPreset.GEMINI -> listOf(
                                     "gemini-3.8-flash",
-                                    "gemini-3.8-flash-lite",
-                                    "gemini-2.5-flash"
+                                    "gemini-3.8-flash-lite"
                                 )
                                 AiProviderPreset.CUSTOM -> listOf("gpt-4o-mini", "llama-3.3-70b-versatile")
                             }
