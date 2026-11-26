@@ -121,10 +121,37 @@ data class ChatMessageEntity(
     val isLiveTranscript: Boolean = false
 )
 
+@Entity(
+    tableName = "insights",
+    indices = [
+        Index(value = ["status", "createdAtMs"]),
+        Index(value = ["ruleKey"])
+    ]
+)
+data class InsightEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String? = null,
+    val text: String,
+    val type: String = "info",
+    val source: String = "ai",
+    val ruleKey: String = "",
+    val patternInsightId: Long? = null,
+    val optionsJson: String = "[]",
+    val status: String = "ACTIVE",
+    val chosenAction: String? = null,
+    val feedbackNote: String? = null,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val expiresAtMs: Long? = null
+)
+
 @Dao
 interface GlucoseDao {
     @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs ASC")
     fun observeAll(): Flow<List<GlucoseEntity>>
+
+    @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs ASC")
+    suspend fun getAllReadings(): List<GlucoseEntity>
 
     @Query("SELECT * FROM glucose_readings WHERE timestampEpochMs >= :sinceEpochMs AND isError = 0 AND isCalibration = 0 ORDER BY timestampEpochMs ASC")
     suspend fun getReadingsSince(sinceEpochMs: Long): List<GlucoseEntity>
@@ -289,6 +316,15 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestampMs ASC")
     suspend fun getMessagesForSession(sessionId: String): List<ChatMessageEntity>
 
+    @Query("SELECT * FROM chat_sessions ORDER BY updatedAtMs DESC")
+    suspend fun getAllSessions(): List<ChatSessionEntity>
+
+    @Query("SELECT * FROM chat_messages ORDER BY timestampMs ASC")
+    suspend fun getAllMessages(): List<ChatMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMessageIfAbsent(message: ChatMessageEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSessionIfAbsent(session: ChatSessionEntity): Long
 
@@ -311,6 +347,54 @@ interface ChatDao {
 
     @Query("DELETE FROM chat_sessions")
     suspend fun clearAllSessions()
+
+    @Query("DELETE FROM chat_messages WHERE sessionId NOT IN (SELECT id FROM chat_sessions)")
+    suspend fun deleteOrphanedMessages(): Int
+}
+
+@Dao
+interface InsightDao {
+    @Query("SELECT * FROM insights WHERE status = 'ACTIVE' ORDER BY createdAtMs DESC")
+    fun observeActiveInsights(): Flow<List<InsightEntity>>
+
+    @Query("SELECT * FROM insights WHERE status = 'ACTIVE' ORDER BY createdAtMs DESC")
+    suspend fun getActiveInsights(): List<InsightEntity>
+
+    @Query("SELECT * FROM insights WHERE status = 'VETOED' ORDER BY updatedAtMs DESC")
+    fun observeVetoedInsights(): Flow<List<InsightEntity>>
+
+    @Query("SELECT * FROM insights WHERE status = 'VETOED' ORDER BY updatedAtMs DESC")
+    suspend fun getVetoedInsights(): List<InsightEntity>
+
+    @Query("SELECT * FROM insights WHERE status = 'DENIED' ORDER BY updatedAtMs DESC LIMIT 15")
+    suspend fun getRecentDeniedInsights(): List<InsightEntity>
+
+    @Query("SELECT * FROM insights WHERE status IN ('ACCEPTED', 'DENIED', 'CANCELLED') AND (expiresAtMs IS NULL OR expiresAtMs > :nowMs)")
+    suspend fun getActiveSuppressions(nowMs: Long): List<InsightEntity>
+
+    @Query("SELECT * FROM insights WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): InsightEntity?
+
+    @Query("SELECT * FROM insights ORDER BY createdAtMs DESC")
+    suspend fun getAllInsights(): List<InsightEntity>
+
+    @Insert
+    suspend fun insert(insight: InsightEntity): Long
+
+    @Insert
+    suspend fun insertAll(insights: List<InsightEntity>)
+
+    @Update
+    suspend fun update(insight: InsightEntity)
+
+    @Query("DELETE FROM insights WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM insights WHERE status IN ('ACCEPTED', 'DENIED', 'CANCELLED') AND expiresAtMs IS NOT NULL AND expiresAtMs < :cutoffMs")
+    suspend fun deleteExpiredTransient(cutoffMs: Long): Int
+
+    @Query("DELETE FROM insights WHERE status IN ('ACCEPTED', 'DENIED', 'CANCELLED') AND updatedAtMs < :olderThanMs")
+    suspend fun deleteOldResolved(olderThanMs: Long): Int
 }
 
 @Database(
@@ -323,9 +407,10 @@ interface ChatDao {
         TacoChunkEntity::class,
         TacoChunkFtsEntity::class,
         ChatSessionEntity::class,
-        ChatMessageEntity::class
+        ChatMessageEntity::class,
+        InsightEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class MetabolicDatabase : RoomDatabase() {
@@ -336,4 +421,5 @@ abstract class MetabolicDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun tacoDao(): TacoDao
     abstract fun chatDao(): ChatDao
+    abstract fun insightDao(): InsightDao
 }

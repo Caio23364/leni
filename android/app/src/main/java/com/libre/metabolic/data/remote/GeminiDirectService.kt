@@ -217,25 +217,14 @@ class GeminiDirectService @Inject constructor(
                 trimmed.ifBlank { AiProviderPreset.OPENROUTER.defaultModel }
             }
         }
-    }
 
-    fun getLiveFunctionDeclarations(): JsonArray = buildJsonArray {
-        buildTools().forEach { tool ->
-            add(buildJsonObject {
-                put("name", tool.function.name)
-                put("description", tool.function.description)
-                put("parameters", tool.function.parameters)
-            })
-        }
-    }
+        internal fun buildToolDefinitions(): List<OpenAiTool> {
+            fun tool(name: String, description: String, parameters: JsonObject) = OpenAiTool(
+                type = "function",
+                function = OpenAiFunctionDef(name = name, description = description, parameters = parameters)
+            )
 
-    private fun buildTools(): List<OpenAiTool> {
-        fun tool(name: String, description: String, parameters: JsonObject) = OpenAiTool(
-            type = "function",
-            function = OpenAiFunctionDef(name = name, description = description, parameters = parameters)
-        )
-
-        return listOf(
+            return listOf(
             tool(
                 name = "record_meal",
                 description = "Logs a meal with carbohydrates (in grams) and food description in the user's diary.",
@@ -528,6 +517,156 @@ class GeminiDirectService @Inject constructor(
                         add(JsonPrimitive("fact"))
                     }
                 }
+            ),
+            tool(
+                name = "create_insight",
+                description = "Creates a persistent metabolic insight card on the user's Home screen after analyzing their glucose, meals, insulin, or physiological patterns. The user can later confirm, deny, veto, or cancel this insight.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("title") {
+                            put("type", "string")
+                            put("description", "Short 2-5 word headline for the insight (e.g., 'Pico pós-almoço', 'Tendência noturna').")
+                        }
+                        putJsonObject("text") {
+                            put("type", "string")
+                            put("description", "Clear, concise insight message (1-3 sentences) in the user's language, without prescribing medical doses.")
+                        }
+                        putJsonObject("type") {
+                            put("type", "string")
+                            put("description", "Insight category: 'info', 'warning', or 'question'.")
+                            putJsonArray("enum") {
+                                add(JsonPrimitive("info"))
+                                add(JsonPrimitive("warning"))
+                                add(JsonPrimitive("question"))
+                            }
+                        }
+                        putJsonObject("topic_key") {
+                            put("type", "string")
+                            put("description", "Short snake_case topic identifier (e.g., 'post_lunch_spike', 'nocturnal_drop') used to avoid duplicates and honor user vetoes.")
+                        }
+                        putJsonObject("options") {
+                            put("type", "array")
+                            putJsonObject("items") {
+                                put("type", "string")
+                            }
+                            put("description", "Optional 1-3 short action chip labels (e.g., ['👍 Entendi', '📝 Anotar detalhe']). Defaults to ['👍 Ok'].")
+                        }
+                    }
+                    putJsonArray("required") {
+                        add(JsonPrimitive("text"))
+                    }
+                }
+            )
+        )
+        }
+    }
+
+    fun getLiveFunctionDeclarations(): JsonArray = buildJsonArray {
+        buildTools().forEach { tool ->
+            add(buildJsonObject {
+                put("name", tool.function.name)
+                put("description", tool.function.description)
+                put("parameters", tool.function.parameters)
+            })
+        }
+    }
+
+    private fun buildTools(): List<OpenAiTool> = buildToolDefinitions()
+
+    private fun buildCompactTools(): List<OpenAiTool> {
+        fun tool(name: String, description: String, parameters: JsonObject) = OpenAiTool(
+            type = "function",
+            function = OpenAiFunctionDef(name = name, description = description, parameters = parameters)
+        )
+
+        return listOf(
+            tool(
+                name = "get_metabolic_history",
+                description = "Get recent meals, insulin, glucose and events.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("hours") { put("type", "integer") }
+                        putJsonObject("category") { put("type", "string") }
+                    }
+                }
+            ),
+            tool(
+                name = "get_metabolic_summary",
+                description = "Get 14d TIR/CV/GMI, IOB and insulins.",
+                parameters = buildJsonObject { put("type", "object"); putJsonObject("properties") {} }
+            ),
+            tool(
+                name = "get_insulin_consumption",
+                description = "Get remaining pen units and days left.",
+                parameters = buildJsonObject { put("type", "object"); putJsonObject("properties") {} }
+            ),
+            tool(
+                name = "get_last_scanned_product",
+                description = "Get last scanned barcode food product.",
+                parameters = buildJsonObject { put("type", "object"); putJsonObject("properties") {} }
+            ),
+            tool(
+                name = "record_meal",
+                description = "Log meal carbs and description.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("carbs_grams") { put("type", "number") }
+                        putJsonObject("description") { put("type", "string") }
+                    }
+                    putJsonArray("required") { add(JsonPrimitive("carbs_grams")); add(JsonPrimitive("description")) }
+                }
+            ),
+            tool(
+                name = "record_insulin",
+                description = "Log insulin dose in units.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("units") { put("type", "number") }
+                        putJsonObject("type") { put("type", "string") }
+                    }
+                    putJsonArray("required") { add(JsonPrimitive("units")); add(JsonPrimitive("type")) }
+                }
+            ),
+            tool(
+                name = "search_taco",
+                description = "Search Brazilian TACO food table.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") { putJsonObject("query") { put("type", "string") } }
+                    putJsonArray("required") { add(JsonPrimitive("query")) }
+                }
+            ),
+            tool(
+                name = "update_user_profile",
+                description = "Update age, weight_kg, height_cm, targets.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("age") { put("type", "integer") }
+                        putJsonObject("weight_kg") { put("type", "number") }
+                        putJsonObject("height_cm") { put("type", "number") }
+                        putJsonObject("target_min") { put("type", "number") }
+                        putJsonObject("target_max") { put("type", "number") }
+                    }
+                }
+            ),
+            tool(
+                name = "create_insight",
+                description = "Publish an insight card to Home screen after analysis.",
+                parameters = buildJsonObject {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("title") { put("type", "string") }
+                        putJsonObject("text") { put("type", "string") }
+                        putJsonObject("type") { put("type", "string") }
+                        putJsonObject("topic_key") { put("type", "string") }
+                    }
+                    putJsonArray("required") { add(JsonPrimitive("text")) }
+                }
             )
         )
     }
@@ -667,13 +806,25 @@ class GeminiDirectService @Inject constructor(
         }
 
         val resolvedModel = normalizeModelForEndpoint(model, baseUrl)
-        val tools = if (enableTools) buildTools() else null
+        val isCompactMode = isKeylessPollinations && apiKey.isBlank()
+        var tools = when {
+            !enableTools -> null
+            isCompactMode -> buildCompactTools()
+            else -> buildTools()
+        }
 
-        val filteredHistory = history
+        val rawFiltered = history
             .filter { it.id != "welcome" }
-            .takeLast(8)
+            .takeLast(if (isCompactMode) 4 else 8)
+            .map { msg ->
+                if (isCompactMode && msg.content.length > 700) {
+                    msg.copy(content = "${msg.content.take(697)}...")
+                } else {
+                    msg
+                }
+            }
 
-        val effectiveSystemPrompt = if (!systemPrompt.contains("Memória aprendida", ignoreCase = true)) {
+        val rawSystemPrompt = if (!systemPrompt.contains("Memória aprendida", ignoreCase = true)) {
             val learnedBlock = runCatching { preferencesManager.formatMemoriesForPrompt() }.getOrDefault("")
             if (learnedBlock.isNotBlank()) {
                 if (systemPrompt.isBlank()) learnedBlock else "$systemPrompt\n\n$learnedBlock"
@@ -684,11 +835,23 @@ class GeminiDirectService @Inject constructor(
             systemPrompt
         }
 
+        val effectiveSystemPrompt = if (isCompactMode && rawSystemPrompt.length > 2200) {
+            val stateIdx = rawSystemPrompt.indexOf("Estado atual (24h):")
+            if (stateIdx > 0) {
+                val statePart = rawSystemPrompt.substring(stateIdx).take(1400)
+                "Você é Leni, copiloto metabólico. Seja conciso e use as tools disponíveis.\n\n$statePart"
+            } else {
+                rawSystemPrompt.take(2200)
+            }
+        } else {
+            rawSystemPrompt
+        }
+
         val messages = mutableListOf<OpenAiMessage>()
         messages += OpenAiMessage(role = "system", content = JsonPrimitive(effectiveSystemPrompt))
 
-        filteredHistory.forEachIndexed { index, msg ->
-            val isLast = index == filteredHistory.lastIndex
+        rawFiltered.forEachIndexed { index, msg ->
+            val isLast = index == rawFiltered.lastIndex
             val role = if (msg.role == "model" || msg.role == "assistant") "assistant" else "user"
             val contentElement: JsonElement = if (isLast && role == "user" && attachment != null && attachment.exists() && !isKeylessPollinations) {
                 val b64 = encodeCompressedImage(attachment)
@@ -710,8 +873,17 @@ class GeminiDirectService @Inject constructor(
             messages += OpenAiMessage(role = role, content = contentElement)
         }
 
-        if (filteredHistory.isEmpty()) {
+        if (rawFiltered.isEmpty()) {
             messages += OpenAiMessage(role = "user", content = JsonPrimitive("Olá"))
+        }
+
+        if (isCompactMode && tools != null) {
+            val estimated = json.encodeToString(
+                OpenAiChatRequest(model = resolvedModel, messages = messages, tools = tools)
+            ).length
+            if (estimated > 14_800) {
+                tools = null
+            }
         }
 
         val executedLabels = mutableListOf<String>()

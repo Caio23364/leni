@@ -8,6 +8,7 @@ import com.libre.metabolic.BuildConfig
 import com.libre.metabolic.data.local.db.ChatDao
 import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.GlucoseDao
+import com.libre.metabolic.data.local.db.InsightDao
 import com.libre.metabolic.data.local.db.InsulinDao
 import com.libre.metabolic.data.local.db.MealDao
 import com.libre.metabolic.data.local.db.MetabolicDatabase
@@ -157,6 +158,37 @@ object NetworkAndDbModule {
         }
     }
 
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `insights` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `title` TEXT,
+                    `text` TEXT NOT NULL,
+                    `type` TEXT NOT NULL,
+                    `source` TEXT NOT NULL,
+                    `ruleKey` TEXT NOT NULL,
+                    `patternInsightId` INTEGER,
+                    `optionsJson` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `chosenAction` TEXT,
+                    `feedbackNote` TEXT,
+                    `createdAtMs` INTEGER NOT NULL,
+                    `updatedAtMs` INTEGER NOT NULL,
+                    `expiresAtMs` INTEGER
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_insights_status_createdAtMs` ON `insights` (`status`, `createdAtMs`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_insights_ruleKey` ON `insights` (`ruleKey`)"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MetabolicDatabase {
@@ -170,7 +202,8 @@ object NetworkAndDbModule {
                 MIGRATION_3_4,
                 MIGRATION_4_5,
                 MIGRATION_5_6,
-                MIGRATION_6_7
+                MIGRATION_6_7,
+                MIGRATION_7_8
             )
             .build()
     }
@@ -195,6 +228,9 @@ object NetworkAndDbModule {
 
     @Provides
     fun provideChatDao(db: MetabolicDatabase): ChatDao = db.chatDao()
+
+    @Provides
+    fun provideInsightDao(db: MetabolicDatabase): InsightDao = db.insightDao()
 }
 
 @Module

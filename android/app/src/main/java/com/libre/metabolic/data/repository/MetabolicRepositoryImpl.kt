@@ -12,6 +12,8 @@ import com.libre.metabolic.data.local.db.ContextEventDao
 import com.libre.metabolic.data.local.db.ContextEventEntity
 import com.libre.metabolic.data.local.db.GlucoseDao
 import com.libre.metabolic.data.local.db.GlucoseEntity
+import com.libre.metabolic.data.local.db.InsightDao
+import com.libre.metabolic.data.local.db.InsightEntity
 import com.libre.metabolic.data.local.db.InsulinDao
 import com.libre.metabolic.data.local.db.InsulinEntity
 import com.libre.metabolic.data.local.db.MealDao
@@ -33,6 +35,8 @@ import com.libre.metabolic.domain.model.ChatSession
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
 import com.libre.metabolic.domain.model.GlucoseTrend
+import com.libre.metabolic.domain.model.InsightActionReceipt
+import com.libre.metabolic.domain.model.InsightDecision
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.InsulinCatalog
 import com.libre.metabolic.domain.model.InsulinCatalogEntry
@@ -42,6 +46,7 @@ import com.libre.metabolic.domain.model.InsulinMarker
 import com.libre.metabolic.domain.model.MealMarker
 import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.model.TimelineEvent
+import com.libre.metabolic.domain.model.VetoedInsightInfo
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -51,8 +56,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +69,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -71,12 +79,21 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Serializable
+internal data class PeriodicInsightPayload(
+    val title: String? = null,
+    val topic_key: String? = null,
+    val type: String? = null,
+    val text: String = ""
+)
+
 @Singleton
 class MetabolicRepositoryImpl @Inject constructor(
     private val glucoseDao: GlucoseDao,
     private val mealDao: MealDao,
     private val insulinDao: InsulinDao,
     private val contextEventDao: ContextEventDao,
+    private val insightDao: InsightDao,
     private val profileDao: ProfileDao,
     private val chatDao: ChatDao,
     private val healthConnectManager: HealthConnectManager,
@@ -90,12 +107,101 @@ class MetabolicRepositoryImpl @Inject constructor(
     private val json: Json
 ) : MetabolicRepository {
 
+    companion object {
+        private val RECURRING_PATTERN_IDS = setOf(0L, 1L, 888001L, 888002L, 888003L, 999999L)
+        private const val RECURRING_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+
+        fun normalizeTopicKey(rawTopic: String?, fallbackText: String): String {
+            val base = rawTopic?.trim().takeIf { !it.isNullOrBlank() }
+                ?: fallbackText.trim().split(Regex("\\s+")).take(6).joinToString("_")
+            val ascii = Normalizer.normalize(base.lowercase(), Normalizer.Form.NFD)
+                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            return ascii
+                .replace(Regex("[^a-z0-9]+"), "_")
+                .trim('_')
+                .take(48)
+                .ifBlank { "ai_insight" }
+        }
+
+        fun normalizeTextKey(raw: String): String {
+            val ascii = Normalizer.normalize(raw.trim().lowercase(), Normalizer.Form.NFD)
+                .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            return ascii.replace(Regex("\\s+"), " ").trim()
+        }
+
+        fun isInsightVetoed(
+            vetoedList: List<InsightEntity>,
+            ruleKey: String,
+            text: String,
+            title: String? = null
+        ): Boolean {
+            if (vetoedList.isEmpty()) return false
+            val normRule = normalizeTopicKey(ruleKey, text)
+            val normText = normalizeTextKey(text)
+            val normTitle = normalizeTextKey(title.orEmpty())
+            val combined = "$normTitle $normText".trim()
+
+            return vetoedList.any { veto ->
+                val vetoRule = veto.ruleKey.trim()
+                val vetoText = normalizeTextKey(veto.text)
+                if (vetoRule.isNotBlank() && vetoRule.equals(normRule, ignoreCase = true)) {
+                    return@any true
+                }
+                if (vetoText.isNotBlank() && vetoText == normText) {
+                    return@any true
+                }
+                if (vetoRule.length >= 6) {
+                    val tokens = vetoRule.split('_').filter { it.length >= 4 }
+                    if (tokens.size >= 2 && tokens.all { combined.contains(it) }) {
+                        return@any true
+                    }
+                }
+                false
+            }
+        }
+
+        internal fun parsePeriodicAiInsightPayload(rawText: String, json: Json): PeriodicInsightPayload {
+            val cleaned = rawText.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val parsed = runCatching { json.decodeFromString<PeriodicInsightPayload>(cleaned) }.getOrNull()
+            return if (parsed != null && parsed.text.isNotBlank()) {
+                parsed
+            } else {
+                PeriodicInsightPayload(text = cleaned)
+            }
+        }
+    }
+
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         .withZone(ZoneId.systemDefault())
 
     override fun observeLatestReadings(): Flow<List<GlucoseReading>> {
         return glucoseDao.observeAll().map { entities ->
             entities.map { it.toDomain() }
+        }
+    }
+
+    override fun observeActiveInsightsSignal(): Flow<Int> {
+        return insightDao.observeActiveInsights().map { list ->
+            list.fold(list.size) { acc, item -> 31 * acc + item.id.toInt() + item.updatedAtMs.toInt() }
+        }
+    }
+
+    override fun observeVetoedInsights(): Flow<List<VetoedInsightInfo>> {
+        return insightDao.observeVetoedInsights().map { list ->
+            list.map {
+                VetoedInsightInfo(
+                    id = it.id,
+                    title = it.title,
+                    text = it.text,
+                    ruleKey = it.ruleKey,
+                    source = it.source,
+                    updatedAtMs = it.updatedAtMs
+                )
+            }
         }
     }
 
@@ -232,11 +338,16 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun getInsights(): Result<List<InsightItem>> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
-                val since72h = Instant.now().minus(72, ChronoUnit.HOURS).toEpochMilli()
                 val uiConfig = preferencesManager.getUiCustomization()
                 if (!uiConfig.patternInsightsModuleEnabled) {
                     return@coroutineScope emptyList()
                 }
+                val nowMs = System.currentTimeMillis()
+                val since72h = Instant.ofEpochMilli(nowMs).minus(72, ChronoUnit.HOURS).toEpochMilli()
+
+                val activeAiDeferred = async { insightDao.getActiveInsights() }
+                val vetoedDeferred = async { insightDao.getVetoedInsights() }
+                val suppressionsDeferred = async { insightDao.getActiveSuppressions(nowMs) }
                 val glucoseDeferred = async { glucoseDao.getAllValidReadingsSince(since72h).map { it.toDomain() } }
                 val mealsDeferred = async { mealDao.getMealsSince(since72h).map { it.toDomain() } }
                 val insulinsDeferred = async { insulinDao.getInsulinsSince(since72h).map { it.toDomain() } }
@@ -246,14 +357,260 @@ class MetabolicRepositoryImpl @Inject constructor(
                     else com.libre.metabolic.data.health.PhysiologicalContext()
                 }
 
-                PatternEngine.getAllInsights(
+                val vetoedList = vetoedDeferred.await()
+                val vetoedRules = vetoedList.map { it.ruleKey.lowercase() }.filter { it.isNotBlank() }.toSet()
+                val suppressedPatternIds = suppressionsDeferred.await()
+                    .filter { it.source == "pattern" && it.patternInsightId != null }
+                    .mapNotNull { it.patternInsightId }
+                    .toSet()
+
+                val aiItems = activeAiDeferred.await()
+                    .filterNot { isInsightVetoed(vetoedList, it.ruleKey, it.text, it.title) }
+                    .map { it.toDomainInsight() }
+
+                val rawPatternInsights = PatternEngine.getAllInsights(
                     glucose = glucoseDeferred.await(),
                     meals = mealsDeferred.await(),
                     insulins = insulinsDeferred.await(),
                     physio = physioDeferred.await()
                 )
+                val filteredPatternInsights = rawPatternInsights.filterNot { item ->
+                    val ruleVetoed = item.ruleKey.isNotBlank() && item.ruleKey.lowercase() in vetoedRules
+                    val instanceSuppressed = item.id in suppressedPatternIds
+                    ruleVetoed || instanceSuppressed
+                }
+
+                aiItems + filteredPatternInsights
             }
         }
+    }
+
+    override suspend fun respondToInsight(
+        insight: InsightItem,
+        decision: InsightDecision,
+        chosenOption: String?,
+        note: String?
+    ): Result<InsightActionReceipt> = withContext(Dispatchers.IO) {
+        runCatching {
+            val nowMs = System.currentTimeMillis()
+            val statusStr = decision.name
+            val chosenLabel = when (decision) {
+                InsightDecision.ACCEPTED -> chosenOption?.trim()?.takeIf { it.isNotBlank() } ?: "👍 Ok"
+                InsightDecision.DENIED -> chosenOption?.trim()?.takeIf { it.isNotBlank() } ?: "❌ Negado"
+                InsightDecision.VETOED -> "🚫 Vetado"
+                InsightDecision.CANCELLED -> "Cancelado"
+            }
+            val expiresAtMs = when {
+                decision == InsightDecision.VETOED -> null
+                insight.storageId == null && insight.id in RECURRING_PATTERN_IDS -> nowMs + RECURRING_COOLDOWN_MS
+                else -> null
+            }
+
+            val storageId = insight.storageId
+            val existingRow = if (storageId != null) insightDao.getById(storageId) else null
+            val entityId = if (existingRow != null) {
+                insightDao.update(
+                    existingRow.copy(
+                        status = statusStr,
+                        chosenAction = chosenLabel,
+                        feedbackNote = note?.trim()?.takeIf { it.isNotBlank() } ?: existingRow.feedbackNote,
+                        updatedAtMs = nowMs,
+                        expiresAtMs = expiresAtMs
+                    )
+                )
+                existingRow.id
+            } else {
+                val ruleKey = insight.ruleKey.ifBlank { normalizeTopicKey(insight.title, insight.text) }
+                insightDao.insert(
+                    InsightEntity(
+                        title = insight.title,
+                        text = insight.text,
+                        type = insight.type,
+                        source = insight.source,
+                        ruleKey = ruleKey,
+                        patternInsightId = if (insight.source == "pattern") insight.id else null,
+                        optionsJson = json.encodeToString(insight.options),
+                        status = statusStr,
+                        chosenAction = chosenLabel,
+                        feedbackNote = note?.trim()?.takeIf { it.isNotBlank() },
+                        createdAtMs = insight.createdAtMs ?: nowMs,
+                        updatedAtMs = nowMs,
+                        expiresAtMs = expiresAtMs
+                    )
+                )
+            }
+
+            val contextEventId = when (decision) {
+                InsightDecision.ACCEPTED -> if (insight.id != 0L) {
+                    contextEventDao.insert(
+                        ContextEventEntity(
+                            timestampEpochMs = nowMs,
+                            insightId = entityId,
+                            eventType = chosenLabel,
+                            description = insight.text,
+                            alertPrompt = insight.text
+                        )
+                    )
+                } else null
+                InsightDecision.DENIED -> contextEventDao.insert(
+                    ContextEventEntity(
+                        timestampEpochMs = nowMs,
+                        insightId = entityId,
+                        eventType = "❌ Insight negado",
+                        description = insight.text,
+                        alertPrompt = insight.text
+                    )
+                )
+                InsightDecision.VETOED -> contextEventDao.insert(
+                    ContextEventEntity(
+                        timestampEpochMs = nowMs,
+                        insightId = entityId,
+                        eventType = "🚫 Insight vetado",
+                        description = insight.text,
+                        alertPrompt = insight.text
+                    )
+                )
+                InsightDecision.CANCELLED -> null
+            }
+
+            InsightActionReceipt(
+                insightEntityId = entityId,
+                patternInsightId = if (existingRow == null && insight.source == "pattern") insight.id else null,
+                wasExistingRow = existingRow != null,
+                previousStatus = existingRow?.status,
+                previousChosenAction = existingRow?.chosenAction,
+                previousExpiresAtMs = existingRow?.expiresAtMs,
+                contextEventId = contextEventId
+            )
+        }
+    }
+
+    override suspend fun undoInsightResponse(receipt: InsightActionReceipt): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                receipt.contextEventId?.let { contextEventDao.deleteById(it) }
+                if (receipt.wasExistingRow) {
+                    insightDao.getById(receipt.insightEntityId)?.let { current ->
+                        insightDao.update(
+                            current.copy(
+                                status = receipt.previousStatus ?: "ACTIVE",
+                                chosenAction = receipt.previousChosenAction,
+                                updatedAtMs = System.currentTimeMillis(),
+                                expiresAtMs = receipt.previousExpiresAtMs
+                            )
+                        )
+                    }
+                } else {
+                    insightDao.deleteById(receipt.insightEntityId)
+                }
+                Unit
+            }
+        }
+
+    override suspend fun restoreVetoedInsight(insightEntityId: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                insightDao.deleteById(insightEntityId)
+                Unit
+            }
+        }
+
+    override suspend fun createAiInsight(
+        title: String?,
+        text: String,
+        type: String,
+        topicKey: String?,
+        options: List<String>,
+        source: String
+    ): Result<InsightItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanText = text.trim()
+            require(cleanText.isNotBlank()) { "Texto do insight não pode estar vazio." }
+
+            val cleanTitle = title?.trim()?.takeIf { it.isNotBlank() }?.take(64)
+            val safeType = when (type.trim().lowercase()) {
+                "warning", "alerta" -> "warning"
+                "question", "pergunta" -> "question"
+                else -> "info"
+            }
+            val safeRuleKey = normalizeTopicKey(topicKey ?: cleanTitle, cleanText)
+            val vetoedList = insightDao.getVetoedInsights()
+            if (isInsightVetoed(vetoedList, safeRuleKey, cleanText, cleanTitle)) {
+                throw IllegalStateException("VETOED:$safeRuleKey")
+            }
+
+            val normIncoming = normalizeTextKey(cleanText)
+            val nowMs = System.currentTimeMillis()
+            val twelveHoursAgo = nowMs - 12L * 3_600_000L
+            val existingActive = insightDao.getActiveInsights().firstOrNull { active ->
+                (safeRuleKey.isNotBlank() && active.ruleKey == safeRuleKey && active.createdAtMs >= twelveHoursAgo) ||
+                    normalizeTextKey(active.text) == normIncoming
+            }
+            if (existingActive != null) {
+                return@runCatching existingActive.toDomainInsight()
+            }
+
+            val defaultOpt = if (java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)) {
+                listOf("👍 Ok", "📝 Anotar detalhe")
+            } else {
+                listOf("👍 Ok", "📝 Add note")
+            }
+            val cleanOptions = options.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(3)
+                .ifEmpty { defaultOpt }
+
+            val entity = InsightEntity(
+                title = cleanTitle,
+                text = cleanText,
+                type = safeType,
+                source = source,
+                ruleKey = safeRuleKey,
+                patternInsightId = null,
+                optionsJson = json.encodeToString(cleanOptions),
+                status = "ACTIVE",
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs
+            )
+            val insertedId = insightDao.insert(entity)
+            entity.copy(id = insertedId).toDomainInsight()
+        }
+    }
+
+    override suspend fun getInsightGuidanceForAiPrompt(): String = withContext(Dispatchers.IO) {
+        val vetoed = insightDao.getVetoedInsights().take(12)
+        val denied = insightDao.getRecentDeniedInsights().take(8)
+        if (vetoed.isEmpty() && denied.isEmpty()) return@withContext ""
+        buildString {
+            if (vetoed.isNotEmpty()) {
+                appendLine("Tópicos/insights VETADOS pelo usuário (NUNCA gere insights ou sugestões sobre estes temas):")
+                vetoed.forEach { v ->
+                    val label = v.title?.takeIf { it.isNotBlank() } ?: v.ruleKey.ifBlank { "tópico" }
+                    appendLine("- [$label / ${v.ruleKey}]: ${v.text.take(120)}")
+                }
+            }
+            if (denied.isNotEmpty()) {
+                appendLine("Insights NEGADOS recentemente pelo usuário (evite repetir estas premissas):")
+                denied.forEach { d ->
+                    appendLine("- ${d.text.take(120)}")
+                }
+            }
+        }.trimEnd()
+    }
+
+    private fun InsightEntity.toDomainInsight(): InsightItem {
+        val parsedOptions = runCatching {
+            json.decodeFromString<List<String>>(optionsJson)
+        }.getOrDefault(emptyList()).ifEmpty { listOf("👍 Ok") }
+        return InsightItem(
+            id = -id,
+            type = type,
+            text = text,
+            options = parsedOptions,
+            title = title,
+            source = source,
+            ruleKey = ruleKey,
+            storageId = id,
+            createdAtMs = createdAtMs
+        )
     }
 
     override suspend fun getTimeline(): Result<List<TimelineEvent>> = withContext(Dispatchers.IO) {
@@ -578,6 +935,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                     appendLine("Memória aprendida sobre este usuário (use com naturalidade):")
                     memories.forEach { appendLine("- $it") }
                 }
+                val insightGuidance = getInsightGuidanceForAiPrompt()
+                val insightGuidanceBlock = if (insightGuidance.isBlank()) "" else "\n$insightGuidance"
 
                 val isPt = java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)
                 val languageDirective = if (isPt) {
@@ -605,6 +964,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Use `configure_insulin_regimen` para trocar a insulina rápida/bolus ou basal (por nome/marca), definir dose basal diária fixa, volume do frasco/caneta ou marcar que uma nova caneta foi aberta hoje.
                     - Use `update_alerts_and_calculator` para ajustar alertas de hipo/hiper e padrões da calculadora (ICR, FSI, glicemia alvo).
                     - Use `save_ai_memory` sempre que o usuário compartilhar uma preferência, rotina, alimento favorito ou padrão importante que valha lembrar nas próximas conversas e no Modo Live.
+                    - Use `create_insight` quando, após analisar os dados metabólicos, identificar um padrão, correlação ou observação relevante que mereça aparecer como card de Insight na tela inicial (respeite sempre os tópicos vetados pelo usuário).
                     Nunca afirme ter registrado ou alterado algo sem antes executar a tool correspondente. Nunca prescreva doses médicas — apenas estimativas educacionais.
 
                     Estado atual (24h):
@@ -614,23 +974,88 @@ class MetabolicRepositoryImpl @Inject constructor(
                     - Insulina Rápida / Bolus do usuário: $rapidSummary
                     - Insulina Basal do usuário: $basalSummary
                     - TIR 24h: ${metrics.tir}% | TITR (70-140): ${metrics.titr}% | GRI: ${metrics.gri} (Zona ${metrics.griZone}) | Média: ${metrics.mean} mg/dL | CV: ${metrics.cv}%
-                    - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1fh".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
+                    - Sono recente: ${physio.sleepHoursLastNight?.let { "%.1f".format(it) } ?: "--"} | Passos 24h: ${physio.stepsCount} | FC média: ${physio.avgHeartRateBpm?.toInt() ?: "--"} bpm | Exercício 24h: ${physio.recentExerciseMinutes} min | HRV: ${physio.avgHrvMs?.toInt() ?: "--"} ms
                     - Perfil físico: Idade ${profile.age ?: "--"} anos | Peso ${profile.weight ?: "--"} kg | Altura ${profile.heightCm ?: "--"} cm | IMC ${MetabolicProfile(profile.targetMin, profile.targetMax, profile.age, profile.weight, profile.heightCm).bmi ?: "--"}
                     $photoGuidance
-                    $tacoContext$memoriesBlock
+                    $tacoContext$memoriesBlock$insightGuidanceBlock
                 """.trimIndent()
 
-                geminiDirectService.generateReplyWithTools(
+                generateWithProviderFallback(
                     apiKey = apiKey,
                     model = model,
                     baseUrl = baseUrl,
                     systemPrompt = systemPrompt,
                     history = history,
                     attachment = attachment,
-                    toolExecutor = { name, args -> executeChatTool(name, args) }
+                    enableTools = true
                 )
             }
         }
+
+    private suspend fun generateWithProviderFallback(
+        apiKey: String,
+        model: String,
+        baseUrl: String,
+        systemPrompt: String,
+        history: List<ChatMessage>,
+        attachment: File? = null,
+        enableTools: Boolean = true
+    ): Result<ChatReply> {
+        val activePreset = preferencesManager.getAiProviderPreset()
+        val autoFallback = preferencesManager.aiAutoFallbackFlow.first()
+        val executor: suspend (String, JsonObject?) -> ToolExecutionResult = { name, args ->
+            executeChatTool(name, args)
+        }
+
+        val primaryResult = geminiDirectService.generateReplyWithTools(
+            apiKey = apiKey,
+            model = model,
+            baseUrl = baseUrl,
+            systemPrompt = systemPrompt,
+            history = history,
+            attachment = attachment,
+            enableTools = enableTools,
+            toolExecutor = executor
+        )
+
+        if (primaryResult.isSuccess || !autoFallback) {
+            return primaryResult
+        }
+
+        val candidates = com.libre.metabolic.data.local.AiProviderPreset.entries
+            .filter { it != activePreset }
+            .filter { attachment == null || it.supportsVision }
+            .mapNotNull { preset ->
+                val key = preferencesManager.getApiKeyForPreset(preset)
+                if (key.isNotBlank() || !preset.requiresApiKey) {
+                    Triple(preset, key, preset.defaultModel)
+                } else {
+                    null
+                }
+            }
+
+        var finalResult = primaryResult
+        for ((fallbackPreset, fallbackKey, fallbackModel) in candidates) {
+            val attempt = geminiDirectService.generateReplyWithTools(
+                apiKey = fallbackKey,
+                model = fallbackModel,
+                baseUrl = fallbackPreset.defaultBaseUrl,
+                systemPrompt = systemPrompt,
+                history = history,
+                attachment = attachment,
+                enableTools = enableTools,
+                toolExecutor = executor
+            )
+            if (attempt.isSuccess) {
+                val reply = attempt.getOrThrow()
+                finalResult = Result.success(
+                    reply.copy(executedTools = (reply.executedTools + "🔄 Fallback: ${fallbackPreset.label}").distinct())
+                )
+                break
+            }
+        }
+        return finalResult
+    }
 
     override suspend fun runPeriodicAiInsightIfDue(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
@@ -640,7 +1065,8 @@ class MetabolicRepositoryImpl @Inject constructor(
             }
             val apiKey = preferencesManager.getGeminiApiKey().trim()
             val preset = preferencesManager.getAiProviderPreset()
-            if (apiKey.isBlank() && preset.requiresApiKey) {
+            val autoFallback = preferencesManager.aiAutoFallbackFlow.first()
+            if (apiKey.isBlank() && preset.requiresApiKey && !autoFallback) {
                 return@runCatching false
             }
 
@@ -671,13 +1097,19 @@ class MetabolicRepositoryImpl @Inject constructor(
             } else {
                 com.libre.metabolic.data.health.PhysiologicalContext()
             }
+            val insightGuidance = getInsightGuidanceForAiPrompt()
 
             val model = preferencesManager.getGeminiModel()
             val baseUrl = preferencesManager.getAiBaseUrl()
-            val sysPrompt = """
-                Você é o motor de insights periódicos (4h) do app Leni.
-                Gere um insight BREVE (2 a 3 frases objetivas em Português Brasileiro, sem cumprimentos e sem prescrever doses médicas) analisando a janela metabólica atual e apontando o padrão mais útil para o usuário.
-            """.trimIndent()
+            val sysPrompt = buildString {
+                appendLine("Você é o motor de insights periódicos (4h) do app Leni.")
+                appendLine("Gere um insight BREVE (2 a 3 frases objetivas em Português Brasileiro, sem cumprimentos e sem prescrever doses médicas) analisando a janela metabólica atual e apontando o padrão mais útil para o usuário.")
+                appendLine("Responda preferencialmente em JSON válido: {\"title\":\"título curto\",\"topic_key\":\"slug_snake_case\",\"type\":\"info|warning|question\",\"text\":\"insight conciso\"}.")
+                if (insightGuidance.isNotBlank()) {
+                    appendLine()
+                    appendLine(insightGuidance)
+                }
+            }.trim()
             val userSummaryPrompt = buildString {
                 appendLine("Resumo 24h após janela inicial de 48h:")
                 appendLine("- Leituras 24h: ${readings24h.size} | Média: ${metrics24h.mean} mg/dL | TIR: ${metrics24h.tir}% | TBR: ${metrics24h.hypo}% | TAR: ${metrics24h.hyper}% | CV: ${metrics24h.cv}% | GRI: ${metrics24h.gri} (${metrics24h.griZone})")
@@ -687,7 +1119,7 @@ class MetabolicRepositoryImpl @Inject constructor(
                 physio.sleepHoursLastNight?.let { appendLine("- Sono: ${"%.1f".format(it)}h | Passos: ${physio.stepsCount} | Exercício: ${physio.recentExerciseMinutes} min") }
             }
 
-            val reply = geminiDirectService.generateReplyWithTools(
+            val reply = generateWithProviderFallback(
                 apiKey = apiKey,
                 model = model,
                 baseUrl = baseUrl,
@@ -702,22 +1134,37 @@ class MetabolicRepositoryImpl @Inject constructor(
                 enableTools = false
             ).getOrThrow()
 
-            val cleanText = reply.text.trim()
-            if (cleanText.isNotBlank() && !cleanText.startsWith("⚠️")) {
-                preferencesManager.setLastAiInsightRunMs(nowMs)
-                contextEventDao.insert(
-                    ContextEventEntity(
-                        timestampEpochMs = nowMs,
-                        insightId = null,
-                        eventType = "🤖 Insight IA (4h)",
-                        description = if (cleanText.length > 180) "${cleanText.take(177)}..." else cleanText,
-                        alertPrompt = cleanText
-                    )
-                )
-                true
-            } else {
-                false
+            val cleanReply = reply.text.trim()
+            if (cleanReply.isBlank() || cleanReply.startsWith("⚠️")) {
+                return@runCatching false
             }
+
+            preferencesManager.setLastAiInsightRunMs(nowMs)
+            val parsed = parsePeriodicAiInsightPayload(cleanReply, json)
+            val createdResult = createAiInsight(
+                title = parsed.title,
+                text = parsed.text,
+                type = parsed.type ?: "info",
+                topicKey = parsed.topic_key,
+                source = "ai_periodic"
+            )
+            createdResult.fold(
+                onSuccess = { created ->
+                    contextEventDao.insert(
+                        ContextEventEntity(
+                            timestampEpochMs = nowMs,
+                            insightId = created.storageId,
+                            eventType = "🤖 Insight IA (4h)",
+                            description = if (created.text.length > 180) "${created.text.take(177)}..." else created.text,
+                            alertPrompt = created.text
+                        )
+                    )
+                    true
+                },
+                onFailure = {
+                    false
+                }
+            )
         }
     }
 
@@ -1198,6 +1645,57 @@ class MetabolicRepositoryImpl @Inject constructor(
                             put("fact", fact)
                         },
                         label = "🧠 Aprendido"
+                    )
+                }
+            }
+            "create_insight" -> {
+                val title = args?.get("title")?.jsonPrimitive?.contentOrNull?.trim()
+                val text = args?.get("text")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val type = args?.get("type")?.jsonPrimitive?.contentOrNull?.trim() ?: "info"
+                val topicKey = args?.get("topic_key")?.jsonPrimitive?.contentOrNull?.trim()
+                val options = (args?.get("options") as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+                    .orEmpty()
+
+                if (text.isBlank()) {
+                    ToolExecutionResult(buildJsonObject { put("error", "text vazio") })
+                } else {
+                    createAiInsight(
+                        title = title,
+                        text = text,
+                        type = type,
+                        topicKey = topicKey,
+                        options = options,
+                        source = "ai"
+                    ).fold(
+                        onSuccess = { created ->
+                            ToolExecutionResult(
+                                output = buildJsonObject {
+                                    put("status", "created")
+                                    put("id", created.storageId ?: created.id)
+                                    put("title", created.title.orEmpty())
+                                    put("topic_key", created.ruleKey)
+                                    put("type", created.type)
+                                },
+                                label = "💡 Insight criado"
+                            )
+                        },
+                        onFailure = { err ->
+                            val msg = err.message.orEmpty()
+                            if (msg.startsWith("VETOED:")) {
+                                val vetoedKey = msg.removePrefix("VETOED:")
+                                ToolExecutionResult(
+                                    output = buildJsonObject {
+                                        put("status", "blocked_by_veto")
+                                        put("topic_key", vetoedKey)
+                                        put("message", "O usuário vetou insights sobre este tópico.")
+                                    },
+                                    label = "🚫 Tópico vetado"
+                                )
+                            } else {
+                                ToolExecutionResult(buildJsonObject { put("error", msg.ifBlank { "Erro ao criar insight" }) })
+                            }
+                        }
                     )
                 }
             }

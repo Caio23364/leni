@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.libre.metabolic.R
+import com.libre.metabolic.domain.model.InsightDecision
 import com.libre.metabolic.domain.model.TimeRangeFilter
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.ui.components.BannerAlert
@@ -95,11 +102,39 @@ fun HomeScreen(viewModel: HomeViewModel) {
         viewModel.refreshAll()
     }
 
-    PullToRefreshBox(
-        isRefreshing = state.isSyncing,
-        onRefresh = viewModel::performSync,
-        modifier = Modifier.fillMaxSize()
-    ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val denyMsg = stringResource(R.string.insight_feedback_denied)
+    val vetoMsg = stringResource(R.string.insight_feedback_vetoed)
+    val cancelMsg = stringResource(R.string.insight_feedback_cancelled)
+    val undoLabel = stringResource(R.string.action_undo)
+
+    LaunchedEffect(state.pendingUndoReceipt, state.pendingUndoDecision) {
+        val decision = state.pendingUndoDecision ?: return@LaunchedEffect
+        if (state.pendingUndoReceipt == null) return@LaunchedEffect
+        val message = when (decision) {
+            InsightDecision.DENIED -> denyMsg
+            InsightDecision.VETOED -> vetoMsg
+            InsightDecision.CANCELLED -> cancelMsg
+            InsightDecision.ACCEPTED -> return@LaunchedEffect
+        }
+        val result = snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = undoLabel,
+            duration = SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoLastInsightDecision()
+        } else {
+            viewModel.clearPendingInsightUndo()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = state.isSyncing,
+            onRefresh = viewModel::performSync,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -189,10 +224,13 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
                     "insights" -> {
                         if (uiConfig.patternInsightsModuleEnabled && state.insights.isNotEmpty()) {
-                            items(state.insights, key = { "insight_${it.id}" }) { insight ->
+                            items(state.insights, key = { "insight_${it.source}_${it.id}" }) { insight ->
                                 InsightCardItem(
                                     insight = insight,
-                                    onOptionClick = { opt -> viewModel.answerInsight(insight, opt) }
+                                    onOptionClick = { opt -> viewModel.answerInsight(insight, opt) },
+                                    onDenyClick = { viewModel.denyInsight(insight) },
+                                    onVetoClick = { viewModel.vetoInsight(insight) },
+                                    onCancelClick = { viewModel.cancelInsight(insight) }
                                 )
                             }
                         }
@@ -275,6 +313,13 @@ fun HomeScreen(viewModel: HomeViewModel) {
             }
         }
         }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(12.dp)
+        )
     }
 
     selectedTimelineEvent?.let { ev ->

@@ -5,9 +5,11 @@ import androidx.glance.appwidget.updateAll
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.libre.metabolic.data.local.PreferencesManager
@@ -56,8 +58,9 @@ class GlucoseSyncWorker @AssistedInject constructor(
 
             GlucoseGlanceWidget().updateAll(applicationContext)
 
-            // Re-arm the 6-minute background loop while a remote CGM sensor is active
-            scheduleNextSixMinuteSync(applicationContext, enabled = libreOn || nsOn)
+            // Re-arm the 6-minute background loop while a remote CGM sensor is active,
+            // or keep the 15-minute periodic sync active for Health Connect / 4h AI checks.
+            syncSchedule(applicationContext, hasCgmSensor = libreOn || nsOn)
 
             Result.success()
         } catch (e: Exception) {
@@ -67,6 +70,24 @@ class GlucoseSyncWorker @AssistedInject constructor(
 
     companion object {
         const val SIX_MINUTE_WORK_NAME = "metabolic_glucose_6m_sync"
+        const val PERIODIC_WORK_NAME = "metabolic_glucose_sync"
+
+        fun syncSchedule(context: Context, hasCgmSensor: Boolean) {
+            val workManager = WorkManager.getInstance(context)
+            if (hasCgmSensor) {
+                workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
+                scheduleNextSixMinuteSync(context, enabled = true)
+            } else {
+                scheduleNextSixMinuteSync(context, enabled = false)
+                val request = PeriodicWorkRequestBuilder<GlucoseSyncWorker>(15, TimeUnit.MINUTES)
+                    .build()
+                workManager.enqueueUniquePeriodicWork(
+                    PERIODIC_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+            }
+        }
 
         fun scheduleNextSixMinuteSync(context: Context, enabled: Boolean) {
             val workManager = WorkManager.getInstance(context)
@@ -74,7 +95,7 @@ class GlucoseSyncWorker @AssistedInject constructor(
                 workManager.cancelUniqueWork(SIX_MINUTE_WORK_NAME)
                 return
             }
-            workManager.cancelUniqueWork("metabolic_glucose_sync")
+            workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

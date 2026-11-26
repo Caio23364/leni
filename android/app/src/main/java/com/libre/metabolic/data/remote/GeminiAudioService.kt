@@ -524,7 +524,7 @@ class GeminiAudioService @Inject constructor(
                     } else {
                         appendLine("The app language is English. Start and respond in English unless the user speaks another language.")
                     }
-                    appendLine("Respond concisely and avoid markdown formatting in voice responses. You have access to tools to log meals, insulin, calibrations, context events, query TACO/Open Food Facts, and update user settings.")
+                    appendLine("Respond concisely and avoid markdown formatting in voice responses. You have access to tools to log meals, insulin, calibrations, context events, query TACO/Open Food Facts, update user settings, and create_insight to publish key metabolic insights to the Home screen (always honor user vetoes).")
                     if (metabolicContext.isNotBlank()) {
                         appendLine()
                         appendLine("Current metabolic context:")

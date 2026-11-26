@@ -10,20 +10,42 @@ import com.libre.metabolic.domain.model.ChatReply
 import com.libre.metabolic.domain.model.ChatSession
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.InsightActionReceipt
+import com.libre.metabolic.domain.model.InsightDecision
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.InsulinConsumptionReport
 import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.domain.model.TimelineEvent
+import com.libre.metabolic.domain.model.VetoedInsightInfo
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 interface MetabolicRepository {
     fun observeLatestReadings(): Flow<List<GlucoseReading>>
+    fun observeActiveInsightsSignal(): Flow<Int>
+    fun observeVetoedInsights(): Flow<List<VetoedInsightInfo>>
     suspend fun getDashboard(): Result<DashboardState>
     suspend fun getActiveInsulin(): Result<ActiveInsulin>
     suspend fun getInsulinConsumption(): Result<InsulinConsumptionReport>
     suspend fun getChartData(): Result<ChartData>
     suspend fun getInsights(): Result<List<InsightItem>>
+    suspend fun respondToInsight(
+        insight: InsightItem,
+        decision: InsightDecision,
+        chosenOption: String? = null,
+        note: String? = null
+    ): Result<InsightActionReceipt>
+    suspend fun undoInsightResponse(receipt: InsightActionReceipt): Result<Unit>
+    suspend fun restoreVetoedInsight(insightEntityId: Long): Result<Unit>
+    suspend fun createAiInsight(
+        title: String?,
+        text: String,
+        type: String = "info",
+        topicKey: String? = null,
+        options: List<String> = emptyList(),
+        source: String = "ai"
+    ): Result<InsightItem>
+    suspend fun getInsightGuidanceForAiPrompt(): String
     suspend fun getTimeline(): Result<List<TimelineEvent>>
     suspend fun syncLibre(): Result<Unit>
     suspend fun runPeriodicAiInsightIfDue(): Result<Boolean>

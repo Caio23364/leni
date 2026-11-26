@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.combine
 import com.libre.metabolic.domain.model.ChartData
 import com.libre.metabolic.domain.model.DashboardState
 import com.libre.metabolic.domain.model.GlucoseReading
+import com.libre.metabolic.domain.model.InsightActionReceipt
+import com.libre.metabolic.domain.model.InsightDecision
 import com.libre.metabolic.domain.model.InsightItem
 import com.libre.metabolic.domain.model.TimeRangeFilter
 import com.libre.metabolic.domain.model.TimelineEvent
@@ -42,6 +44,8 @@ data class HomeUiState(
     val insights: List<InsightItem> = emptyList(),
     val timeline: List<TimelineEvent> = emptyList(),
     val availableUpdate: AppUpdateInfo? = null,
+    val pendingUndoReceipt: InsightActionReceipt? = null,
+    val pendingUndoDecision: InsightDecision? = null,
     val errorMessage: String? = null
 )
 
@@ -54,7 +58,8 @@ class HomeViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
-    private val dismissedInsightIds = mutableSetOf<Long>()
+    private val locallyHandledPatternIds = mutableSetOf<Long>()
+    private val locallyHandledStorageIds = mutableSetOf<Long>()
 
     val isSickDayActive: StateFlow<Boolean> = preferencesManager.sickDayExpiresFlow
         .map { expires -> expires > System.currentTimeMillis() }
@@ -86,6 +91,32 @@ class HomeViewModel @Inject constructor(
         refreshAll()
         startSixMinuteSensorLoop()
         checkGithubUpdateIfEnabled()
+        observeAiInsightUpdates()
+    }
+
+    private fun observeAiInsightUpdates() {
+        viewModelScope.launch {
+            var isFirst = true
+            repository.observeActiveInsightsSignal().collectLatest {
+                if (isFirst) {
+                    isFirst = false
+                } else {
+                    repository.getInsights().onSuccess { list ->
+                        _uiState.update { state ->
+                            state.copy(insights = filterLocallyHandled(list))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun filterLocallyHandled(list: List<InsightItem>): List<InsightItem> {
+        return list.filterNot { item ->
+            val storageHandled = item.storageId != null && item.storageId in locallyHandledStorageIds
+            val patternHandled = item.storageId == null && item.id in locallyHandledPatternIds
+            storageHandled || patternHandled
+        }
     }
 
     private fun checkGithubUpdateIfEnabled() {
@@ -138,7 +169,7 @@ class HomeViewModel @Inject constructor(
             val insightsJob = launch {
                 repository.getInsights().onSuccess { list ->
                     _uiState.update {
-                        it.copy(insights = list.filterNot { item -> item.id in dismissedInsightIds })
+                        it.copy(insights = filterLocallyHandled(list))
                     }
                 }
             }
@@ -179,23 +210,70 @@ class HomeViewModel @Inject constructor(
     }
 
     fun answerInsight(insight: InsightItem, option: String) {
+        handleInsightDecision(insight, InsightDecision.ACCEPTED, chosenOption = option)
+    }
+
+    fun denyInsight(insight: InsightItem) {
+        handleInsightDecision(insight, InsightDecision.DENIED)
+    }
+
+    fun vetoInsight(insight: InsightItem) {
+        handleInsightDecision(insight, InsightDecision.VETOED)
+    }
+
+    fun cancelInsight(insight: InsightItem) {
+        handleInsightDecision(insight, InsightDecision.CANCELLED)
+    }
+
+    private fun handleInsightDecision(
+        insight: InsightItem,
+        decision: InsightDecision,
+        chosenOption: String? = null
+    ) {
         viewModelScope.launch {
-            dismissedInsightIds += insight.id
-            _uiState.update { state ->
-                state.copy(insights = state.insights.filterNot { it.id == insight.id })
+            if (insight.storageId != null) {
+                locallyHandledStorageIds += insight.storageId
+            } else {
+                locallyHandledPatternIds += insight.id
             }
-            if (insight.id != 0L) {
-                repository.recordContextEvent(
-                    insightId = insight.id,
-                    answer = option,
-                    description = insight.text,
-                    alertPrompt = insight.text
-                )
+            _uiState.update { state ->
+                state.copy(insights = state.insights.filterNot { it.id == insight.id && it.source == insight.source })
+            }
+            repository.respondToInsight(
+                insight = insight,
+                decision = decision,
+                chosenOption = chosenOption
+            ).onSuccess { receipt ->
+                _uiState.update {
+                    it.copy(
+                        pendingUndoReceipt = if (decision != InsightDecision.ACCEPTED) receipt else null,
+                        pendingUndoDecision = if (decision != InsightDecision.ACCEPTED) decision else null
+                    )
+                }
                 repository.getTimeline().onSuccess { list ->
                     _uiState.update { it.copy(timeline = list) }
                 }
+                repository.getInsights().onSuccess { list ->
+                    _uiState.update { it.copy(insights = filterLocallyHandled(list)) }
+                }
             }
         }
+    }
+
+    fun undoLastInsightDecision() {
+        val receipt = _uiState.value.pendingUndoReceipt ?: return
+        _uiState.update { it.copy(pendingUndoReceipt = null, pendingUndoDecision = null) }
+        viewModelScope.launch {
+            receipt.patternInsightId?.let { locallyHandledPatternIds -= it }
+            locallyHandledStorageIds -= receipt.insightEntityId
+            repository.undoInsightResponse(receipt).onSuccess {
+                refreshAll()
+            }
+        }
+    }
+
+    fun clearPendingInsightUndo() {
+        _uiState.update { it.copy(pendingUndoReceipt = null, pendingUndoDecision = null) }
     }
 
     fun calibrate(value: Double) {

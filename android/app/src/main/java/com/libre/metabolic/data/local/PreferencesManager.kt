@@ -162,10 +162,21 @@ class PreferencesManager @Inject constructor(
 ) {
     companion object {
         private val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        private val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
+        private val POLLINATIONS_API_KEY = stringPreferencesKey("pollinations_api_key")
+        private val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
         private val GEMINI_MODEL_KEY = stringPreferencesKey("gemini_model")
         private val AI_PROVIDER_PRESET_KEY = stringPreferencesKey("ai_provider_preset")
         private val AI_BASE_URL_KEY = stringPreferencesKey("ai_base_url")
+        private val AI_AUTO_FALLBACK_KEY = booleanPreferencesKey("ai_auto_fallback")
         private val LAST_AI_INSIGHT_RUN_MS_KEY = longPreferencesKey("last_ai_insight_run_ms")
+
+        private fun keyPrefForPreset(preset: AiProviderPreset): Preferences.Key<String> = when (preset) {
+            AiProviderPreset.GEMINI -> GEMINI_API_KEY
+            AiProviderPreset.OPENROUTER -> OPENROUTER_API_KEY
+            AiProviderPreset.POLLINATIONS -> POLLINATIONS_API_KEY
+            AiProviderPreset.CUSTOM -> CUSTOM_API_KEY
+        }
 
         private val LIBRE_ENABLED_KEY = booleanPreferencesKey("libre_enabled")
         private val LIBRE_EMAIL_KEY = stringPreferencesKey("libre_email")
@@ -215,6 +226,12 @@ class PreferencesManager @Inject constructor(
         private val DISCLAIMER_ACCEPTED_KEY = booleanPreferencesKey("disclaimer_accepted")
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         private val UPDATE_CHECK_ENABLED_KEY = booleanPreferencesKey("update_check_enabled")
+        private val AUTO_WEEKLY_BACKUP_ENABLED_KEY = booleanPreferencesKey("auto_weekly_backup_enabled")
+        private val BACKUP_RETENTION_COUNT_KEY = intPreferencesKey("backup_retention_count")
+        private val LAST_BACKUP_MS_KEY = longPreferencesKey("last_backup_ms")
+        private val LAST_BACKUP_SIZE_BYTES_KEY = longPreferencesKey("last_backup_size_bytes")
+        private val LAST_DB_OPTIMIZATION_MS_KEY = longPreferencesKey("last_db_optimization_ms")
+        private val LAST_DB_SAVED_BYTES_KEY = longPreferencesKey("last_db_saved_bytes")
 
         private val RAPID_INSULIN_NAME_KEY = stringPreferencesKey("insulin_rapid_name")
         private val RAPID_ONSET_MIN_KEY = intPreferencesKey("insulin_rapid_onset_min")
@@ -279,8 +296,19 @@ class PreferencesManager @Inject constructor(
 
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
     val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map {
-        CryptoBox.decrypt(it[GEMINI_API_KEY] ?: "")
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        val preset = AiProviderPreset.fromId(prefs[AI_PROVIDER_PRESET_KEY])
+        val specific = CryptoBox.decrypt(prefs[keyPrefForPreset(preset)] ?: "")
+        if (specific.isNotBlank() || preset != AiProviderPreset.OPENROUTER) specific
+        else CryptoBox.decrypt(prefs[GEMINI_API_KEY] ?: "")
+    }
+    val providerApiKeysFlow: Flow<Map<AiProviderPreset, String>> = context.dataStore.data.map { prefs ->
+        AiProviderPreset.entries.associateWith { preset ->
+            CryptoBox.decrypt(prefs[keyPrefForPreset(preset)] ?: "")
+        }
+    }
+    val aiAutoFallbackFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[AI_AUTO_FALLBACK_KEY] ?: true
     }
     val geminiModelFlow: Flow<String> = context.dataStore.data.map {
         it[GEMINI_MODEL_KEY] ?: AiProviderPreset.GEMINI.defaultModel
@@ -302,9 +330,53 @@ class PreferencesManager @Inject constructor(
     val updateCheckEnabledFlow: Flow<Boolean> = context.dataStore.data.map {
         it[UPDATE_CHECK_ENABLED_KEY] ?: true
     }
+    val autoWeeklyBackupEnabledFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[AUTO_WEEKLY_BACKUP_ENABLED_KEY] ?: true
+    }
+    val backupRetentionCountFlow: Flow<Int> = context.dataStore.data.map {
+        (it[BACKUP_RETENTION_COUNT_KEY] ?: 4).coerceIn(1, 12)
+    }
+    val lastBackupMsFlow: Flow<Long> = context.dataStore.data.map {
+        it[LAST_BACKUP_MS_KEY] ?: 0L
+    }
+    val lastBackupSizeBytesFlow: Flow<Long> = context.dataStore.data.map {
+        it[LAST_BACKUP_SIZE_BYTES_KEY] ?: 0L
+    }
+    val lastDbOptimizationMsFlow: Flow<Long> = context.dataStore.data.map {
+        it[LAST_DB_OPTIMIZATION_MS_KEY] ?: 0L
+    }
+    val lastDbSavedBytesFlow: Flow<Long> = context.dataStore.data.map {
+        it[LAST_DB_SAVED_BYTES_KEY] ?: 0L
+    }
 
     suspend fun setUpdateCheckEnabled(enabled: Boolean) {
         context.dataStore.edit { it[UPDATE_CHECK_ENABLED_KEY] = enabled }
+    }
+
+    suspend fun isWeeklyBackupEnabled(): Boolean = autoWeeklyBackupEnabledFlow.first()
+
+    suspend fun setAutoWeeklyBackupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[AUTO_WEEKLY_BACKUP_ENABLED_KEY] = enabled }
+    }
+
+    suspend fun getBackupRetentionCount(): Int = backupRetentionCountFlow.first()
+
+    suspend fun setBackupRetentionCount(count: Int) {
+        context.dataStore.edit { it[BACKUP_RETENTION_COUNT_KEY] = count.coerceIn(1, 12) }
+    }
+
+    suspend fun recordBackupRun(timestampMs: Long, sizeBytes: Long) {
+        context.dataStore.edit {
+            it[LAST_BACKUP_MS_KEY] = timestampMs
+            it[LAST_BACKUP_SIZE_BYTES_KEY] = sizeBytes.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun recordDbOptimizationRun(timestampMs: Long, savedBytes: Long) {
+        context.dataStore.edit {
+            it[LAST_DB_OPTIMIZATION_MS_KEY] = timestampMs
+            it[LAST_DB_SAVED_BYTES_KEY] = savedBytes.coerceAtLeast(0L)
+        }
     }
 
     suspend fun setTtsAutoRead(enabled: Boolean) {
@@ -467,13 +539,22 @@ class PreferencesManager @Inject constructor(
         setAiConfig(currentPreset.id, currentUrl, key, model)
     }
 
+    suspend fun setAiAutoFallback(enabled: Boolean) {
+        context.dataStore.edit { it[AI_AUTO_FALLBACK_KEY] = enabled }
+    }
+
+    suspend fun getApiKeyForPreset(preset: AiProviderPreset): String {
+        val prefs = context.dataStore.data.first()
+        return CryptoBox.decrypt(prefs[keyPrefForPreset(preset)] ?: "")
+    }
+
     suspend fun setAiConfig(presetId: String, baseUrl: String, key: String, model: String) {
         val preset = AiProviderPreset.fromId(presetId)
         val cleanUrl = baseUrl.trim().trimEnd('/').ifBlank { preset.defaultBaseUrl }
         context.dataStore.edit {
             it[AI_PROVIDER_PRESET_KEY] = preset.id
             it[AI_BASE_URL_KEY] = cleanUrl
-            it[GEMINI_API_KEY] = CryptoBox.encrypt(key.trim())
+            it[keyPrefForPreset(preset)] = CryptoBox.encrypt(key.trim())
             it[GEMINI_MODEL_KEY] = model.trim().ifBlank { preset.defaultModel }
         }
     }
@@ -721,6 +802,8 @@ class PreferencesManager @Inject constructor(
     }
 
     suspend fun getAiLearnedMemories(): List<String> = aiLearnedMemoriesFlow.first()
+
+    suspend fun getLearnedMemoryEntries(): List<LearnedMemoryEntry> = learnedMemoryEntriesFlow.first()
 
     suspend fun addLearnedMemory(fact: String, category: String = "geral") {
         val clean = fact.trim()

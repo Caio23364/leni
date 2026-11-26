@@ -10,13 +10,17 @@ import com.libre.metabolic.data.health.HealthConnectStatus
 import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.AlertAndCalcConfig
 import com.libre.metabolic.data.local.CarConfig
+import com.libre.metabolic.data.local.DataBackupAndOptimizationManager
 import com.libre.metabolic.data.local.LibreViewImportResult
 import com.libre.metabolic.data.local.LibreViewImporter
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.local.SettingsBackupManager
+import com.libre.metabolic.data.local.StoredBackupInfo
 import com.libre.metabolic.data.local.UiCustomizationConfig
 import com.libre.metabolic.data.remote.GithubUpdateChecker
+import com.libre.metabolic.domain.model.VetoedInsightInfo
 import com.libre.metabolic.domain.repository.MetabolicRepository
+import com.libre.metabolic.worker.DatabaseMaintenanceWorker
 import com.libre.metabolic.worker.GlucoseSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,7 +49,9 @@ data class SettingsUiState(
     val heightInput: String = "",
     val statusMessage: String? = null,
     val isImportingLibreView: Boolean = false,
-    val libreViewImportResult: LibreViewImportResult? = null
+    val libreViewImportResult: LibreViewImportResult? = null,
+    val isRunningMaintenance: Boolean = false,
+    val storedBackups: List<StoredBackupInfo> = emptyList()
 )
 
 @HiltViewModel
@@ -55,6 +61,7 @@ class SettingsViewModel @Inject constructor(
     private val healthConnectManager: HealthConnectManager,
     private val repository: MetabolicRepository,
     private val backupManager: SettingsBackupManager,
+    private val dataBackupManager: DataBackupAndOptimizationManager,
     private val libreViewImporter: LibreViewImporter,
     private val githubUpdateChecker: GithubUpdateChecker
 ) : ViewModel() {
@@ -97,6 +104,18 @@ class SettingsViewModel @Inject constructor(
 
     val geminiApiKey: StateFlow<String> = preferencesManager.geminiApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val providerApiKeys: StateFlow<Map<AiProviderPreset, String>> = preferencesManager.providerApiKeysFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val aiAutoFallback: StateFlow<Boolean> = preferencesManager.aiAutoFallbackFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setAiAutoFallback(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setAiAutoFallback(enabled)
+        }
+    }
 
     val geminiModel: StateFlow<String> = preferencesManager.geminiModelFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderPreset.GEMINI.defaultModel)
@@ -152,6 +171,27 @@ class SettingsViewModel @Inject constructor(
     val liveModel: StateFlow<String> = preferencesManager.liveModelFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-2.5-flash-native-audio-preview-12-2025")
 
+    val autoWeeklyBackupEnabled: StateFlow<Boolean> = preferencesManager.autoWeeklyBackupEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val backupRetentionCount: StateFlow<Int> = preferencesManager.backupRetentionCountFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 4)
+
+    val lastBackupMs: StateFlow<Long> = preferencesManager.lastBackupMsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val lastBackupSizeBytes: StateFlow<Long> = preferencesManager.lastBackupSizeBytesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val lastDbOptimizationMs: StateFlow<Long> = preferencesManager.lastDbOptimizationMsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val lastDbSavedBytes: StateFlow<Long> = preferencesManager.lastDbSavedBytesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val vetoedInsights: StateFlow<List<VetoedInsightInfo>> = repository.observeVetoedInsights()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun setTtsAutoRead(enabled: Boolean) {
         viewModelScope.launch {
             preferencesManager.setTtsAutoRead(enabled)
@@ -179,6 +219,7 @@ class SettingsViewModel @Inject constructor(
     init {
         checkHealthConnectStatus()
         loadProfile()
+        refreshStoredBackups()
     }
 
     fun selectTab(index: Int) {
@@ -252,7 +293,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.setLibreEnabled(enabled)
             val nsOn = preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, enabled || nsOn)
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = enabled || nsOn)
         }
     }
 
@@ -260,7 +301,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.setLibreCredentials(email, password, region)
             val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, hasSensor)
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasSensor)
             _uiState.update { it.copy(statusMessage = "Sincronizando com LibreLinkUp...") }
             repository.syncLibre()
                 .onSuccess {
@@ -276,7 +317,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.setNightscoutEnabled(enabled)
             val libreOn = preferencesManager.isLibreEnabled()
-            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, libreOn || enabled)
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = libreOn || enabled)
         }
     }
 
@@ -284,7 +325,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.setNightscoutCredentials(url, secret)
             val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.scheduleNextSixMinuteSync(appContext, hasSensor)
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasSensor)
             _uiState.update { it.copy(statusMessage = "Sincronizando com Nightscout...") }
             repository.syncLibre()
                 .onSuccess {
@@ -476,20 +517,130 @@ class SettingsViewModel @Inject constructor(
     fun exportSettingsBackup() {
         viewModelScope.launch {
             backupManager.exportAndShare()
-                .onSuccess { _uiState.update { it.copy(statusMessage = "Backup JSON gerado!") } }
+                .onSuccess { _uiState.update { it.copy(statusMessage = "Backup JSON de configurações gerado!") } }
                 .onFailure { err -> _uiState.update { it.copy(statusMessage = "Erro ao exportar: ${err.message}") } }
         }
     }
 
-    fun importSettingsBackup(rawJson: String) {
+    fun importBackupBytes(bytes: ByteArray) {
         viewModelScope.launch {
-            backupManager.importFromJson(rawJson)
-                .onSuccess {
+            dataBackupManager.importFromBytes(bytes)
+                .onSuccess { msg ->
                     loadProfile()
-                    _uiState.update { it.copy(statusMessage = "Configurações importadas com sucesso!") }
+                    _uiState.update { it.copy(statusMessage = msg) }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(statusMessage = "Erro ao importar: ${err.message}") }
+                    _uiState.update { it.copy(statusMessage = "Erro ao importar backup: ${err.message}") }
+                }
+        }
+    }
+
+    fun refreshStoredBackups() {
+        viewModelScope.launch {
+            val list = dataBackupManager.listStoredBackups()
+            _uiState.update { it.copy(storedBackups = list) }
+        }
+    }
+
+    fun setAutoWeeklyBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setAutoWeeklyBackupEnabled(enabled)
+            DatabaseMaintenanceWorker.scheduleWeekly(appContext, enabled = enabled)
+        }
+    }
+
+    fun setBackupRetentionCount(count: Int) {
+        viewModelScope.launch {
+            preferencesManager.setBackupRetentionCount(count)
+        }
+    }
+
+    fun runBackupAndOptimizeNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningMaintenance = true, statusMessage = null) }
+            dataBackupManager.runWeeklyMaintenance(keepOnlyLatest = false)
+                .onSuccess { res ->
+                    val list = dataBackupManager.listStoredBackups()
+                    val sizeKb = (res.backup.sizeBytes / 1024L).coerceAtLeast(1L)
+                    val savedKb = res.optimization.savedBytes / 1024L
+                    val prunedTxt = if (res.pruned.deletedCount > 0) " • ${res.pruned.deletedCount} antigo(s) removido(s)" else ""
+                    _uiState.update {
+                        it.copy(
+                            isRunningMaintenance = false,
+                            storedBackups = list,
+                            statusMessage = "✓ DB otimizada (-${savedKb} KB) e backup salvo (${sizeKb} KB)$prunedTxt"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isRunningMaintenance = false,
+                            statusMessage = "Erro na manutenção/backup: ${err.message}"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun pruneOldBackupsNow() {
+        viewModelScope.launch {
+            dataBackupManager.pruneOldBackups(maxKeep = 1, keepNewest = true)
+                .onSuccess { res ->
+                    val list = dataBackupManager.listStoredBackups()
+                    val msg = if (res.deletedCount > 0) {
+                        "✓ ${res.deletedCount} backup(s) antigo(s) excluído(s) (${res.freedBytes / 1024L} KB liberados)."
+                    } else {
+                        "Nenhum backup antigo excedente para excluir."
+                    }
+                    _uiState.update { it.copy(storedBackups = list, statusMessage = msg) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro ao limpar backups: ${err.message}") }
+                }
+        }
+    }
+
+    fun shareStoredBackup(fileName: String) {
+        viewModelScope.launch {
+            dataBackupManager.shareBackupFile(fileName)
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro ao compartilhar: ${err.message}") }
+                }
+        }
+    }
+
+    fun deleteStoredBackup(fileName: String) {
+        viewModelScope.launch {
+            dataBackupManager.deleteBackupFile(fileName)
+                .onSuccess {
+                    val list = dataBackupManager.listStoredBackups()
+                    _uiState.update { it.copy(storedBackups = list, statusMessage = "Backup excluído: $fileName") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro ao excluir backup: ${err.message}") }
+                }
+        }
+    }
+
+    fun restoreStoredBackup(fileName: String) {
+        viewModelScope.launch {
+            dataBackupManager.restoreFromStoredBackup(fileName)
+                .onSuccess { msg ->
+                    loadProfile()
+                    _uiState.update { it.copy(statusMessage = msg) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Erro ao restaurar backup: ${err.message}") }
+                }
+        }
+    }
+
+    fun restoreVetoedInsight(id: Long) {
+        viewModelScope.launch {
+            repository.restoreVetoedInsight(id)
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "Insight vetado restaurado.") }
                 }
         }
     }

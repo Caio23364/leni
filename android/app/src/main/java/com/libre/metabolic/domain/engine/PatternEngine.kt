@@ -43,7 +43,8 @@ object PatternEngine {
                     } else {
                         "🧠 Learning your metabolism (first 24–72h): Observing your glucose, sleep, and meal patterns before surfacing insights."
                     },
-                    options = if (isPt()) listOf("👍 Entendi") else listOf("👍 Got it")
+                    options = if (isPt()) listOf("👍 Entendi") else listOf("👍 Got it"),
+                    ruleKey = "learning_mode"
                 )
             )
         }
@@ -70,7 +71,8 @@ object PatternEngine {
                         listOf("🍽️ Comida", "💉 Insulina", "🧠 Estresse", "🤒 Doente", "🤷 Não sei")
                     } else {
                         listOf("🍽️ Food", "💉 Insulin", "🧠 Stress", "🤒 Sick", "🤷 Not sure")
-                    }
+                    },
+                    ruleKey = "quiet_checkin"
                 )
             )
         }
@@ -119,7 +121,8 @@ object PatternEngine {
                                 listOf("🍽️ Comida", "🧠 Estresse", "🏃 Exercício", "🤷 Não sei")
                             } else {
                                 listOf("🍽️ Food", "🧠 Stress", "🏃 Exercise", "🤷 Not sure")
-                            }
+                            },
+                            ruleKey = "unexpected_peak"
                         )
                     }
                 }
@@ -151,7 +154,8 @@ object PatternEngine {
                         id = (startMs / 1000L) + 1L,
                         type = "warning",
                         text = text,
-                        options = if (isPt()) listOf("👍 Entendi", "📝 Anotar detalhe") else listOf("👍 Got it", "📝 Add note")
+                        options = if (isPt()) listOf("👍 Entendi", "📝 Anotar detalhe") else listOf("👍 Got it", "📝 Add note"),
+                        ruleKey = "postprandial_hypo"
                     )
                 }
             }
@@ -188,7 +192,8 @@ object PatternEngine {
                                 listOf("⚖️ Correção", "🍽️ Esqueci de aplicar", "🤷 Não sei")
                             } else {
                                 listOf("⚖️ Correction", "🍽️ Delayed bolus", "🤷 Not sure")
-                            }
+                            },
+                            ruleKey = "delayed_bolus"
                         )
                     }
                 }
@@ -238,7 +243,8 @@ object PatternEngine {
                                 listOf("💉 Sim, apliquei", "❌ Não apliquei", "🔄 Omitido intencional")
                             } else {
                                 listOf("💉 Yes, dosed", "❌ Didn't dose", "🔄 Intentionally skipped")
-                            }
+                            },
+                            ruleKey = "missed_bolus"
                         )
                     }
                 }
@@ -265,7 +271,8 @@ object PatternEngine {
                 } else {
                     "Your recent overnight trend (00:00–06:00) averages ${metrics.mean} mg/dL with a CV of ${metrics.cv}%."
                 },
-                options = listOf("🌙 Ok")
+                options = listOf("🌙 Ok"),
+                ruleKey = "nocturnal_trend"
             )
         )
     }
@@ -291,7 +298,8 @@ object PatternEngine {
                 } else {
                     "You slept around ${"%.1f".format(sleep)}h last night. Short sleep can raise cortisol and amplify morning spikes."
                 },
-                options = if (isPt()) listOf("😴 Entendi", "📝 Registrar estresse") else listOf("😴 Got it", "📝 Log stress")
+                options = if (isPt()) listOf("😴 Entendi", "📝 Registrar estresse") else listOf("😴 Got it", "📝 Log stress"),
+                ruleKey = "short_sleep_spike"
             )
         }
         if (physio.recentExerciseMinutes >= 30 && glucose.lastOrNull()?.value?.let { it < 95.0 } == true) {
@@ -303,7 +311,8 @@ object PatternEngine {
                 } else {
                     "Detected ${physio.recentExerciseMinutes} min of exercise in the last 24h and glucose is below 95 mg/dL. Watch for delayed hypoglycemia."
                 },
-                options = if (isPt()) listOf("🏃 Vou monitorar", "🍎 Fiz lanche") else listOf("🏃 Will monitor", "🍎 Had a snack")
+                options = if (isPt()) listOf("🏃 Vou monitorar", "🍎 Fiz lanche") else listOf("🏃 Will monitor", "🍎 Had a snack"),
+                ruleKey = "exercise_delayed_hypo"
             )
         }
         val hrv = physio.avgHrvMs
@@ -316,7 +325,8 @@ object PatternEngine {
                 } else {
                     "Your average HRV is low (${hrv.toInt()} ms), suggesting possible physiological stress or fatigue."
                 },
-                options = if (isPt()) listOf("🧠 Estou estressado", "👍 Ok") else listOf("🧠 Feeling stressed", "👍 Ok")
+                options = if (isPt()) listOf("🧠 Estou estressado", "👍 Ok") else listOf("🧠 Feeling stressed", "👍 Ok"),
+                ruleKey = "low_hrv_stress"
             )
         }
         return insights

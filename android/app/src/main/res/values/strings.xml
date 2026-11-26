@@ -27,6 +27,21 @@
     <string name="action_delete">Remover</string>
     <string name="action_retry">Tentar novamente</string>
     <string name="action_close">Fechar</string>
+    <string name="action_undo">Desfazer</string>
+
+    <string name="insight_badge_ai">🤖 Insight IA</string>
+    <string name="insight_badge_ai_periodic">🤖 Análise IA (4h)</string>
+    <string name="insight_badge_warning">⚠️ Alerta Metabólico</string>
+    <string name="insight_badge_pattern">🧠 Padrão Observado</string>
+    <string name="insight_action_deny">Negar</string>
+    <string name="insight_action_veto">Vetar</string>
+    <string name="insight_action_cancel">Cancelar</string>
+    <string name="insight_feedback_denied">Insight negado. O Leni vai considerar isso nas próximas análises.</string>
+    <string name="insight_feedback_vetoed">Insight vetado. Esse tópico não será mais exibido.</string>
+    <string name="insight_feedback_cancelled">Insight cancelado.</string>
+    <string name="custom_vetoed_title">Insights Vetados</string>
+    <string name="custom_vetoed_empty">Nenhum insight vetado no momento. Ao vetar um insight na Home, ele aparece aqui caso queira reativar.</string>
+    <string name="custom_vetoed_restore">Permitir</string>
 
     <string name="cd_delete_event">Remover evento</string>
     <string name="cd_view_event_notice">Ver detalhes e aviso do evento</string>
@@ -261,9 +276,20 @@
     <string name="settings_battery_ok">Otimização de bateria desativada. Alertas protegidos.</string>
     <string name="settings_battery_warn">Recomendamos desativar restrições de bateria para não atrasar alertas.</string>
     <string name="settings_battery_btn">Configurar Bateria do App</string>
-    <string name="settings_backup_title">Migração &amp; Backup de Configurações</string>
-    <string name="settings_backup_export">Exportar JSON</string>
-    <string name="settings_backup_import">Importar JSON</string>
+    <string name="settings_backup_title">Backup Semanal, Dados &amp; Otimização do Banco</string>
+    <string name="settings_backup_auto_toggle">Backup semanal automático e otimização DB</string>
+    <string name="settings_backup_auto_sub">A cada 7 dias, compacta o banco SQLite (VACUUM, ANALYZE, FTS4, expurgo &gt;365d), salva backup completo dos dados (.json.gz) e exclui backups antigos.</string>
+    <string name="settings_backup_retention_label">Backups recentes para manter:</string>
+    <string name="settings_backup_run_now">Backup &amp; Otimizar Agora</string>
+    <string name="settings_backup_prune_old">Excluir Backups Antigos</string>
+    <string name="settings_backup_export">Exportar Configs</string>
+    <string name="settings_backup_import">Importar Backup (.json / .gz)</string>
+    <string name="settings_backup_restore">Restaurar</string>
+    <string name="settings_backup_share">Compartilhar</string>
+    <string name="settings_backup_empty">Nenhum backup semanal completo gerado ainda.</string>
+    <string name="settings_backup_last_info">Último backup: %1$s (%2$d KB)</string>
+    <string name="settings_db_opt_last_info">Última otimização DB: %1$s (-%2$d KB)</string>
+    <string name="settings_db_opt_pending">Otimização DB semanal aguardando primeira execução.</string>
     <string name="settings_libreview_import_title">Importar Dados LibreView (.csv / .pdf)</string>
     <string name="settings_libreview_import_desc">Importe exportações CSV (100% offline: histórico, scans, tiras, carboidratos, insulina e notas) ou relatórios PDF AGP do LibreView (extração inteligente de metas, métricas e registros diários).</string>
     <string name="settings_libreview_import_btn">Selecionar .csv ou .pdf</string>

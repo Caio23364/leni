@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import com.libre.metabolic.domain.model.ChatSession
 import com.libre.metabolic.ui.components.VoiceInputBar
 import java.time.ZoneId
@@ -199,6 +202,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     val scope = rememberCoroutineScope()
     val codeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val isPt = remember { Locale.getDefault().language.equals("pt", ignoreCase = true) }
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -228,7 +232,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         }
     }
 
-    LaunchedEffect(state.messages.size) {
+    LaunchedEffect(state.messages.size, isImeVisible) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.size - 1)
         }
@@ -370,6 +374,15 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                         ) {
                             Text(stringResource(R.string.action_save))
                         }
+                    }
+                    TextButton(
+                        onClick = { viewModel.useKeylessPollinations() },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(
+                            if (isPt) "Usar Pollinations Grátis (Sem chave)"
+                            else "Use Free Pollinations (No key)"
+                        )
                     }
                 }
             }
@@ -566,7 +579,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
             }
         }
 
-        if (state.hasApiKey) {
+        if (state.hasApiKey && !isImeVisible) {
             val quickPrompts = listOf(
                 stringResource(R.string.ai_chip_configure_label) to stringResource(R.string.ai_chip_configure_prompt),
                 stringResource(R.string.ai_chip_consumption_label) to stringResource(R.string.ai_chip_consumption_prompt),

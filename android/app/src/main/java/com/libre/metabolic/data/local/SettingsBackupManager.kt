@@ -63,50 +63,101 @@ class SettingsBackupManager @Inject constructor(
     private val profileDao: ProfileDao,
     private val json: Json
 ) {
+    suspend fun buildSettingsSnapshot(): LeniSettingsBackup {
+        val alertCalc = preferencesManager.getAlertAndCalcConfig()
+        val car = preferencesManager.getCarConfig()
+        val uiCustom = preferencesManager.getUiCustomization()
+        val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
+
+        return LeniSettingsBackup(
+            geminiApiKey = "",
+            geminiModel = preferencesManager.getGeminiModel(),
+            aiProviderPreset = preferencesManager.getAiProviderPreset().id,
+            aiBaseUrl = preferencesManager.getAiBaseUrl(),
+            libreEnabled = preferencesManager.isLibreEnabled(),
+            libreEmail = preferencesManager.getLibreEmail(),
+            libreRegion = preferencesManager.getLibreRegion(),
+            nightscoutEnabled = preferencesManager.isNightscoutEnabled(),
+            nightscoutUrl = preferencesManager.getNightscoutUrl(),
+            healthConnectEnabled = preferencesManager.healthConnectEnabledFlow.first(),
+            alertsEnabled = alertCalc.alertsEnabled,
+            hypoAlertThreshold = alertCalc.hypoAlertThreshold,
+            hyperAlertThreshold = alertCalc.hyperAlertThreshold,
+            defaultIcr = alertCalc.defaultIcr,
+            defaultFsi = alertCalc.defaultFsi,
+            defaultTargetGlucose = alertCalc.defaultTargetGlucose,
+            carModuleEnabled = car.moduleEnabled,
+            carNotificationsEnabled = car.notificationsEnabled,
+            carQuickCarbGrams = car.quickCarbGrams,
+            carShowIob = car.showIob,
+            targetMin = profile.targetMin,
+            targetMax = profile.targetMax,
+            age = profile.age,
+            weight = profile.weight,
+            heightCm = profile.heightCm,
+            navOrder = uiCustom.navOrder,
+            hiddenNavRoutes = uiCustom.hiddenNavRoutes.toList(),
+            homeSectionsOrder = uiCustom.homeSectionsOrder,
+            hiddenHomeSections = uiCustom.hiddenHomeSections.toList(),
+            aiModuleEnabled = uiCustom.aiModuleEnabled,
+            patternInsightsModuleEnabled = uiCustom.patternInsightsModuleEnabled,
+            barcodeModuleEnabled = uiCustom.barcodeModuleEnabled,
+            foodSearchModuleEnabled = uiCustom.foodSearchModuleEnabled,
+            openFdaModuleEnabled = uiCustom.openFdaModuleEnabled,
+            insulinRegimen = preferencesManager.getInsulinRegimen()
+        )
+    }
+
+    suspend fun applySettingsSnapshot(b: LeniSettingsBackup) {
+        val apiKey = if (b.geminiApiKey.isNotBlank()) b.geminiApiKey else preferencesManager.getGeminiApiKey()
+        preferencesManager.setAiConfig(b.aiProviderPreset, b.aiBaseUrl, apiKey, b.geminiModel)
+        preferencesManager.setLibreEnabled(b.libreEnabled)
+        preferencesManager.setLibreCredentials(b.libreEmail, preferencesManager.getLibrePassword(), b.libreRegion)
+        preferencesManager.setNightscoutEnabled(b.nightscoutEnabled)
+        preferencesManager.setNightscoutCredentials(b.nightscoutUrl, preferencesManager.getNightscoutSecret())
+        preferencesManager.setHealthConnectEnabled(b.healthConnectEnabled)
+        preferencesManager.setAlertAndCalcConfig(
+            b.alertsEnabled,
+            b.hypoAlertThreshold,
+            b.hyperAlertThreshold,
+            b.defaultIcr,
+            b.defaultFsi,
+            b.defaultTargetGlucose
+        )
+        preferencesManager.setCarConfig(b.carNotificationsEnabled, b.carQuickCarbGrams, b.carShowIob)
+        preferencesManager.setInsulinRegimen(b.insulinRegimen)
+        preferencesManager.updateUiCustomization(
+            UiCustomizationConfig(
+                navOrder = b.navOrder,
+                hiddenNavRoutes = b.hiddenNavRoutes.toSet(),
+                homeSectionsOrder = b.homeSectionsOrder,
+                hiddenHomeSections = b.hiddenHomeSections.toSet(),
+                aiModuleEnabled = b.aiModuleEnabled,
+                patternInsightsModuleEnabled = b.patternInsightsModuleEnabled,
+                barcodeModuleEnabled = b.barcodeModuleEnabled,
+                foodSearchModuleEnabled = b.foodSearchModuleEnabled,
+                openFdaModuleEnabled = b.openFdaModuleEnabled,
+                carModuleEnabled = b.carModuleEnabled
+            )
+        )
+        val safeTargetMin = b.targetMin.takeIf { it.isFinite() }?.coerceIn(50.0, 140.0) ?: 70.0
+        val safeTargetMax = b.targetMax.takeIf { it.isFinite() }?.coerceIn(safeTargetMin + 20.0, 300.0)
+            ?: maxOf(180.0, safeTargetMin + 20.0)
+        profileDao.upsert(
+            MetabolicProfileEntity(
+                id = 1,
+                targetMin = safeTargetMin,
+                targetMax = safeTargetMax,
+                age = b.age?.takeIf { it in 1..120 },
+                weight = b.weight?.takeIf { it.isFinite() && it in 5.0..400.0 },
+                heightCm = b.heightCm?.takeIf { it.isFinite() && it in 40.0..260.0 }
+            )
+        )
+    }
+
     suspend fun exportAndShare(): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val alertCalc = preferencesManager.getAlertAndCalcConfig()
-            val car = preferencesManager.getCarConfig()
-            val uiCustom = preferencesManager.getUiCustomization()
-            val profile = profileDao.getProfile() ?: MetabolicProfileEntity()
-
-            val backup = LeniSettingsBackup(
-                geminiApiKey = "",
-                geminiModel = preferencesManager.getGeminiModel(),
-                aiProviderPreset = preferencesManager.getAiProviderPreset().id,
-                aiBaseUrl = preferencesManager.getAiBaseUrl(),
-                libreEnabled = preferencesManager.isLibreEnabled(),
-                libreEmail = preferencesManager.getLibreEmail(),
-                libreRegion = preferencesManager.getLibreRegion(),
-                nightscoutEnabled = preferencesManager.isNightscoutEnabled(),
-                nightscoutUrl = preferencesManager.getNightscoutUrl(),
-                healthConnectEnabled = preferencesManager.healthConnectEnabledFlow.first(),
-                alertsEnabled = alertCalc.alertsEnabled,
-                hypoAlertThreshold = alertCalc.hypoAlertThreshold,
-                hyperAlertThreshold = alertCalc.hyperAlertThreshold,
-                defaultIcr = alertCalc.defaultIcr,
-                defaultFsi = alertCalc.defaultFsi,
-                defaultTargetGlucose = alertCalc.defaultTargetGlucose,
-                carModuleEnabled = car.moduleEnabled,
-                carNotificationsEnabled = car.notificationsEnabled,
-                carQuickCarbGrams = car.quickCarbGrams,
-                carShowIob = car.showIob,
-                targetMin = profile.targetMin,
-                targetMax = profile.targetMax,
-                age = profile.age,
-                weight = profile.weight,
-                heightCm = profile.heightCm,
-                navOrder = uiCustom.navOrder,
-                hiddenNavRoutes = uiCustom.hiddenNavRoutes.toList(),
-                homeSectionsOrder = uiCustom.homeSectionsOrder,
-                hiddenHomeSections = uiCustom.hiddenHomeSections.toList(),
-                aiModuleEnabled = uiCustom.aiModuleEnabled,
-                patternInsightsModuleEnabled = uiCustom.patternInsightsModuleEnabled,
-                barcodeModuleEnabled = uiCustom.barcodeModuleEnabled,
-                foodSearchModuleEnabled = uiCustom.foodSearchModuleEnabled,
-                openFdaModuleEnabled = uiCustom.openFdaModuleEnabled,
-                insulinRegimen = preferencesManager.getInsulinRegimen()
-            )
+            val backup = buildSettingsSnapshot()
 
             val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
             val file = File(reportsDir, "leni_settings_backup.json")
@@ -130,50 +181,7 @@ class SettingsBackupManager @Inject constructor(
     suspend fun importFromJson(rawJson: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val b = json.decodeFromString<LeniSettingsBackup>(rawJson)
-            val apiKey = if (b.geminiApiKey.isNotBlank()) b.geminiApiKey else preferencesManager.getGeminiApiKey()
-            preferencesManager.setAiConfig(b.aiProviderPreset, b.aiBaseUrl, apiKey, b.geminiModel)
-            preferencesManager.setLibreEnabled(b.libreEnabled)
-            preferencesManager.setLibreCredentials(b.libreEmail, preferencesManager.getLibrePassword(), b.libreRegion)
-            preferencesManager.setNightscoutEnabled(b.nightscoutEnabled)
-            preferencesManager.setNightscoutCredentials(b.nightscoutUrl, preferencesManager.getNightscoutSecret())
-            preferencesManager.setHealthConnectEnabled(b.healthConnectEnabled)
-            preferencesManager.setAlertAndCalcConfig(
-                b.alertsEnabled,
-                b.hypoAlertThreshold,
-                b.hyperAlertThreshold,
-                b.defaultIcr,
-                b.defaultFsi,
-                b.defaultTargetGlucose
-            )
-            preferencesManager.setCarConfig(b.carNotificationsEnabled, b.carQuickCarbGrams, b.carShowIob)
-            preferencesManager.setInsulinRegimen(b.insulinRegimen)
-            preferencesManager.updateUiCustomization(
-                UiCustomizationConfig(
-                    navOrder = b.navOrder,
-                    hiddenNavRoutes = b.hiddenNavRoutes.toSet(),
-                    homeSectionsOrder = b.homeSectionsOrder,
-                    hiddenHomeSections = b.hiddenHomeSections.toSet(),
-                    aiModuleEnabled = b.aiModuleEnabled,
-                    patternInsightsModuleEnabled = b.patternInsightsModuleEnabled,
-                    barcodeModuleEnabled = b.barcodeModuleEnabled,
-                    foodSearchModuleEnabled = b.foodSearchModuleEnabled,
-                    openFdaModuleEnabled = b.openFdaModuleEnabled,
-                    carModuleEnabled = b.carModuleEnabled
-                )
-            )
-            val safeTargetMin = b.targetMin.takeIf { it.isFinite() }?.coerceIn(50.0, 140.0) ?: 70.0
-            val safeTargetMax = b.targetMax.takeIf { it.isFinite() }?.coerceIn(safeTargetMin + 20.0, 300.0)
-                ?: maxOf(180.0, safeTargetMin + 20.0)
-            profileDao.upsert(
-                MetabolicProfileEntity(
-                    id = 1,
-                    targetMin = safeTargetMin,
-                    targetMax = safeTargetMax,
-                    age = b.age?.takeIf { it in 1..120 },
-                    weight = b.weight?.takeIf { it.isFinite() && it in 5.0..400.0 },
-                    heightCm = b.heightCm?.takeIf { it.isFinite() && it in 40.0..260.0 }
-                )
-            )
+            applySettingsSnapshot(b)
         }
     }
 }

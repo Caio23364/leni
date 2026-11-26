@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Leni E2E no Revyl: compila, envia o APK, abre um device Android na nuvem, percorre
   TODAS as telas/módulos, salva screenshot + hierarquia UI de cada passo e gera um relatório.
@@ -68,9 +68,9 @@ function Step {
     })
 }
 
-function Tap   { param($t) Rvl device tap --target $t }
-function Type  { param($t, $v) Rvl device type --target $t --text $v }
-function Swipe { param($d) Rvl device swipe --direction $d }
+function Tap      { param($t) Rvl device tap --target $t }
+function TypeText { param($t, $v) Rvl device type --target $t --text $v }
+function Swipe    { param($d) Rvl device swipe --direction $d }
 
 try {
     # ---------- 1) BUILD ----------
@@ -111,17 +111,17 @@ try {
     Step "Onboarding" "step1_welcome"           { }
     Step "Onboarding" "step2_profile"           { Tap "Next" }
     Step "Onboarding" "step3_insulins"          { Tap "Next" }
-    Step "Onboarding" "step3_basal_dose_keep"   { Type "Fixed daily basal dose (U/day - optional)" "18"; Tap "Fiasp" }
+    Step "Onboarding" "step3_basal_dose_keep"   { TypeText "Fixed daily basal dose (U/day - optional)" "18"; Tap "Fiasp" }
     Step "Onboarding" "step4_ai_tour"           { Tap "Next" }
     Step "Onboarding" "concluir_onboarding"     { Tap "Finish & Start" } 1200
     # HOME
     Step "Home"     "estado_inicial"           { }
     Step "Home"     "calibrar_dialogo"         { Tap "Capillary" }
-    Step "Home"     "calibrar_128_virgula"     { Type "Glucose (mg/dL)" "128,5"; Tap "Save" }
+    Step "Home"     "calibrar_128_virgula"     { TypeText "Glucose (mg/dL)" "128,5"; Tap "Save" }
     Step "Home"     "refeicao_dialogo"         { Tap "Meal" }
-    Step "Home"     "refeicao_45g"             { Type "Carbohydrates (g)" "45,5"; Type "What did you eat?" "Arroz integral, feijão e frango"; Tap "Save" }
+    Step "Home"     "refeicao_45g"             { TypeText "Carbohydrates (g)" "45,5"; TypeText "What did you eat?" "Arroz integral, feijão e frango"; Tap "Save" }
     Step "Home"     "insulina_dialogo"         { Tap "Insulin" }
-    Step "Home"     "insulina_4_5U"            { Type "Units (U)" "4,5"; Tap "Save" }
+    Step "Home"     "insulina_4_5U"            { TypeText "Units (U)" "4,5"; Tap "Save" }
     Step "Home"     "insight_got_it"           { Tap "Got it" }
     Step "Home"     "timeline"                 { Swipe up }
     Step "Home"     "ver_aviso_novamente"      { Tap "View notice again" }
@@ -131,15 +131,15 @@ try {
     Step "Metricas" "rodape_historico"         { Swipe up }
     # GUIA
     Step "Guia"     "calculadora_topo"         { Tap "Guide" }
-    Step "Guia"     "busca_corretor_iorgute"   { Type "Search food by name (e.g., rice, yogurt, bread)" "iorgute" }
+    Step "Guia"     "busca_corretor_iorgute"   { TypeText "Search food by name (e.g., rice, yogurt, bread)" "iorgute" }
     Step "Guia"     "busca_iogurte_resultados" { Tap "iogurte" } 6000
     Step "Guia"     "calculadora_dose"         { Swipe up }
     Step "Guia"     "insulinas_catalogo"       { Swipe down; Tap "Insulins" }
-    Step "Guia"     "insulinas_busca_ryzodeg"  { Type "Pesquisar marca ou princípio ativo" "Ryzodeg" }
+    Step "Guia"     "insulinas_busca_ryzodeg"  { TypeText "Pesquisar marca ou princípio ativo" "Ryzodeg" }
     Step "Guia"     "insulinas_aplicar"        { Tap "Ryzodeg" }
     Step "Guia"     "insulinas_consumo"        { Swipe up }
     Step "Guia"     "sensores"                 { Tap "Sensors" }
-    Step "Guia"     "bulas_metformina"         { Tap "Labels"; Type "Medication (e.g., metformin, prednisone)" "metformina"; Rvl device tap --x 940 --y 435 } 5000
+    Step "Guia"     "bulas_metformina"         { Tap "Labels"; TypeText "Medication (e.g., metformin, prednisone)" "metformina"; Rvl device tap --x 940 --y 435 } 5000
     # ASSISTENTE (com TTS + Modo Live + Ações Rápidas)
     Step "Assistente" "chat_inicial"           { Tap "Assistant" }
     # CONFIGURAÇÕES

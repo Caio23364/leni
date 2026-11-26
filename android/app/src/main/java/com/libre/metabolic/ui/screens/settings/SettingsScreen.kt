@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +35,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -86,6 +89,9 @@ import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.ui.theme.GlucoseInRange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private data class SettingsTabEntry(val key: String, val title: String)
 
@@ -890,6 +896,7 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
 @Composable
 private fun CustomizeAndModulesTab(viewModel: SettingsViewModel) {
     val uiCustom by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val vetoedInsights by viewModel.vetoedInsights.collectAsStateWithLifecycle()
 
     val navLabels = mapOf(
         "home" to stringResource(R.string.nav_home),
@@ -1041,6 +1048,59 @@ private fun CustomizeAndModulesTab(viewModel: SettingsViewModel) {
                             onMoveDown = { viewModel.moveHomeSection(sectionId, 1) },
                             onToggleVisibility = { viewModel.toggleHomeSectionVisibility(sectionId, it) }
                         )
+                    }
+                }
+            }
+        }
+
+        // Vetoed Insights Management
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.custom_vetoed_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (vetoedInsights.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.custom_vetoed_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        vetoedInsights.forEach { vetoed ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = vetoed.title?.takeIf { it.isNotBlank() } ?: vetoed.ruleKey,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = vetoed.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = { viewModel.restoreVetoedInsight(vetoed.id) }) {
+                                        Text(stringResource(R.string.custom_vetoed_restore))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1252,6 +1312,8 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     val savedPreset by viewModel.aiProviderPreset.collectAsStateWithLifecycle()
     val savedBaseUrl by viewModel.aiBaseUrl.collectAsStateWithLifecycle()
     val savedKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
+    val providerKeys by viewModel.providerApiKeys.collectAsStateWithLifecycle()
+    val aiAutoFallback by viewModel.aiAutoFallback.collectAsStateWithLifecycle()
     val savedModel by viewModel.geminiModel.collectAsStateWithLifecycle()
     val uiCustom by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val updateCheckEnabled by viewModel.updateCheckEnabled.collectAsStateWithLifecycle()
@@ -1260,6 +1322,13 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     val ttsModel by viewModel.ttsModel.collectAsStateWithLifecycle()
     val ttsVoice by viewModel.ttsVoice.collectAsStateWithLifecycle()
     val liveModel by viewModel.liveModel.collectAsStateWithLifecycle()
+    val settingsState by viewModel.uiState.collectAsStateWithLifecycle()
+    val autoWeeklyBackup by viewModel.autoWeeklyBackupEnabled.collectAsStateWithLifecycle()
+    val backupRetentionCount by viewModel.backupRetentionCount.collectAsStateWithLifecycle()
+    val lastBackupMs by viewModel.lastBackupMs.collectAsStateWithLifecycle()
+    val lastBackupSizeBytes by viewModel.lastBackupSizeBytes.collectAsStateWithLifecycle()
+    val lastDbOptMs by viewModel.lastDbOptimizationMs.collectAsStateWithLifecycle()
+    val lastDbSavedBytes by viewModel.lastDbSavedBytes.collectAsStateWithLifecycle()
 
     var selectedPreset by remember(savedPreset) { mutableStateOf(savedPreset) }
     var baseUrlText by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
@@ -1269,14 +1338,17 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val backupTimeFormatter = remember {
+        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault())
+    }
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let { fileUri ->
             scope.launch(Dispatchers.IO) {
-                val content = context.contentResolver.openInputStream(fileUri)?.bufferedReader()?.use { r -> r.readText() }
-                if (!content.isNullOrBlank()) {
-                    viewModel.importSettingsBackup(content)
+                val bytes = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    viewModel.importBackupBytes(bytes)
                 }
             }
         }
@@ -1353,6 +1425,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                         selected = selectedPreset == preset,
                                         onClick = {
                                             selectedPreset = preset
+                                            apiKeyText = providerKeys[preset].orEmpty()
                                             if (preset != AiProviderPreset.CUSTOM) {
                                                 baseUrlText = preset.defaultBaseUrl
                                                 modelText = preset.defaultModel
@@ -1378,9 +1451,38 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                             PasswordInputField(
                                 value = apiKeyText,
                                 onValueChange = { apiKeyText = it },
-                                label = stringResource(R.string.settings_ai_key),
+                                label = if (!selectedPreset.requiresApiKey) {
+                                    "Chave de API (Opcional — Pollinations funciona grátis sem chave)"
+                                } else {
+                                    stringResource(R.string.settings_ai_key)
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Fallback automático entre provedores",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    val readyCount = AiProviderPreset.entries.count { p ->
+                                        !p.requiresApiKey || !providerKeys[p].isNullOrBlank()
+                                    }
+                                    Text(
+                                        text = "$readyCount provedor(es) pronto(s): tenta outro se o principal falhar.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = aiAutoFallback,
+                                    onCheckedChange = viewModel::setAiAutoFallback
+                                )
+                            }
                             OutlinedTextField(
                                 value = modelText,
                                 onValueChange = { modelText = it },
@@ -1581,14 +1683,161 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.settings_backup_title), style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = viewModel::exportSettingsBackup, modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_backup_auto_toggle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_backup_auto_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoWeeklyBackup,
+                            onCheckedChange = viewModel::setAutoWeeklyBackupEnabled
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_backup_retention_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(2, 4, 8).forEach { count ->
+                            FilterChip(
+                                selected = backupRetentionCount == count,
+                                onClick = { viewModel.setBackupRetentionCount(count) },
+                                label = { Text("$count") }
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val backupSummary = if (lastBackupMs > 0L) {
+                                val kb = (lastBackupSizeBytes / 1024L).coerceAtLeast(1L)
+                                stringResource(
+                                    R.string.settings_backup_last_info,
+                                    backupTimeFormatter.format(Instant.ofEpochMilli(lastBackupMs)),
+                                    kb
+                                )
+                            } else {
+                                stringResource(R.string.settings_backup_empty)
+                            }
+                            val dbSummary = if (lastDbOptMs > 0L) {
+                                stringResource(
+                                    R.string.settings_db_opt_last_info,
+                                    backupTimeFormatter.format(Instant.ofEpochMilli(lastDbOptMs)),
+                                    lastDbSavedBytes / 1024L
+                                )
+                            } else {
+                                stringResource(R.string.settings_db_opt_pending)
+                            }
+                            Text(backupSummary, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                dbSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = viewModel::runBackupAndOptimizeNow,
+                        enabled = !settingsState.isRunningMaintenance,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (settingsState.isRunningMaintenance) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(stringResource(R.string.settings_backup_run_now))
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::pruneOldBackupsNow,
+                            enabled = settingsState.storedBackups.size > 1 && !settingsState.isRunningMaintenance
+                        ) {
+                            Text(stringResource(R.string.settings_backup_prune_old))
+                        }
+                        OutlinedButton(onClick = { importLauncher.launch("*/*") }) {
+                            Text(stringResource(R.string.settings_backup_import))
+                        }
+                        OutlinedButton(onClick = viewModel::exportSettingsBackup) {
                             Text(stringResource(R.string.settings_backup_export))
                         }
-                        OutlinedButton(onClick = { importLauncher.launch("*/*") }, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_backup_import))
+                    }
+
+                    if (settingsState.storedBackups.isNotEmpty()) {
+                        HorizontalDivider()
+                        settingsState.storedBackups.forEach { backup ->
+                            val sizeKb = (backup.sizeBytes / 1024L).coerceAtLeast(1L)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = backupTimeFormatter.format(Instant.ofEpochMilli(backup.createdAtMs)),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${backup.fileName} • ${sizeKb} KB",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = { viewModel.restoreStoredBackup(backup.fileName) }) {
+                                        Text(stringResource(R.string.settings_backup_restore))
+                                    }
+                                    IconButton(onClick = { viewModel.shareStoredBackup(backup.fileName) }) {
+                                        Icon(
+                                            Icons.Default.Share,
+                                            contentDescription = stringResource(R.string.settings_backup_share),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.deleteStoredBackup(backup.fileName) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

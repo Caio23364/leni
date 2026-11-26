@@ -138,7 +138,7 @@ class AiChatViewModel @Inject constructor(
                             state.isSending -> state.messages
                             else -> listOf(createWelcomeMessage())
                         }
-                        state.copy(messages = displayMessages)
+                        state.copy(messages = displayMessages, error = if (savedMessages.isEmpty()) null else state.error)
                     }
                 }
         }
@@ -297,6 +297,13 @@ class AiChatViewModel @Inject constructor(
         }
     }
 
+    fun useKeylessPollinations() {
+        viewModelScope.launch {
+            val preset = com.libre.metabolic.data.local.AiProviderPreset.POLLINATIONS
+            preferencesManager.setAiConfig(preset.id, preset.defaultBaseUrl, "", preset.defaultModel)
+        }
+    }
+
     fun sendMessage(text: String, attachmentFile: File? = null) {
         if (text.isBlank() && attachmentFile == null) return
 
@@ -369,7 +376,7 @@ class AiChatViewModel @Inject constructor(
         }
         _uiState.update { it.copy(speakingMessageId = messageId) }
         viewModelScope.launch {
-            val apiKey = preferencesManager.geminiApiKeyFlow.first()
+            val apiKey = preferencesManager.getApiKeyForPreset(com.libre.metabolic.data.local.AiProviderPreset.GEMINI)
             val model = preferencesManager.ttsModelFlow.first()
             val voice = preferencesManager.ttsVoiceFlow.first()
             audioService.speak(
@@ -398,7 +405,7 @@ class AiChatViewModel @Inject constructor(
     fun startLiveMode() {
         stopSpeaking()
         viewModelScope.launch {
-            val apiKey = preferencesManager.geminiApiKeyFlow.first()
+            val apiKey = preferencesManager.getApiKeyForPreset(com.libre.metabolic.data.local.AiProviderPreset.GEMINI)
             val liveModel = preferencesManager.liveModelFlow.first()
             val voice = preferencesManager.ttsVoiceFlow.first()
             val contextSummary = buildMetabolicContext()
@@ -424,6 +431,7 @@ class AiChatViewModel @Inject constructor(
         val latestReading = runCatching { repository.observeLatestReadings().first().firstOrNull() }.getOrNull()
         val dashboard = runCatching { repository.getDashboard().getOrNull() }.getOrNull()
         val activeInsulin = runCatching { repository.getActiveInsulin().getOrNull() }.getOrNull()
+        val insightGuidance = runCatching { repository.getInsightGuidanceForAiPrompt() }.getOrDefault("")
 
         return buildString {
             latestReading?.let {
@@ -435,6 +443,10 @@ class AiChatViewModel @Inject constructor(
             }
             activeInsulin?.let {
                 appendLine("- Active insulin (IOB): ${"%.2f".format(Locale.US, it.activeUnits)} U (${it.insulinName})")
+            }
+            if (insightGuidance.isNotBlank()) {
+                appendLine()
+                appendLine(insightGuidance)
             }
         }.trim()
     }

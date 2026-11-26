@@ -8,14 +8,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -191,6 +197,7 @@ fun MetabolicMainScaffold(
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
     val haptic = LocalHapticFeedback.current
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var previousRoute by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentRoute) {
@@ -211,7 +218,8 @@ fun MetabolicMainScaffold(
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            AnimatedVisibility(visible = !(currentRoute == Screen.Ai.route && isImeVisible)) {
+                NavigationBar {
                 visibleNavScreens.forEach { screen ->
                     val label = stringResource(screen.labelResId)
                     val isSelected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
@@ -245,11 +253,15 @@ fun MetabolicMainScaffold(
                     )
                 }
             }
+            }
         }
     ) { innerPadding ->
         AppNavGraph(
             navController = navController,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
             onLeaveAiRoute = onLeaveAiRoute
         )
     }

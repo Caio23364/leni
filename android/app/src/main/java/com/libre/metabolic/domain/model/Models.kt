@@ -160,11 +160,42 @@ data class ChartData(
     val basalInsulinName: String = ""
 )
 
+enum class InsightDecision {
+    ACCEPTED,
+    DENIED,
+    VETOED,
+    CANCELLED
+}
+
 data class InsightItem(
     val id: Long,
     val type: String,
     val text: String,
-    val options: List<String>
+    val options: List<String>,
+    val title: String? = null,
+    val source: String = "pattern",
+    val ruleKey: String = "",
+    val storageId: Long? = null,
+    val createdAtMs: Long? = null
+)
+
+data class InsightActionReceipt(
+    val insightEntityId: Long,
+    val patternInsightId: Long? = null,
+    val wasExistingRow: Boolean,
+    val previousStatus: String? = null,
+    val previousChosenAction: String? = null,
+    val previousExpiresAtMs: Long? = null,
+    val contextEventId: Long? = null
+)
+
+data class VetoedInsightInfo(
+    val id: Long,
+    val title: String?,
+    val text: String,
+    val ruleKey: String,
+    val source: String,
+    val updatedAtMs: Long
 )
 
 data class TimelineEvent(
