@@ -69,7 +69,7 @@ function Step {
 }
 
 function Tap      { param($t) Rvl device tap --target $t }
-function TypeText { param($t, $v) Rvl device type --target $t --text $v }
+function TypeText { param($t, $v) Rvl device tap --target $t | Out-Null; Rvl device type --target $t --text $v --clear-first=false }
 function Swipe    { param($d) Rvl device swipe --direction $d }
 
 try {
