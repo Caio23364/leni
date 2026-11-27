@@ -207,6 +207,7 @@
     <string name="hc_perm_hrv">HRV</string>
     <string name="hc_perm_weight">Weight</string>
     <string name="hc_perm_height">Height</string>
+    <string name="hc_perm_background">Background</string>
 
     <string name="settings_targets_title">Glycemic Targets &amp; Alerts (mg/dL)</string>
     <string name="settings_target_min">Target Min (Hypo)</string>

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +26,12 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,10 +53,6 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun MetricsScreen(viewModel: MetricsViewModel) {
-    LaunchedEffect(Unit) {
-        viewModel.loadMetrics()
-    }
-
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val metrics = state.dashboard.metrics
     val adv = state.dashboard.advancedMetrics
@@ -87,9 +85,22 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
-                Button(onClick = viewModel::exportAgpPdf) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                    Text(" ${stringResource(R.string.metrics_export_pdf)}")
+                Button(
+                    onClick = viewModel::exportAgpPdf,
+                    enabled = !state.isExportingPdf
+                ) {
+                    if (state.isExportingPdf) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(stringResource(R.string.metrics_export_pdf))
                 }
             }
             state.exportMessage?.let { msg ->
@@ -166,58 +177,67 @@ fun MetricsScreen(viewModel: MetricsViewModel) {
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_tir_title),
                     value = "${metrics.tir}%",
                     subtitle = stringResource(R.string.metrics_tir_goal),
                     accentColor = if (metrics.tir >= 70) GlucoseInRange else GlucoseHyper,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_cv_title),
                     value = "${metrics.cv}%",
                     subtitle = if (metrics.cv > 36.0) stringResource(R.string.metrics_cv_unstable) else stringResource(R.string.metrics_cv_stable),
                     accentColor = if (metrics.cv > 36.0) GlucoseHyper else GlucoseInRange,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_gmi_title),
                     value = "${metrics.gmi}%",
                     subtitle = stringResource(R.string.metrics_gmi_mean, metrics.mean.toInt()),
                     accentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_highs_lows_title),
                     value = "${adv.highs24h} / ${adv.lows24h}",
                     subtitle = stringResource(R.string.metrics_tir_streak, adv.tirStreakFormatted),
                     accentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_streak_title),
                     value = "${adv.daysTir70Streak}d",
                     subtitle = stringResource(R.string.metrics_streak_sub),
                     accentColor = GlucoseInRange,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 MetricSummaryCard(
                     title = stringResource(R.string.metrics_today_title),
                     value = "${adv.totalCarbs.toInt()}g / ${adv.totalInsulin}U",
                     subtitle = stringResource(R.string.metrics_today_sub),
                     accentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }

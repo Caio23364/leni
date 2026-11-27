@@ -15,6 +15,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.libre.metabolic.data.remote.FoodProductInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -296,17 +297,29 @@ class PreferencesManager @Inject constructor(
 
     val disclaimerAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[DISCLAIMER_ACCEPTED_KEY] ?: false }
     val onboardingCompletedFlow: Flow<Boolean> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] ?: false }
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        val preset = AiProviderPreset.fromId(prefs[AI_PROVIDER_PRESET_KEY])
-        val specific = CryptoBox.decrypt(prefs[keyPrefForPreset(preset)] ?: "")
-        if (specific.isNotBlank() || preset != AiProviderPreset.OPENROUTER) specific
-        else CryptoBox.decrypt(prefs[GEMINI_API_KEY] ?: "")
-    }
-    val providerApiKeysFlow: Flow<Map<AiProviderPreset, String>> = context.dataStore.data.map { prefs ->
-        AiProviderPreset.entries.associateWith { preset ->
-            CryptoBox.decrypt(prefs[keyPrefForPreset(preset)] ?: "")
+    val geminiApiKeyFlow: Flow<String> = context.dataStore.data
+        .map { prefs ->
+            val preset = AiProviderPreset.fromId(prefs[AI_PROVIDER_PRESET_KEY])
+            val specificEnc = prefs[keyPrefForPreset(preset)] ?: ""
+            val fallbackEnc = if (preset == AiProviderPreset.OPENROUTER) prefs[GEMINI_API_KEY] ?: "" else ""
+            specificEnc to fallbackEnc
         }
-    }
+        .distinctUntilChanged()
+        .map { (specificEnc, fallbackEnc) ->
+            val specific = CryptoBox.decrypt(specificEnc)
+            if (specific.isNotBlank() || fallbackEnc.isEmpty()) specific
+            else CryptoBox.decrypt(fallbackEnc)
+        }
+    val providerApiKeysFlow: Flow<Map<AiProviderPreset, String>> = context.dataStore.data
+        .map { prefs ->
+            AiProviderPreset.entries.associateWith { preset ->
+                prefs[keyPrefForPreset(preset)] ?: ""
+            }
+        }
+        .distinctUntilChanged()
+        .map { encryptedMap ->
+            encryptedMap.mapValues { (_, enc) -> CryptoBox.decrypt(enc) }
+        }
     val aiAutoFallbackFlow: Flow<Boolean> = context.dataStore.data.map {
         it[AI_AUTO_FALLBACK_KEY] ?: true
     }
@@ -397,16 +410,18 @@ class PreferencesManager @Inject constructor(
 
     val libreEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[LIBRE_ENABLED_KEY] ?: true }
     val libreEmailFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_EMAIL_KEY] ?: "" }
-    val librePasswordFlow: Flow<String> = context.dataStore.data.map {
-        CryptoBox.decrypt(it[LIBRE_PASSWORD_KEY] ?: "")
-    }
+    val librePasswordFlow: Flow<String> = context.dataStore.data
+        .map { it[LIBRE_PASSWORD_KEY] ?: "" }
+        .distinctUntilChanged()
+        .map { CryptoBox.decrypt(it) }
     val libreRegionFlow: Flow<String> = context.dataStore.data.map { it[LIBRE_REGION_KEY] ?: "la" }
 
     val nightscoutEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[NIGHTSCOUT_ENABLED_KEY] ?: false }
     val nightscoutUrlFlow: Flow<String> = context.dataStore.data.map { it[NIGHTSCOUT_URL_KEY] ?: "" }
-    val nightscoutSecretFlow: Flow<String> = context.dataStore.data.map {
-        CryptoBox.decrypt(it[NIGHTSCOUT_SECRET_KEY] ?: "")
-    }
+    val nightscoutSecretFlow: Flow<String> = context.dataStore.data
+        .map { it[NIGHTSCOUT_SECRET_KEY] ?: "" }
+        .distinctUntilChanged()
+        .map { CryptoBox.decrypt(it) }
 
     val healthConnectEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[HEALTH_CONNECT_ENABLED_KEY] ?: true }
 
@@ -689,9 +704,8 @@ class PreferencesManager @Inject constructor(
     }
 
     suspend fun saveLastScannedFoodProduct(product: FoodProductInfo) {
-        val json = Json { ignoreUnknownKeys = true }
         context.dataStore.edit { prefs ->
-            prefs[LAST_SCANNED_FOOD_JSON_KEY] = json.encodeToString(product)
+            prefs[LAST_SCANNED_FOOD_JSON_KEY] = prefsJson.encodeToString(product)
             prefs[LAST_SCANNED_FOOD_MS_KEY] = System.currentTimeMillis()
         }
     }
@@ -701,8 +715,7 @@ class PreferencesManager @Inject constructor(
         val raw = prefs[LAST_SCANNED_FOOD_JSON_KEY] ?: return null
         val ts = prefs[LAST_SCANNED_FOOD_MS_KEY] ?: 0L
         return runCatching {
-            val json = Json { ignoreUnknownKeys = true }
-            json.decodeFromString<FoodProductInfo>(raw) to ts
+            prefsJson.decodeFromString<FoodProductInfo>(raw) to ts
         }.getOrNull()
     }
 

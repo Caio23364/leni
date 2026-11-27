@@ -61,13 +61,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,7 +87,7 @@ import com.libre.metabolic.ui.theme.GlucoseHypo
 import com.libre.metabolic.ui.theme.GlucoseInRange
 import com.libre.metabolic.ui.theme.InsulinAccent
 import com.libre.metabolic.ui.theme.MetabolicTheme
-import java.time.Duration
+import kotlinx.coroutines.delay
 import java.time.Instant
 
 @Composable
@@ -149,23 +152,19 @@ fun GlucoseHeroCard(
         animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
         label = "hero_glucose_counter"
     )
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(latestReading?.timestamp) {
+        nowMs = System.currentTimeMillis()
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val minsAgo = latestReading?.let {
-        Duration.between(it.timestamp, Instant.now()).toMinutes().coerceAtLeast(0)
+        val diffMs = (nowMs - it.timestamp.toEpochMilli()).coerceAtLeast(0L)
+        diffMs / 60_000L
     }
     val isLive = minsAgo != null && minsAgo <= 15L
-    val pulseAlpha = if (isLive) {
-        val pulseTransition = rememberInfiniteTransition(label = "hero_live_pulse")
-        val anim by pulseTransition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "live_dot_alpha"
-        )
-        anim
-    } else 1.0f
 
     Card(
         modifier = modifier
@@ -213,11 +212,7 @@ fun GlucoseHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isLive) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(glucoseColor.copy(alpha = pulseAlpha), CircleShape)
-                    )
+                    LivePulseDot(color = glucoseColor)
                 }
                 val capPrefix = if (latestReading?.isCalibration == true) "${stringResource(R.string.chart_capillary_tag)} • " else ""
                 Text(
@@ -510,6 +505,29 @@ fun MetricSummaryCard(
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+private fun LivePulseDot(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "hero_live_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "live_dot_alpha"
+    )
+    Box(
+        modifier = modifier
+            .size(8.dp)
+            .graphicsLayer { alpha = pulseAlpha }
+            .background(color, CircleShape)
+    )
 }
 
 @Composable

@@ -2,6 +2,7 @@ package com.libre.metabolic.ui.screens.ai
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.libre.metabolic.data.local.AiProviderPreset
 import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.data.remote.GeminiAudioService
 import com.libre.metabolic.data.remote.LiveSessionState
@@ -50,6 +51,7 @@ data class AiChatUiState(
     val isSending: Boolean = false,
     val error: String? = null,
     val hasApiKey: Boolean = true,
+    val hasGeminiApiKey: Boolean = false,
     val speakingMessageId: String? = null,
     val ttsAutoRead: Boolean = false
 )
@@ -64,9 +66,6 @@ class AiChatViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
-
-    private val _sessions = MutableStateFlow<List<ChatSession>>(emptyList())
-    val sessions: StateFlow<List<ChatSession>> = _sessions.asStateFlow()
 
     val liveState: StateFlow<LiveSessionState> = audioService.liveState
 
@@ -86,6 +85,12 @@ class AiChatViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            preferencesManager.providerApiKeysFlow.collectLatest { keys ->
+                val hasGemini = !keys[AiProviderPreset.GEMINI].isNullOrBlank()
+                _uiState.update { it.copy(hasGeminiApiKey = hasGemini) }
+            }
+        }
+        viewModelScope.launch {
             preferencesManager.ttsAutoReadFlow.collectLatest { autoRead ->
                 _uiState.update { it.copy(ttsAutoRead = autoRead) }
             }
@@ -95,7 +100,6 @@ class AiChatViewModel @Inject constructor(
         }
         viewModelScope.launch {
             repository.observeChatSessions().collectLatest { sessionList ->
-                _sessions.value = sessionList
                 if (!hasInitializedSession) {
                     hasInitializedSession = true
                     if (sessionList.isNotEmpty() && activeSessionIdFlow.value == null) {
@@ -179,9 +183,7 @@ class AiChatViewModel @Inject constructor(
             triggerMemoryExtractionIfEligible(currentState.messages)
         }
         hasInitializedSession = true
-        val title = currentState.sessions.firstOrNull { it.id == sessionId }?.title
-            ?: _sessions.value.firstOrNull { it.id == sessionId }?.title
-            ?: ""
+        val title = currentState.sessions.firstOrNull { it.id == sessionId }?.title ?: ""
         activeSessionIdFlow.value = sessionId
         _uiState.update {
             it.copy(
@@ -201,7 +203,7 @@ class AiChatViewModel @Inject constructor(
             }
             repository.deleteChatSession(sessionId)
             if (wasActive) {
-                val remaining = _sessions.value.filter { it.id != sessionId }
+                val remaining = _uiState.value.sessions.filter { it.id != sessionId }
                 if (remaining.isNotEmpty()) {
                     val next = remaining.first()
                     hasInitializedSession = true
@@ -428,7 +430,7 @@ class AiChatViewModel @Inject constructor(
     }
 
     private suspend fun buildMetabolicContext(): String {
-        val latestReading = runCatching { repository.observeLatestReadings().first().firstOrNull() }.getOrNull()
+        val latestReading = runCatching { repository.observeLatestReadings().first().lastOrNull() }.getOrNull()
         val dashboard = runCatching { repository.getDashboard().getOrNull() }.getOrNull()
         val activeInsulin = runCatching { repository.getActiveInsulin().getOrNull() }.getOrNull()
         val insightGuidance = runCatching { repository.getInsightGuidanceForAiPrompt() }.getOrDefault("")

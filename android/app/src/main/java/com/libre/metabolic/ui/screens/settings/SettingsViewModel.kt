@@ -239,7 +239,7 @@ class SettingsViewModel @Inject constructor(
                     healthConnectStatus = status,
                     hasHealthConnectPermissions = allGranted,
                     grantedHealthConnectCount = grantedCount,
-                    totalHealthConnectCount = healthConnectPermissions.size,
+                    totalHealthConnectCount = details.size.takeIf { it > 0 } ?: healthConnectPermissions.size,
                     healthConnectPermissionDetails = details
                 )
             }
@@ -385,15 +385,15 @@ class SettingsViewModel @Inject constructor(
         heightStr: String
     ) {
         viewModelScope.launch {
-            val rawMin = targetMinStr.toDoubleOrNull() ?: 70.0
-            val rawMax = targetMaxStr.toDoubleOrNull() ?: 180.0
+            val rawMin = targetMinStr.replace(',', '.').toDoubleOrNull() ?: 70.0
+            val rawMax = targetMaxStr.replace(',', '.').toDoubleOrNull() ?: 180.0
             val safeMin = rawMin.coerceIn(50.0, 140.0)
             val safeMax = rawMax.coerceIn(safeMin + 20.0, 300.0)
-            val hypo = hypoAlertStr.toDoubleOrNull() ?: safeMin
-            val hyper = hyperAlertStr.toDoubleOrNull() ?: 250.0
-            val icr = icrStr.toDoubleOrNull() ?: 15.0
-            val fsi = fsiStr.toDoubleOrNull() ?: 50.0
-            val cTarget = calcTargetStr.toDoubleOrNull() ?: 110.0
+            val hypo = hypoAlertStr.replace(',', '.').toDoubleOrNull() ?: safeMin
+            val hyper = hyperAlertStr.replace(',', '.').toDoubleOrNull() ?: 250.0
+            val icr = icrStr.replace(',', '.').toDoubleOrNull() ?: 15.0
+            val fsi = fsiStr.replace(',', '.').toDoubleOrNull() ?: 50.0
+            val cTarget = calcTargetStr.replace(',', '.').toDoubleOrNull() ?: 110.0
             val age = ageStr.toIntOrNull()
             val weight = weightStr.replace(',', '.').toDoubleOrNull()
             val rawHeight = heightStr.replace(',', '.').toDoubleOrNull()
@@ -695,5 +695,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesManager.setOnboardingCompleted(false)
         }
+    }
+
+    fun setStatusMessage(msg: String) {
+        _uiState.update { it.copy(statusMessage = msg) }
     }
 }

@@ -263,7 +263,7 @@ class LibreDirectClient @Inject constructor(
             val raw = graphResp.body?.string().orEmpty()
             val graph = json.decodeFromString<LibreGraphResponse>(raw)
             val list = mutableListOf<GlucoseEntity>()
-            graph.data?.graphData?.forEach { m ->
+            graph.data?.connection?.glucoseMeasurement?.let { m ->
                 val ts = parseMeasurementTimestamp(m)
                 if (m.ValueInMgPerDl > 0 && ts != null) {
                     list += GlucoseEntity(
@@ -273,7 +273,7 @@ class LibreDirectClient @Inject constructor(
                     )
                 }
             }
-            graph.data?.connection?.glucoseMeasurement?.let { m ->
+            graph.data?.graphData?.forEach { m ->
                 val ts = parseMeasurementTimestamp(m)
                 if (m.ValueInMgPerDl > 0 && ts != null) {
                     list += GlucoseEntity(

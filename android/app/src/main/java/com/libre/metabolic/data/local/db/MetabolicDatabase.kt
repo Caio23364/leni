@@ -174,8 +174,14 @@ interface GlucoseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(reading: GlucoseEntity)
 
+    @Query("SELECT * FROM glucose_readings ORDER BY timestampEpochMs DESC LIMIT 1")
+    suspend fun getLatestReading(): GlucoseEntity?
+
+    @Query("SELECT * FROM glucose_readings WHERE isError = 0 ORDER BY timestampEpochMs DESC LIMIT :limit")
+    suspend fun getRecentValidReadings(limit: Int): List<GlucoseEntity>
+
     @Query("DELETE FROM glucose_readings WHERE timestampEpochMs < :cutoffEpochMs")
-    suspend fun deleteOlderThan(cutoffEpochMs: Long)
+    suspend fun deleteOlderThan(cutoffEpochMs: Long): Int
 }
 
 @Dao

@@ -9,6 +9,7 @@ import com.libre.metabolic.data.local.PreferencesManager
 import com.libre.metabolic.domain.model.ChatMessage
 import com.libre.metabolic.domain.model.ChatReply
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -717,7 +718,7 @@ class GeminiDirectService @Inject constructor(
         }
     }
 
-    private fun executeOpenAiRequest(
+    private suspend fun executeOpenAiRequest(
         httpClient: OkHttpClient = client,
         baseUrl: String,
         apiKey: String,
@@ -746,7 +747,7 @@ class GeminiDirectService @Inject constructor(
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     if ((response.code == 503 || response.code == 429) && attempt < backoffMs.size) {
-                        Thread.sleep(backoffMs[attempt])
+                        delay(backoffMs[attempt])
                         return@use
                     }
                     val apiError = runCatching {
@@ -803,6 +804,9 @@ class GeminiDirectService @Inject constructor(
             return@runCatching ChatReply(
                 text = "⚠️ Configure sua chave de API na aba IA & Sistema (OpenRouter, Gemini /v1, Pollinations ou Custom) para conversar com o Copiloto."
             )
+        }
+        if (attachment != null && attachment.exists() && isKeylessPollinations) {
+            throw IllegalStateException("Provedor atual (Pollinations sem chave) não suporta análise de imagens.")
         }
 
         val resolvedModel = normalizeModelForEndpoint(model, baseUrl)

@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -23,9 +24,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -33,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +105,13 @@ class MainActivity : ComponentActivity() {
                 when {
                     disclaimerAccepted == null || onboardingCompleted == null -> {
                         Box(modifier = Modifier.fillMaxSize())
+                    }
+                    disclaimerAccepted == false -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                        )
                     }
                     disclaimerAccepted == true && onboardingCompleted == false -> {
                         val onboardingVm: OnboardingViewModel = hiltViewModel()
@@ -197,7 +208,11 @@ fun MetabolicMainScaffold(
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
     val haptic = LocalHapticFeedback.current
-    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val isImeVisible by remember(density, imeInsets) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
     var previousRoute by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentRoute) {
@@ -236,7 +251,7 @@ fun MetabolicMainScaffold(
                                 modifier = Modifier.scale(iconScale)
                             )
                         },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         selected = isSelected,
                         onClick = {
                             if (!isSelected) {

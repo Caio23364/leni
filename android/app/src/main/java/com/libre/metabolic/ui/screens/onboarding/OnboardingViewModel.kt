@@ -11,6 +11,8 @@ import com.libre.metabolic.domain.model.InsulinCatalog
 import com.libre.metabolic.domain.model.InsulinCategory
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +56,8 @@ class OnboardingViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(OnboardingUiState())
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
+
+    private var basalSaveJob: Job? = null
 
     init {
         loadInitialData()
@@ -191,9 +195,11 @@ class OnboardingViewModel @Inject constructor(
 
     fun updateBasalDailyUnitsInput(value: String) {
         _uiState.update { it.copy(basalDailyUnitsInput = value) }
+        basalSaveJob?.cancel()
         val parsed = value.trim().replace(',', '.').toDoubleOrNull()
         if (parsed != null && parsed >= 0.0) {
-            viewModelScope.launch {
+            basalSaveJob = viewModelScope.launch {
+                delay(400)
                 val current = preferencesManager.getInsulinRegimen()
                 preferencesManager.setInsulinRegimen(current.copy(basalDailyScheduledUnits = parsed))
             }
@@ -365,7 +371,7 @@ class OnboardingViewModel @Inject constructor(
 
     fun saveApiConfig(preset: AiProviderPreset, apiKey: String) {
         val cleanKey = apiKey.trim()
-        if (cleanKey.isBlank()) return
+        if (preset.requiresApiKey && cleanKey.isBlank()) return
         viewModelScope.launch {
             preferencesManager.setAiConfig(
                 presetId = preset.id,
@@ -432,14 +438,15 @@ class OnboardingViewModel @Inject constructor(
                 val s = _uiState.value
                 val age = s.ageInput.trim().toIntOrNull()
                 val weight = s.weightInput.trim().replace(',', '.').toDoubleOrNull()
-                val height = s.heightInput.trim().replace(',', '.').toDoubleOrNull()
+                val rawHeight = s.heightInput.trim().replace(',', '.').toDoubleOrNull()
+                val heightCm = rawHeight?.let { if (it in 0.5..3.0) it * 100.0 else it }
                 val tMin = s.targetMinInput.trim().replace(',', '.').toDoubleOrNull() ?: 70.0
                 val tMax = s.targetMaxInput.trim().replace(',', '.').toDoubleOrNull() ?: 180.0
-                if (age != null || weight != null || height != null || tMin != 70.0 || tMax != 180.0) {
+                if (age != null || weight != null || heightCm != null || tMin != 70.0 || tMax != 180.0) {
                     repository.updateProfile(
                         age = age,
                         weight = weight,
-                        heightCm = height,
+                        heightCm = heightCm,
                         targetMin = tMin,
                         targetMax = tMax
                     )

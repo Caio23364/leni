@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -112,12 +114,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
+private val HEADING_REGEX = Regex("^#{1,4}\\s+(.*)$")
+
 private fun formatMarkdownToAnnotatedString(raw: String, codeBg: Color): AnnotatedString {
     return buildAnnotatedString {
         val lines = raw.replace("\r\n", "\n").split('\n')
         lines.forEachIndexed { lineIdx, rawLine ->
             val trimmed = rawLine.trimStart()
-            val headingMatch = Regex("^#{1,4}\\s+(.*)$").matchEntire(trimmed)
+            val headingMatch = HEADING_REGEX.matchEntire(trimmed)
             when {
                 trimmed == "---" || trimmed == "***" -> {
                     withStyle(SpanStyle(color = Color.Gray.copy(alpha = 0.5f))) {
@@ -202,7 +206,11 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
     val scope = rememberCoroutineScope()
     val codeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val isPt = remember { Locale.getDefault().language.equals("pt", ignoreCase = true) }
-    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val isImeVisible by remember(density, imeInsets) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -232,7 +240,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         }
     }
 
-    LaunchedEffect(state.messages.size, isImeVisible) {
+    LaunchedEffect(state.messages.size, isImeVisible, state.activeSessionId) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.size - 1)
         }
@@ -253,12 +261,28 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                         ?.forEach { it.delete() }
 
                     val targetFile = File(context.cacheDir, "meal_$now.jpg")
-                    context.contentResolver.openInputStream(selectedUri)?.use { input ->
-                        targetFile.outputStream().use { output -> input.copyTo(output) }
+                    val copied = runCatching {
+                        context.contentResolver.openInputStream(selectedUri)?.use { input ->
+                            targetFile.outputStream().use { output -> input.copyTo(output) }
+                        } != null
+                    }.getOrDefault(false)
+                    if (!copied || targetFile.length() <= 0L) {
+                        targetFile.delete()
+                        null
+                    } else {
+                        targetFile
                     }
-                    targetFile
                 }
-                viewModel.sendMessage(currentPrompt, tempFile)
+                if (tempFile != null) {
+                    viewModel.sendMessage(currentPrompt, tempFile)
+                } else {
+                    if (inputText.isEmpty()) inputText = currentPrompt
+                    Toast.makeText(
+                        context,
+                        if (isPt) "Não foi possível carregar a imagem selecionada." else "Could not load the selected image.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -310,7 +334,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                 val liveDesc = if (isPt) "Iniciar conversa por voz em tempo real (Modo Live)" else "Start real-time voice conversation (Live Mode)"
                 FilledTonalButton(
                     onClick = { launchLiveMode() },
-                    enabled = state.hasApiKey,
+                    enabled = state.hasGeminiApiKey,
                     modifier = Modifier.semantics { contentDescription = liveDesc },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
@@ -398,7 +422,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
         ) {
             items(state.messages, key = { it.id }) { msg ->
                 val isUser = msg.role == "user"
-                val formattedText = remember(msg.content, isUser) {
+                val formattedText = remember(msg.content, isUser, codeBg) {
                     if (isUser) AnnotatedString(msg.content)
                     else formatMarkdownToAnnotatedString(msg.content, codeBg)
                 }
@@ -506,7 +530,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                                         IconButton(
                                             onClick = { viewModel.toggleSpeakMessage(msg.id, msg.content) },
                                             modifier = Modifier
-                                                .size(32.dp)
+                                                .size(48.dp)
                                                 .semantics { contentDescription = speakLabel }
                                         ) {
                                             Icon(
@@ -526,25 +550,6 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
 
             if (state.isSending) {
                 item {
-                    val pulse = rememberInfiniteTransition(label = "ai_typing")
-                    val dot1 by pulse.animateFloat(
-                        initialValue = 0.3f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-                        label = "d1"
-                    )
-                    val dot2 by pulse.animateFloat(
-                        initialValue = 0.3f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(500, delayMillis = 150), RepeatMode.Reverse),
-                        label = "d2"
-                    )
-                    val dot3 by pulse.animateFloat(
-                        initialValue = 0.3f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(500, delayMillis = 300), RepeatMode.Reverse),
-                        label = "d3"
-                    )
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant
@@ -554,13 +559,7 @@ fun AiChatScreen(viewModel: AiChatViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(dot1, dot2, dot3).forEach { alpha ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha), CircleShape)
-                                )
-                            }
+                            TypingDotsIndicator()
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 stringResource(R.string.ai_analyzing),
@@ -951,6 +950,43 @@ private fun LiveModeBottomSheet(
             }
 
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun TypingDotsIndicator() {
+    val pulse = rememberInfiniteTransition(label = "ai_typing")
+    val dot1 by pulse.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+        label = "d1"
+    )
+    val dot2 by pulse.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(500, delayMillis = 150), RepeatMode.Reverse),
+        label = "d2"
+    )
+    val dot3 by pulse.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(500, delayMillis = 300), RepeatMode.Reverse),
+        label = "d3"
+    )
+    val dotColor = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        listOf({ dot1 }, { dot2 }, { dot3 }).forEach { alphaProvider ->
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .graphicsLayer { alpha = alphaProvider() }
+                    .background(dotColor, CircleShape)
+            )
         }
     }
 }

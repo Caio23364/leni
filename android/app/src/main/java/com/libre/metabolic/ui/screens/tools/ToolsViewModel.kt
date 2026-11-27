@@ -416,7 +416,25 @@ class ToolsViewModel @Inject constructor(
                         .build()
                     okHttpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
-                        val bytes = resp.body?.bytes() ?: return@use null
+                        val body = resp.body ?: return@use null
+                        val maxBytes = 5 * 1024 * 1024
+                        val length = body.contentLength()
+                        if (length > maxBytes) return@use null
+
+                        val bytes = body.byteStream().use { input ->
+                            val buffer = java.io.ByteArrayOutputStream()
+                            val chunk = ByteArray(8192)
+                            var total = 0
+                            var read: Int
+                            while (input.read(chunk).also { read = it } != -1) {
+                                total += read
+                                if (total > maxBytes) return@use null
+                                buffer.write(chunk, 0, read)
+                            }
+                            buffer.toByteArray()
+                        }
+                        if (bytes.isEmpty()) return@use null
+
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         var sample = 1

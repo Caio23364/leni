@@ -3,6 +3,7 @@ package com.libre.metabolic.ui.screens.settings
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
@@ -89,6 +91,7 @@ import com.libre.metabolic.domain.model.MetabolicProfile
 import com.libre.metabolic.ui.theme.GlucoseInRange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -522,7 +525,8 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                                     "exercise" to stringResource(R.string.hc_perm_exercise),
                                     "hrv" to stringResource(R.string.hc_perm_hrv),
                                     "weight" to stringResource(R.string.hc_perm_weight),
-                                    "height" to stringResource(R.string.hc_perm_height)
+                                    "height" to stringResource(R.string.hc_perm_height),
+                                    "background" to stringResource(R.string.hc_perm_background)
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -589,37 +593,15 @@ private fun SensorsSettingsTab(state: SettingsUiState, viewModel: SettingsViewMo
                         ) {
                             if (state.isImportingLibreView) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp).padding(end = 4.dp),
+                                    modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp
                                 )
+                                Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.settings_libreview_importing))
                             } else {
                                 Text(stringResource(R.string.settings_libreview_import_btn))
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.brand_narrative),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = viewModel::reopenOnboarding,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.settings_reopen_onboarding))
                     }
                 }
             }
@@ -641,10 +623,17 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
         mutableStateOf(alertConfig.hyperAlertThreshold.toInt().toString())
     }
     var alertsEnabled by remember(alertConfig.alertsEnabled) { mutableStateOf(alertConfig.alertsEnabled) }
-    var icrText by remember(alertConfig.defaultIcr) { mutableStateOf(alertConfig.defaultIcr.toInt().toString()) }
-    var fsiText by remember(alertConfig.defaultFsi) { mutableStateOf(alertConfig.defaultFsi.toInt().toString()) }
+    var icrText by remember(alertConfig.defaultIcr) {
+        val v = alertConfig.defaultIcr
+        mutableStateOf(if (v % 1.0 == 0.0) v.toInt().toString() else v.toString())
+    }
+    var fsiText by remember(alertConfig.defaultFsi) {
+        val v = alertConfig.defaultFsi
+        mutableStateOf(if (v % 1.0 == 0.0) v.toInt().toString() else v.toString())
+    }
     var calcTargetText by remember(alertConfig.defaultTargetGlucose) {
-        mutableStateOf(alertConfig.defaultTargetGlucose.toInt().toString())
+        val v = alertConfig.defaultTargetGlucose
+        mutableStateOf(if (v % 1.0 == 0.0) v.toInt().toString() else v.toString())
     }
     var ageText by remember(state.ageInput) { mutableStateOf(state.ageInput) }
     var weightText by remember(state.weightInput) { mutableStateOf(state.weightInput) }
@@ -744,7 +733,7 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                             value = icrText,
                             onValueChange = { icrText = it },
                             label = { Text(stringResource(R.string.settings_calc_icr)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -752,7 +741,7 @@ private fun TargetsAndCalcSettingsTab(state: SettingsUiState, viewModel: Setting
                             value = fsiText,
                             onValueChange = { fsiText = it },
                             label = { Text(stringResource(R.string.settings_calc_fsi)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -1174,10 +1163,10 @@ private fun ReorderableToggleItem(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ArrowUpward, contentDescription = "Mover para cima", modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ArrowDownward, contentDescription = "Mover para baixo", modifier = Modifier.size(20.dp))
                 }
                 if (canToggleVisibility) {
                     Switch(
@@ -1334,6 +1323,8 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     var baseUrlText by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
     var apiKeyText by remember(savedKey) { mutableStateOf(savedKey) }
     var modelText by remember(savedModel) { mutableStateOf(savedModel) }
+    var backupToRestore by remember { mutableStateOf<String?>(null) }
+    var backupToDelete by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1346,9 +1337,41 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
     ) { uri: Uri? ->
         uri?.let { fileUri ->
             scope.launch(Dispatchers.IO) {
-                val bytes = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
+                val maxBytes = 25 * 1024 * 1024
+                val fileSize = runCatching {
+                    context.contentResolver.query(fileUri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeIdx >= 0) cursor.getLong(sizeIdx) else null
+                        } else null
+                    }
+                }.getOrNull()
+
+                if (fileSize != null && fileSize > maxBytes) {
+                    withContext(Dispatchers.Main) {
+                        viewModel.setStatusMessage("Arquivo de backup excede o limite máximo de 25 MB.")
+                    }
+                    return@launch
+                }
+
+                val bytes = context.contentResolver.openInputStream(fileUri)?.use { input ->
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    var total = 0
+                    var read: Int
+                    while (input.read(chunk).also { read = it } != -1) {
+                        total += read
+                        if (total > maxBytes) return@use null
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toByteArray()
+                }
                 if (bytes != null && bytes.isNotEmpty()) {
                     viewModel.importBackupBytes(bytes)
+                } else if (bytes == null) {
+                    withContext(Dispatchers.Main) {
+                        viewModel.setStatusMessage("Arquivo de backup excede o limite máximo de 25 MB.")
+                    }
                 }
             }
         }
@@ -1819,7 +1842,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    TextButton(onClick = { viewModel.restoreStoredBackup(backup.fileName) }) {
+                                    TextButton(onClick = { backupToRestore = backup.fileName }) {
                                         Text(stringResource(R.string.settings_backup_restore))
                                     }
                                     IconButton(onClick = { viewModel.shareStoredBackup(backup.fileName) }) {
@@ -1829,7 +1852,7 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
-                                    IconButton(onClick = { viewModel.deleteStoredBackup(backup.fileName) }) {
+                                    IconButton(onClick = { backupToDelete = backup.fileName }) {
                                         Icon(
                                             Icons.Default.Delete,
                                             contentDescription = stringResource(R.string.action_delete),
@@ -1839,6 +1862,42 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Atualizações do Leni", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Buscar automaticamente novas versões do Leni no GitHub.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = updateCheckEnabled,
+                            onCheckedChange = viewModel::setUpdateCheckEnabled
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::checkUpdateNow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Verificar atualizações agora")
                     }
                 }
             }
@@ -1866,5 +1925,51 @@ private fun AiAndSystemSettingsTab(viewModel: SettingsViewModel) {
                 }
             }
         }
+    }
+
+    backupToRestore?.let { fileName ->
+        AlertDialog(
+            onDismissRequest = { backupToRestore = null },
+            title = { Text("Restaurar backup?") },
+            text = { Text("Os dados atuais do aplicativo serão substituídos pelas informações do backup \"$fileName\". Deseja continuar?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.restoreStoredBackup(fileName)
+                        backupToRestore = null
+                    }
+                ) {
+                    Text(stringResource(R.string.settings_backup_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { backupToRestore = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    backupToDelete?.let { fileName ->
+        AlertDialog(
+            onDismissRequest = { backupToDelete = null },
+            title = { Text("Excluir backup?") },
+            text = { Text("Deseja realmente excluir o arquivo de backup \"$fileName\"? Esta ação não pode ser desfeita.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteStoredBackup(fileName)
+                        backupToDelete = null
+                    }
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { backupToDelete = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

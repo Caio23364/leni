@@ -181,6 +181,7 @@ class DataBackupAndOptimizationManager @Inject constructor(
         private const val BACKUP_EXT_JSON = ".json"
         private const val MAX_BACKUP_AGE_DAYS = 30
         private const val DAY_MS = 86_400_000L
+        private const val MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024
 
         private val fileStampFormatter: DateTimeFormatter = DateTimeFormatter
             .ofPattern("yyyyMMdd_HHmmss")
@@ -205,9 +206,28 @@ class DataBackupAndOptimizationManager @Inject constructor(
                 bytes[1] == 0x8b.toByte()
             return if (isGzip) {
                 GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
-                    gzip.readBytes().toString(Charsets.UTF_8)
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = gzip.read(buffer)
+                        if (read == -1) break
+                        total += read
+                        if (total > MAX_DECOMPRESSED_BYTES) {
+                            throw IllegalArgumentException(
+                                "Backup excede o limite seguro de ${MAX_DECOMPRESSED_BYTES / (1024 * 1024)} MB após descompressão."
+                            )
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    out.toString(Charsets.UTF_8.name())
                 }
             } else {
+                if (bytes.size > MAX_DECOMPRESSED_BYTES) {
+                    throw IllegalArgumentException(
+                        "Backup excede o limite seguro de ${MAX_DECOMPRESSED_BYTES / (1024 * 1024)} MB."
+                    )
+                }
                 bytes.toString(Charsets.UTF_8)
             }
         }
@@ -259,10 +279,7 @@ class DataBackupAndOptimizationManager @Inject constructor(
             val cutoffTransient7d = Instant.ofEpochMilli(nowMs).minus(7, ChronoUnit.DAYS).toEpochMilli()
             val cutoffResolved90d = Instant.ofEpochMilli(nowMs).minus(90, ChronoUnit.DAYS).toEpochMilli()
 
-            val beforeGlucose = glucoseDao.getAllReadings().size
-            glucoseDao.deleteOlderThan(cutoff365d)
-            val afterGlucose = glucoseDao.getAllReadings().size
-            val prunedGlucose = (beforeGlucose - afterGlucose).coerceAtLeast(0)
+            val prunedGlucose = glucoseDao.deleteOlderThan(cutoff365d)
 
             val prunedTransientInsights = insightDao.deleteExpiredTransient(cutoffTransient7d)
             val prunedOldInsights = insightDao.deleteOldResolved(cutoffResolved90d)

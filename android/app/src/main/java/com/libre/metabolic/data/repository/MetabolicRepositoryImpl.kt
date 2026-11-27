@@ -214,15 +214,14 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val diaWindowAgo = Instant.now().minus(diaHours, ChronoUnit.HOURS).toEpochMilli()
                 val startOfDayMs = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-                val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
                 val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(fourteenDaysAgo).map { it.toDomain() } }
                 val recentInsulinsDeferred = async { insulinDao.getInsulinsSince(diaWindowAgo).map { it.toDomain() } }
                 val todayMealsDeferred = async { mealDao.getMealsSince(startOfDayMs).map { it.toDomain() } }
                 val todayInsulinsDeferred = async { insulinDao.getInsulinsSince(startOfDayMs).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity().also { profileDao.upsert(it) } }
 
-                val cgmReadings = cgmReadingsDeferred.await()
                 val allReadings = allReadingsDeferred.await()
+                val cgmReadings = allReadings.filter { !it.isCalibration }
                 // If user has no CGM sensor connected, use capillary readings seamlessly
                 val readings = cgmReadings.ifEmpty { allReadings }
                 val recentInsulins = recentInsulinsDeferred.await()
@@ -855,7 +854,6 @@ class MetabolicRepositoryImpl @Inject constructor(
                 val regimenDeferred = async { preferencesManager.getInsulinRegimen() }
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
                 val thirtyDaysAgo = Instant.now().minus(30, ChronoUnit.DAYS).toEpochMilli()
-                val cgmReadingsDeferred = async { glucoseDao.getReadingsSince(since24h).map { it.toDomain() } }
                 val allReadingsDeferred = async { glucoseDao.getAllValidReadingsSince(since24h).map { it.toDomain() } }
                 val profileDeferred = async { profileDao.getProfile() ?: MetabolicProfileEntity() }
                 val hcEnabled = preferencesManager.healthConnectEnabledFlow.first()
@@ -877,7 +875,8 @@ class MetabolicRepositoryImpl @Inject constructor(
                     .minOrNull()
                 val insulinsQuerySince = if (earliestOpened != null) minOf(thirtyDaysAgo, earliestOpened) else thirtyDaysAgo
                 val insulins30d = insulinDao.getInsulinsSince(insulinsQuerySince).map { it.toDomain() }
-                val readings = cgmReadingsDeferred.await().ifEmpty { allReadingsDeferred.await() }
+                val allReadings = allReadingsDeferred.await()
+                val readings = allReadings.filter { !it.isCalibration }.ifEmpty { allReadings }
                 val diaWindowMs = Instant.ofEpochMilli(nowMs).minus(regimen.rapidDurationMinutes.toLong(), ChronoUnit.MINUTES)
                 val recentInsulins = insulins30d.filter { !it.timestamp.isBefore(diaWindowMs) }
                 val profile = profileDeferred.await()

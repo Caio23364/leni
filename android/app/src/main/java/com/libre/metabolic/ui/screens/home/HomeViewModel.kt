@@ -19,6 +19,7 @@ import com.libre.metabolic.domain.model.TimeRangeFilter
 import com.libre.metabolic.domain.model.TimelineEvent
 import com.libre.metabolic.domain.repository.MetabolicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -79,13 +80,13 @@ class HomeViewModel @Inject constructor(
         preferencesManager.nightscoutEnabledFlow,
         preferencesManager.healthConnectEnabledFlow
     ) { libre, ns, hc -> libre || ns || hc }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val hasCgmSensorConnected: StateFlow<Boolean> = combine(
         preferencesManager.libreEnabledFlow,
         preferencesManager.nightscoutEnabledFlow
     ) { libre, ns -> libre || ns }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
         refreshAll()
@@ -153,9 +154,8 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun refreshAll() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+    private suspend fun loadAllInternal() {
+        coroutineScope {
             val dashJob = launch {
                 repository.getDashboard().onSuccess { dash ->
                     _uiState.update { it.copy(dashboard = dash) }
@@ -182,6 +182,13 @@ class HomeViewModel @Inject constructor(
             chartJob.join()
             insightsJob.join()
             timelineJob.join()
+        }
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            loadAllInternal()
             _uiState.update { it.copy(isLoading = false) }
         }
     }
@@ -193,7 +200,7 @@ class HomeViewModel @Inject constructor(
                 .onFailure { err ->
                     _uiState.update { it.copy(errorMessage = err.message) }
                 }
-            refreshAll()
+            loadAllInternal()
             _uiState.update { it.copy(isSyncing = false) }
         }
     }
@@ -300,6 +307,7 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(timeline = state.timeline.filterNot { it.id == id && it.category == category })
                 }
+                refreshAll()
             }
         }
     }

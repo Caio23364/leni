@@ -298,7 +298,8 @@ private fun OnboardingProfileStep(
     viewModel: OnboardingViewModel
 ) {
     val weight = state.weightInput.replace(',', '.').toDoubleOrNull()
-    val heightCm = state.heightInput.replace(',', '.').toDoubleOrNull()
+    val rawHeight = state.heightInput.replace(',', '.').toDoubleOrNull()
+    val heightCm = rawHeight?.let { if (it in 0.5..3.0) it * 100.0 else it }
     val liveBmi = if (weight != null && heightCm != null && weight > 0 && heightCm > 50) {
         ((weight / (heightCm / 100.0).pow(2)) * 10.0).roundToInt() / 10.0
     } else null
@@ -589,7 +590,7 @@ private fun OnboardingInsulinStep(
                     )
                     IconButton(
                         onClick = viewModel::dismissInsulinScanNotice,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "Fechar", modifier = Modifier.size(16.dp))
                     }
@@ -616,7 +617,7 @@ private fun OnboardingInsulinStep(
                     )
                     IconButton(
                         onClick = viewModel::dismissInsulinScanNotice,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "Fechar", modifier = Modifier.size(16.dp))
                     }
@@ -919,7 +920,7 @@ private fun OnboardingAiAndTourStep(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        if (state.aiApiKey.isBlank()) {
+        if (state.aiApiKey.isBlank() && state.aiPreset.requiresApiKey) {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -927,7 +928,7 @@ private fun OnboardingAiAndTourStep(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.onboarding_ai_connect_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(AiProviderPreset.GEMINI, AiProviderPreset.OPENROUTER).forEach { preset ->
+                        listOf(AiProviderPreset.GEMINI, AiProviderPreset.OPENROUTER, AiProviderPreset.POLLINATIONS).forEach { preset ->
                             FilterChip(
                                 selected = selectedPreset == preset,
                                 onClick = { selectedPreset = preset },
@@ -948,7 +949,7 @@ private fun OnboardingAiAndTourStep(
                         )
                         Button(
                             onClick = { viewModel.saveApiConfig(selectedPreset, apiKeyDraft) },
-                            enabled = apiKeyDraft.isNotBlank()
+                            enabled = apiKeyDraft.isNotBlank() || !selectedPreset.requiresApiKey
                         ) {
                             Text(stringResource(R.string.action_save))
                         }

@@ -266,7 +266,19 @@ fun BarcodeScannerDialog(
                     onBarcodeDetected(code)
                 }
 
-                DisposableEffect(lifecycleOwner) {
+                DisposableEffect(Unit) {
+                    onDispose {
+                        isClosing.set(true)
+                        detectedOnce.set(true)
+                        analysisExecutor.execute {
+                            runCatching { scanner.close() }
+                        }
+                        runCatching { analysisExecutor.shutdown() }
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner, previewViewRef) {
+                    val previewView = previewViewRef ?: return@DisposableEffect onDispose { }
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                     val mainExecutor = ContextCompat.getMainExecutor(context)
 
@@ -274,7 +286,6 @@ fun BarcodeScannerDialog(
                         if (isClosing.get()) return@Runnable
                         runCatching {
                             val cameraProvider = cameraProviderFuture.get()
-                            val previewView = previewViewRef ?: return@Runnable
 
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
@@ -347,18 +358,12 @@ fun BarcodeScannerDialog(
                     cameraProviderFuture.addListener(listener, mainExecutor)
 
                     onDispose {
-                        isClosing.set(true)
-                        detectedOnce.set(true)
                         runCatching {
                             if (cameraProviderFuture.isDone) {
                                 cameraProviderFuture.get().unbindAll()
                             }
                         }
                         cameraRef = null
-                        analysisExecutor.execute {
-                            runCatching { scanner.close() }
-                        }
-                        runCatching { analysisExecutor.shutdown() }
                     }
                 }
 
@@ -383,16 +388,6 @@ fun BarcodeScannerDialog(
                         }
                     }
                 } else {
-                    val infiniteTransition = rememberInfiniteTransition(label = "scanner_laser")
-                    val scanProgress by infiniteTransition.animateFloat(
-                        initialValue = 0.08f,
-                        targetValue = 0.92f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 1750, easing = LinearEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "laser_line"
-                    )
                     val focusScale by animateFloatAsState(
                         targetValue = if (isFocusing) 0.85f else 1.0f,
                         animationSpec = tween(durationMillis = 220),
@@ -495,18 +490,6 @@ fun BarcodeScannerDialog(
                             drawLine(frameColor, Offset(r - bracketLen, b), Offset(r - 6f, b), strokeW, StrokeCap.Round)
                             drawLine(frameColor, Offset(r, b - 6f), Offset(r, b - bracketLen), strokeW, StrokeCap.Round)
 
-                            // Animated scanning laser when waiting for barcode
-                            if (detectedCode == null) {
-                                val laserY = top + (boxH * scanProgress)
-                                drawLine(
-                                    color = primaryAmber.copy(alpha = 0.85f),
-                                    start = Offset(left + 12.dp.toPx(), laserY),
-                                    end = Offset(r - 12.dp.toPx(), laserY),
-                                    strokeWidth = 2.5.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
-                            }
-
                             // Tap-to-focus square indicator
                             focusTapPoint?.let { tap ->
                                 val ringSize = 54.dp.toPx() * focusScale
@@ -526,6 +509,10 @@ fun BarcodeScannerDialog(
                                     center = Offset(clampedX, clampedY)
                                 )
                             }
+                        }
+
+                        if (detectedCode == null) {
+                            ScannerLaserOverlay(laserColor = primaryAmber.copy(alpha = 0.85f))
                         }
 
                         // Top overlay controls: status pill + torch button
@@ -676,5 +663,37 @@ fun BarcodeScannerDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScannerLaserOverlay(
+    laserColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "scanner_laser")
+    val scanProgress by infiniteTransition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1750, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "laser_line"
+    )
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val boxW = size.width * 0.78f
+        val boxH = size.height * 0.56f
+        val left = (size.width - boxW) / 2f
+        val top = (size.height - boxH) / 2f
+        val r = left + boxW
+        val laserY = top + (boxH * scanProgress)
+        drawLine(
+            color = laserColor,
+            start = Offset(left + 12.dp.toPx(), laserY),
+            end = Offset(r - 12.dp.toPx(), laserY),
+            strokeWidth = 2.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
 }

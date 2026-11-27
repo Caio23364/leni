@@ -3,6 +3,7 @@ package com.libre.metabolic.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,11 +29,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.libre.metabolic.R
 import java.time.Instant
 import java.time.ZoneId
@@ -123,16 +126,20 @@ fun GlucoseChart(
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
     val dateTimeFormatter = remember { DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault()) }
 
-    val minVal = minOf(
-        40.0,
-        (sampledReadings.minOfOrNull { it.value } ?: 40.0) - 5.0,
-        (predictions.minOfOrNull { it.min } ?: 40.0) - 5.0
-    ).coerceAtLeast(20.0)
-    val maxVal = maxOf(
-        260.0,
-        (sampledReadings.maxOfOrNull { it.value } ?: 220.0) + 20.0,
-        (predictions.maxOfOrNull { it.max } ?: 220.0) + 10.0
-    )
+    val minVal = remember(sampledReadings, predictions) {
+        minOf(
+            40.0,
+            (sampledReadings.minOfOrNull { it.value } ?: 40.0) - 5.0,
+            (predictions.minOfOrNull { it.min } ?: 40.0) - 5.0
+        ).coerceAtLeast(20.0)
+    }
+    val maxVal = remember(sampledReadings, predictions) {
+        maxOf(
+            260.0,
+            (sampledReadings.maxOfOrNull { it.value } ?: 220.0) + 20.0,
+            (predictions.maxOfOrNull { it.max } ?: 220.0) + 10.0
+        )
+    }
 
     val isSinglePoint = sampledReadings.size == 1 && predictions.isEmpty()
     val startMs = if (isSinglePoint) {
@@ -178,30 +185,53 @@ fun GlucoseChart(
     val selectionLineColor = mutedColor.copy(alpha = 0.35f)
 
     Column(modifier = modifier.fillMaxWidth()) {
-        selectedReading?.let { sel ->
-            val capTag = if (sel.isCalibration) " (${stringResource(R.string.chart_capillary_tag)})" else ""
-            Text(
-                text = stringResource(
-                    R.string.chart_selected_point,
-                    sel.value.toInt(),
-                    sel.trend.arrow,
-                    activeFormatter.format(sel.timestamp)
-                ) + capTag,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
+        Box(modifier = Modifier.height(20.dp).fillMaxWidth()) {
+            selectedReading?.let { sel ->
+                val capTag = if (sel.isCalibration) " (${stringResource(R.string.chart_capillary_tag)})" else ""
+                Text(
+                    text = stringResource(
+                        R.string.chart_selected_point,
+                        sel.value.toInt(),
+                        sel.trend.arrow,
+                        activeFormatter.format(sel.timestamp)
+                    ) + capTag,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Column(
+            val yValues = listOf(
+                Triple(maxVal, mutedColor, "${maxVal.toInt()}"),
+                Triple(targetMax, GlucoseHyper.copy(alpha = 0.8f), "${targetMax.toInt()}"),
+                Triple(targetMin, GlucoseHypo.copy(alpha = 0.8f), "${targetMin.toInt()}"),
+                Triple(minVal, mutedColor, "${minVal.toInt()}")
+            )
+            Layout(
                 modifier = Modifier
                     .height(220.dp)
                     .padding(vertical = 8.dp, horizontal = 2.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("${maxVal.toInt()}", style = MaterialTheme.typography.labelSmall, color = mutedColor)
-                Text("${targetMax.toInt()}", style = MaterialTheme.typography.labelSmall, color = GlucoseHyper.copy(alpha = 0.8f))
-                Text("${targetMin.toInt()}", style = MaterialTheme.typography.labelSmall, color = GlucoseHypo.copy(alpha = 0.8f))
+                content = {
+                    yValues.forEach { (_, color, text) ->
+                        Text(text = text, style = MaterialTheme.typography.labelSmall, color = color)
+                    }
+                }
+            ) { measurables, constraints ->
+                val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                val placeables = measurables.map { it.measure(looseConstraints) }
+                val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+                val height = constraints.maxHeight
+                layout(width, height) {
+                    placeables.forEachIndexed { i, placeable ->
+                        val (v, _, _) = yValues[i]
+                        val ratio = ((v - minVal) / (maxVal - minVal)).toFloat().coerceIn(0f, 1f)
+                        val yCenter = (1f - ratio) * height
+                        val maxY = (height - placeable.height).coerceAtLeast(0)
+                        val y = (yCenter - placeable.height / 2f).roundToInt().coerceIn(0, maxY)
+                        placeable.placeRelative(x = 0, y = y)
+                    }
+                }
             }
             Spacer(Modifier.width(4.dp))
             Canvas(
@@ -216,9 +246,10 @@ fun GlucoseChart(
                     detectTapGestures { offset ->
                         val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                         val targetMs = startMs + (ratio * (endMs - startMs)).toLong()
-                        selectedReading = sampledReadings.minByOrNull {
+                        val nearest = sampledReadings.minByOrNull {
                             kotlin.math.abs(it.timestamp.toEpochMilli() - targetMs)
                         }
+                        selectedReading = if (selectedReading?.timestamp == nearest?.timestamp) null else nearest
                     }
                 }
         ) {

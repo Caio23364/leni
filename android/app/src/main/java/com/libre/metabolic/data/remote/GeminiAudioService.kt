@@ -241,9 +241,6 @@ class GeminiAudioService @Inject constructor(
                                     add(
                                         buildJsonObject {
                                             put("text", text)
-                                            putJsonObject("speech_metadata") {
-                                                put("style", "calm, clear, and accessible")
-                                            }
                                         }
                                     )
                                 }
@@ -257,15 +254,11 @@ class GeminiAudioService @Inject constructor(
                     "responseModalities",
                     buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("AUDIO")) }
                 )
-                putJsonObject("responseFormat") {
-                    putJsonObject("audio") {
-                        put("mimeType", "AUDIO_L16")
-                        put("sampleRate", TTS_SAMPLE_RATE)
-                    }
-                }
                 putJsonObject("speechConfig") {
                     putJsonObject("voiceConfig") {
-                        put("voice", normalizedVoice)
+                        putJsonObject("prebuiltVoiceConfig") {
+                            put("voiceName", normalizedVoice)
+                        }
                     }
                 }
             }

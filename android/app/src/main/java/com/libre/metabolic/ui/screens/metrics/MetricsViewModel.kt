@@ -18,7 +18,8 @@ data class MetricsUiState(
     val isLoading: Boolean = false,
     val dashboard: DashboardState = DashboardState(),
     val recentReadings: List<GlucoseReading> = emptyList(),
-    val exportMessage: String? = null
+    val exportMessage: String? = null,
+    val isExportingPdf: Boolean = false
 )
 
 @HiltViewModel
@@ -48,14 +49,20 @@ class MetricsViewModel @Inject constructor(
     }
 
     fun exportAgpPdf() {
+        if (_uiState.value.isExportingPdf) return
         viewModelScope.launch {
-            agpPdfExporter.exportAndShare(_uiState.value.dashboard)
-                .onSuccess {
-                    _uiState.update { it.copy(exportMessage = "Relatório AGP (PDF) gerado!") }
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(exportMessage = "Erro ao gerar PDF: ${err.message}") }
-                }
+            _uiState.update { it.copy(isExportingPdf = true) }
+            try {
+                agpPdfExporter.exportAndShare(_uiState.value.dashboard)
+                    .onSuccess {
+                        _uiState.update { it.copy(exportMessage = "Relatório AGP (PDF) gerado!") }
+                    }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(exportMessage = "Erro ao gerar PDF: ${err.message}") }
+                    }
+            } finally {
+                _uiState.update { it.copy(isExportingPdf = false) }
+            }
         }
     }
 }

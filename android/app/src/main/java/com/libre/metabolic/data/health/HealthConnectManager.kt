@@ -70,6 +70,7 @@ class HealthConnectManager @Inject constructor(
 ) {
     companion object {
         const val PROVIDER_PACKAGE_NAME = "com.google.android.apps.healthdata"
+        private const val PHYSIO_CACHE_TTL_MS = 5L * 60L * 1000L
 
         /**
          * Merges overlapping [start, end] intervals (clamped to [windowStart, windowEnd])
@@ -157,6 +158,15 @@ class HealthConnectManager @Inject constructor(
         return runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
     }
 
+    @Volatile
+    private var cachedPhysioContext: PhysiologicalContext? = null
+
+    @Volatile
+    private var cachedPhysioHoursBack: Long = -1L
+
+    @Volatile
+    private var cachedPhysioTimestampMs: Long = 0L
+
     suspend fun getPermissionDetails(): List<HealthConnectPermissionDetail> {
         val granted = getGrantedPermissions()
         return listOf(
@@ -167,7 +177,8 @@ class HealthConnectManager @Inject constructor(
             HealthConnectPermissionDetail(exerciseReadPermission, "exercise", exerciseReadPermission in granted),
             HealthConnectPermissionDetail(hrvReadPermission, "hrv", hrvReadPermission in granted),
             HealthConnectPermissionDetail(weightReadPermission, "weight", weightReadPermission in granted),
-            HealthConnectPermissionDetail(heightReadPermission, "height", heightReadPermission in granted)
+            HealthConnectPermissionDetail(heightReadPermission, "height", heightReadPermission in granted),
+            HealthConnectPermissionDetail(backgroundReadPermission, "background", backgroundReadPermission in granted)
         )
     }
 
@@ -308,7 +319,7 @@ class HealthConnectManager @Inject constructor(
                 readRecentGlucose(hoursBack)
             } else emptyList()
         }
-        val physioDeferred = async { readPhysiologicalContext(hoursBack = 24) }
+        val physioDeferred = async { readPhysiologicalContext(hoursBack = 24, forceRefresh = true) }
         val physio = physioDeferred.await()
 
         HealthConnectSyncSummary(
@@ -324,7 +335,19 @@ class HealthConnectManager @Inject constructor(
         )
     }
 
-    suspend fun readPhysiologicalContext(hoursBack: Long = 24): PhysiologicalContext = coroutineScope {
+    suspend fun readPhysiologicalContext(
+        hoursBack: Long = 24,
+        forceRefresh: Boolean = false
+    ): PhysiologicalContext = coroutineScope {
+        val nowMs = System.currentTimeMillis()
+        val cached = cachedPhysioContext
+        if (!forceRefresh &&
+            cached != null &&
+            cachedPhysioHoursBack == hoursBack &&
+            (nowMs - cachedPhysioTimestampMs) < PHYSIO_CACHE_TTL_MS
+        ) {
+            return@coroutineScope cached
+        }
         val client = getClient() ?: return@coroutineScope PhysiologicalContext()
         val granted = getGrantedPermissions()
         val endTime = Instant.now()
@@ -366,10 +389,20 @@ class HealthConnectManager @Inject constructor(
         val heartRateDeferred = async {
             if (heartRateReadPermission in granted) {
                 runCatching {
-                    val samples = readAllRecords(client, HeartRateRecord::class, range)
-                        .flatMap { it.samples }
-                    if (samples.isEmpty()) null
-                    else round(samples.map { it.beatsPerMinute }.average() * 10.0) / 10.0
+                    val aggAvg = client.aggregate(
+                        AggregateRequest(
+                            metrics = setOf(HeartRateRecord.BPM_AVG),
+                            timeRangeFilter = range
+                        )
+                    )[HeartRateRecord.BPM_AVG]
+                    if (aggAvg != null) {
+                        round(aggAvg.toDouble() * 10.0) / 10.0
+                    } else {
+                        val samples = readAllRecords(client, HeartRateRecord::class, range)
+                            .flatMap { it.samples }
+                        if (samples.isEmpty()) null
+                        else round(samples.map { it.beatsPerMinute }.average() * 10.0) / 10.0
+                    }
                 }.getOrNull()
             } else null
         }
@@ -420,7 +453,7 @@ class HealthConnectManager @Inject constructor(
             } else null
         }
 
-        PhysiologicalContext(
+        val result = PhysiologicalContext(
             sleepHoursLastNight = sleepDeferred.await(),
             stepsCount = stepsDeferred.await(),
             avgHeartRateBpm = heartRateDeferred.await(),
@@ -429,5 +462,9 @@ class HealthConnectManager @Inject constructor(
             latestWeightKg = weightDeferred.await(),
             latestHeightCm = heightDeferred.await()
         )
+        cachedPhysioContext = result
+        cachedPhysioHoursBack = hoursBack
+        cachedPhysioTimestampMs = System.currentTimeMillis()
+        result
     }
 }

@@ -67,18 +67,31 @@ object LibreViewReconciler {
         incoming: List<GlucoseEntity>
     ): List<GlucoseEntity> {
         if (incoming.isEmpty()) return emptyList()
-        val working = existing.toMutableList()
+        val buckets = HashMap<Long, MutableList<GlucoseEntity>>(existing.size)
+        for (ex in existing) {
+            buckets.getOrPut(ex.timestampEpochMs / GLUCOSE_WINDOW_MS) { mutableListOf() }.add(ex)
+        }
         val toInsert = mutableListOf<GlucoseEntity>()
 
         for (item in incoming) {
-            val conflict = working.firstOrNull { ex ->
-                ex.isCalibration == item.isCalibration &&
-                    abs(ex.timestampEpochMs - item.timestampEpochMs) <= GLUCOSE_WINDOW_MS &&
-                    abs(ex.value - item.value) <= 5.0
+            val b = item.timestampEpochMs / GLUCOSE_WINDOW_MS
+            var conflict: GlucoseEntity? = null
+            for (bucketIdx in (b - 1)..(b + 1)) {
+                val list = buckets[bucketIdx] ?: continue
+                for (ex in list) {
+                    if (ex.isCalibration == item.isCalibration &&
+                        abs(ex.timestampEpochMs - item.timestampEpochMs) <= GLUCOSE_WINDOW_MS &&
+                        abs(ex.value - item.value) <= 5.0
+                    ) {
+                        conflict = ex
+                        break
+                    }
+                }
+                if (conflict != null) break
             }
             if (conflict == null) {
                 toInsert += item
-                working += item
+                buckets.getOrPut(b) { mutableListOf() }.add(item)
             } else if (conflict.timestampEpochMs == item.timestampEpochMs &&
                 conflict.trendArrow == "→" && item.trendArrow != "→"
             ) {

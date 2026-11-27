@@ -356,7 +356,8 @@ object AnalyticsEngine {
             unitsPerContainer: Double,
             avgDaily: Double,
             openedAtMs: Long,
-            allMatchingEvents: List<InsulinMarker>
+            allMatchingEvents: List<InsulinMarker>,
+            recentMatchingEvents: List<InsulinMarker>
         ): InsulinConsumptionItem {
             val safeContainer = if (unitsPerContainer.isFinite()) unitsPerContainer.coerceAtLeast(10.0) else 300.0
             val safeAvg = round1(avgDaily)
@@ -375,6 +376,14 @@ object AnalyticsEngine {
             } else null
             val daysLeft = if (rawRemaining != null && avgDaily > 0.05) round1(rawRemaining / avgDaily) else null
 
+            val zone = ZoneId.systemDefault()
+            val loggedDays = recentMatchingEvents
+                .map { it.timestamp.atZone(zone).toLocalDate() }
+                .distinct()
+                .size
+            val doseCount = recentMatchingEvents.size
+            val totalPeriodUnits = round1(recentMatchingEvents.sumOf { it.units ?: 0.0 })
+
             return InsulinConsumptionItem(
                 name = name,
                 category = category,
@@ -387,7 +396,10 @@ object AnalyticsEngine {
                 openedAtEpochMs = validOpened,
                 unitsUsedSinceOpened = round1(rawUsedSinceOpened),
                 remainingUnitsInCurrentContainer = rawRemaining?.let(::round1),
-                estimatedDaysLeftInCurrentContainer = daysLeft
+                estimatedDaysLeftInCurrentContainer = daysLeft,
+                loggedDays = loggedDays,
+                doseCount = doseCount,
+                totalPeriodUnits = totalPeriodUnits
             )
         }
 
@@ -399,7 +411,8 @@ object AnalyticsEngine {
                 unitsPerContainer = regimen.rapidUnitsPerContainer,
                 avgDaily = rapidAvgDaily,
                 openedAtMs = regimen.rapidContainerOpenedAtMs,
-                allMatchingEvents = rapidAllEvents
+                allMatchingEvents = rapidAllEvents,
+                recentMatchingEvents = rapidRecentEvents
             ),
             basal = buildItem(
                 name = regimen.basalName,
@@ -408,7 +421,8 @@ object AnalyticsEngine {
                 unitsPerContainer = regimen.basalUnitsPerContainer,
                 avgDaily = basalAvgDaily,
                 openedAtMs = regimen.basalContainerOpenedAtMs,
-                allMatchingEvents = basalAllEvents
+                allMatchingEvents = basalAllEvents,
+                recentMatchingEvents = basalRecentEvents
             ),
             observedDays = overallObservedDays
         )

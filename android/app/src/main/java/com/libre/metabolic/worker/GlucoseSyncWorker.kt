@@ -18,6 +18,7 @@ import com.libre.metabolic.domain.repository.MetabolicRepository
 import com.libre.metabolic.widget.GlucoseGlanceWidget
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
@@ -41,29 +42,41 @@ class GlucoseSyncWorker @AssistedInject constructor(
             val hcOn = preferencesManager.healthConnectEnabledFlow.first()
             if (libreOn || nsOn || hcOn) {
                 repository.syncLibre()
+            } else {
+                glucoseDao.getLatestReading()?.takeIf { !it.isError }?.let { latest ->
+                    val minsAgo = Duration.between(
+                        Instant.ofEpochMilli(latest.timestampEpochMs),
+                        Instant.now()
+                    ).toMinutes()
+                    alertNotifier.checkAndNotify(latest.value, minsAgo)
+                }
             }
 
             // Retain 365 days of local readings to preserve imported LibreView CSV history
             val cutoffMs = Instant.now().minus(365, ChronoUnit.DAYS).toEpochMilli()
             glucoseDao.deleteOlderThan(cutoffMs)
 
-            val chartResult = repository.getChartData()
-            chartResult.getOrNull()?.history?.lastOrNull()?.let { latest ->
-                val minsAgo = Duration.between(latest.timestamp, Instant.now()).toMinutes()
-                alertNotifier.checkAndNotify(latest.value, minsAgo)
-            }
-
             // Brief 4h AI insight check (automatically respects >= 48h initial observation window)
             repository.runPeriodicAiInsightIfDue()
 
             GlucoseGlanceWidget().updateAll(applicationContext)
 
+            val hasLibreCreds = libreOn &&
+                preferencesManager.getLibreEmail().isNotBlank() &&
+                preferencesManager.getLibrePassword().isNotBlank()
+            val hasNsCreds = nsOn && preferencesManager.getNightscoutUrl().isNotBlank()
+
             // Re-arm the 6-minute background loop while a remote CGM sensor is active,
             // or keep the 15-minute periodic sync active for Health Connect / 4h AI checks.
-            syncSchedule(applicationContext, hasCgmSensor = libreOn || nsOn)
+            syncSchedule(
+                context = applicationContext,
+                hasCgmSensor = hasLibreCreds || hasNsCreds,
+                rearmFromWorker = true
+            )
 
             Result.success()
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.retry()
         }
     }
@@ -72,13 +85,12 @@ class GlucoseSyncWorker @AssistedInject constructor(
         const val SIX_MINUTE_WORK_NAME = "metabolic_glucose_6m_sync"
         const val PERIODIC_WORK_NAME = "metabolic_glucose_sync"
 
-        fun syncSchedule(context: Context, hasCgmSensor: Boolean) {
+        fun syncSchedule(context: Context, hasCgmSensor: Boolean, rearmFromWorker: Boolean = false) {
             val workManager = WorkManager.getInstance(context)
             if (hasCgmSensor) {
                 workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
-                scheduleNextSixMinuteSync(context, enabled = true)
+                scheduleNextSixMinuteSync(context, enabled = true, rearmFromWorker = rearmFromWorker)
             } else {
-                scheduleNextSixMinuteSync(context, enabled = false)
                 val request = PeriodicWorkRequestBuilder<GlucoseSyncWorker>(15, TimeUnit.MINUTES)
                     .build()
                 workManager.enqueueUniquePeriodicWork(
@@ -86,10 +98,17 @@ class GlucoseSyncWorker @AssistedInject constructor(
                     ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
+                if (!rearmFromWorker) {
+                    scheduleNextSixMinuteSync(context, enabled = false, rearmFromWorker = false)
+                }
             }
         }
 
-        fun scheduleNextSixMinuteSync(context: Context, enabled: Boolean) {
+        fun scheduleNextSixMinuteSync(
+            context: Context,
+            enabled: Boolean,
+            rearmFromWorker: Boolean = false
+        ) {
             val workManager = WorkManager.getInstance(context)
             if (!enabled) {
                 workManager.cancelUniqueWork(SIX_MINUTE_WORK_NAME)
@@ -105,7 +124,7 @@ class GlucoseSyncWorker @AssistedInject constructor(
                 .build()
             workManager.enqueueUniqueWork(
                 SIX_MINUTE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
+                if (rearmFromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
                 request
             )
         }

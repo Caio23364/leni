@@ -178,10 +178,15 @@ object FoodQueryCorrector {
         "torrada", "croissant", "açaí", "creme", "ricota", "cottage", "presunto", "peito"
     )
 
+    private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     private fun stripAccents(input: String): String {
         val norm = Normalizer.normalize(input, Normalizer.Form.NFD)
-        return norm.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase(Locale.ROOT)
+        return norm.replace(DIACRITICS_REGEX, "").lowercase(Locale.ROOT)
     }
+
+    private val normalizedVocabulary: List<Pair<String, String>> = vocabulary.map { it to stripAccents(it) }
 
     private fun levenshtein(a: String, b: String): Int {
         if (a == b) return 0
@@ -205,7 +210,7 @@ object FoodQueryCorrector {
         val clean = rawQuery.trim()
         if (clean.length < 2) return emptyList()
 
-        val tokens = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val tokens = clean.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
 
         val perTokenCandidates = tokens.map { token ->
@@ -217,8 +222,8 @@ object FoodQueryCorrector {
             commonOverrides[ascii]?.let { candidates += it }
 
             val maxDist = if (ascii.length <= 4) 1 else 2
-            val fuzzy = vocabulary
-                .map { vocab -> vocab to levenshtein(ascii, stripAccents(vocab)) }
+            val fuzzy = normalizedVocabulary
+                .map { (vocab, normVocab) -> vocab to levenshtein(ascii, normVocab) }
                 .filter { (vocab, dist) -> dist in 0..maxDist && vocab.lowercase(Locale.ROOT) != lower }
                 .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first.length })
                 .take(3)

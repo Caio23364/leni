@@ -99,10 +99,6 @@ private data class ToolsTabItem(val id: String, val label: String)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolsScreen(viewModel: ToolsViewModel) {
-    LaunchedEffect(Unit) {
-        viewModel.refreshDefaultsAndIob()
-        viewModel.refreshInsulinConsumption()
-    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uiConfig by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val insulinRegimen by viewModel.insulinRegimen.collectAsStateWithLifecycle()
@@ -785,7 +781,7 @@ private fun MealCalculatorTab(
                         value = state.carbsInput,
                         onValueChange = viewModel::updateCarbs,
                         label = { Text(stringResource(R.string.tools_carbs_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -793,7 +789,7 @@ private fun MealCalculatorTab(
                         value = state.icrInput,
                         onValueChange = viewModel::updateIcr,
                         label = { Text(stringResource(R.string.tools_icr_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -801,7 +797,7 @@ private fun MealCalculatorTab(
                         value = state.glucoseInput,
                         onValueChange = viewModel::updateGlucose,
                         label = { Text(stringResource(R.string.tools_glucose_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -810,7 +806,7 @@ private fun MealCalculatorTab(
                             value = state.targetInput,
                             onValueChange = viewModel::updateTarget,
                             label = { Text(stringResource(R.string.tools_target_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -818,7 +814,7 @@ private fun MealCalculatorTab(
                             value = state.fsiInput,
                             onValueChange = viewModel::updateFsi,
                             label = { Text(stringResource(R.string.tools_fsi_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )

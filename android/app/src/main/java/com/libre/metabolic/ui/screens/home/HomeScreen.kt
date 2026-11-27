@@ -98,10 +98,6 @@ fun HomeScreen(viewModel: HomeViewModel) {
         uiConfig.homeSectionsOrder.filter { it !in uiConfig.hiddenHomeSections }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshAll()
-    }
-
     val snackbarHostState = remember { SnackbarHostState() }
     val denyMsg = stringResource(R.string.insight_feedback_denied)
     val vetoMsg = stringResource(R.string.insight_feedback_vetoed)
@@ -185,6 +181,54 @@ fun HomeScreen(viewModel: HomeViewModel) {
             state.errorMessage?.let { err ->
                 item(key = "error_banner") {
                     ErrorStateView(message = err, onRetry = viewModel::performSync)
+                }
+            }
+
+            if (isSickDay) {
+                item(key = "sick_day_banner") {
+                    BannerAlert(
+                        text = stringResource(R.string.sick_day_banner),
+                        accentColor = GlucoseHyper,
+                        showIcon = true
+                    )
+                }
+            }
+
+            if (state.dashboard.lagTime.warning) {
+                item(key = "lag_time_banner") {
+                    BannerAlert(
+                        text = stringResource(R.string.lag_time_banner),
+                        accentColor = GlucoseHyper,
+                        showIcon = true
+                    )
+                }
+            }
+
+            if (alertConfig.alertsEnabled && latestReading != null) {
+                if (latestReading.value < alertConfig.hypoAlertThreshold) {
+                    item(key = "hypo_alert_banner") {
+                        BannerAlert(
+                            text = stringResource(
+                                R.string.home_hypo_banner,
+                                latestReading.value.toInt(),
+                                alertConfig.hypoAlertThreshold.toInt()
+                            ),
+                            accentColor = GlucoseHypo,
+                            showIcon = true
+                        )
+                    }
+                } else if (latestReading.value > alertConfig.hyperAlertThreshold) {
+                    item(key = "hyper_alert_banner") {
+                        BannerAlert(
+                            text = stringResource(
+                                R.string.home_hyper_banner,
+                                latestReading.value.toInt(),
+                                alertConfig.hyperAlertThreshold.toInt()
+                            ),
+                            accentColor = GlucoseHyper,
+                            showIcon = true
+                        )
+                    }
                 }
             }
 

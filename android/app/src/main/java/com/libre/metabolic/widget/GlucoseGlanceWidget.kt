@@ -59,22 +59,24 @@ class GlucoseGlanceWidget : GlanceAppWidget() {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (value > 0) value.toInt().toString() else "--",
+                            text = if (value > 0.0) value.toInt().toString() else "--",
                             style = TextStyle(
                                 color = ColorProvider(statusColor),
                                 fontSize = 28.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )
-                        Spacer(modifier = GlanceModifier.width(4.dp))
-                        Text(
-                            text = trend,
-                            style = TextStyle(
-                                color = ColorProvider(Color.White),
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
+                        if (value > 0.0) {
+                            Spacer(modifier = GlanceModifier.width(4.dp))
+                            Text(
+                                text = trend,
+                                style = TextStyle(
+                                    color = ColorProvider(Color.White),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
-                        )
+                        }
                     }
                     Text(
                         text = "mg/dL • $time",
