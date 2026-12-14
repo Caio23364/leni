@@ -432,7 +432,7 @@ class ToolsViewModel @Inject constructor(
                                 buffer.write(chunk, 0, read)
                             }
                             buffer.toByteArray()
-                        }
+                        } ?: return@use null
                         if (bytes.isEmpty()) return@use null
 
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

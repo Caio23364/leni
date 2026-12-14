@@ -854,7 +854,11 @@ private fun LiveModeBottomSheet(
             Box(
                 modifier = Modifier
                     .size(104.dp)
-                    .scale(if (isActiveVoice) pulseScale else 1f)
+                    .graphicsLayer {
+                        val s = if (isActiveVoice) pulseScale else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
                     .background(
                         color = if (liveState.isModelSpeaking) {
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)

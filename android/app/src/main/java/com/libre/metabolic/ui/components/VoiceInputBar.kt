@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
@@ -61,8 +63,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -423,7 +425,7 @@ private fun PulsingDot(modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(10.dp)
-            .alpha(a)
+            .graphicsLayer { alpha = a }
             .background(MaterialTheme.colorScheme.error, CircleShape)
     )
 }
@@ -541,7 +543,13 @@ fun VoiceInputBar(
                 modifier = Modifier.weight(1f),
                 placeholder = { Text(placeholder) },
                 enabled = enabled,
-                maxLines = maxLines
+                maxLines = maxLines,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(
+                    onSend = {
+                        if (enabled && sendEnabled && value.isNotBlank()) onSend()
+                    }
+                )
             )
         }
         Spacer(Modifier.width(6.dp))
@@ -583,7 +591,10 @@ fun VoiceInputBar(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .scale(micScale)
+                        .graphicsLayer {
+                            scaleX = micScale
+                            scaleY = micScale
+                        }
                         .background(
                             color = if (recording) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.primary.copy(alpha = if (enabled && sendEnabled) 1f else 0.38f),
@@ -656,7 +667,10 @@ fun VoiceMicIconButton(
             Box(
                 Modifier
                     .size(34.dp)
-                    .scale(haloScale)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                    }
                     .background(MaterialTheme.colorScheme.error.copy(alpha = 0.2f), CircleShape)
             )
         }

@@ -1463,12 +1463,14 @@ private fun InsulinConsumptionSection(
 
 @Composable
 private fun SensorsInfoTab() {
-    val sensors = listOf(
-        Triple("FreeStyle Libre 2 / 3", "Duração: 14 dias • Leituras contínuas", "Mede a glicose no líquido intersticial. Pode haver atraso fisiológico (lag time) de 5–10 min em variações rápidas."),
-        Triple("Dexcom G6 / G7", "Duração: 10 dias • Leituras a cada 5 min", "Integração nativa com alertas preditivos e Health Connect."),
-        Triple("Nightscout / xDrip+ / Juggluco", "REST API Aberta", "Compatível com quase qualquer sensor CGM via integração Nightscout nas Configurações."),
-        Triple("Boas Práticas de Uso (CGM)", "Calibração & Ponta de Dedo", "Sempre confirme com glicemia capilar quando os sintomas não corresponderem ao valor exibido pelo sensor.")
-    )
+    val sensors = remember {
+        listOf(
+            Triple("FreeStyle Libre 2 / 3", "Duração: 14 dias • Leituras contínuas", "Mede a glicose no líquido intersticial. Pode haver atraso fisiológico (lag time) de 5–10 min em variações rápidas."),
+            Triple("Dexcom G6 / G7", "Duração: 10 dias • Leituras a cada 5 min", "Integração nativa com alertas preditivos e Health Connect."),
+            Triple("Nightscout / xDrip+ / Juggluco", "REST API Aberta", "Compatível com quase qualquer sensor CGM via integração Nightscout nas Configurações."),
+            Triple("Boas Práticas de Uso (CGM)", "Calibração & Ponta de Dedo", "Sempre confirme com glicemia capilar quando os sintomas não corresponderem ao valor exibido pelo sensor.")
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1476,8 +1478,7 @@ private fun SensorsInfoTab() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Text(stringResource(R.string.tools_sensors_title), style = MaterialTheme.typography.titleLarge) }
-        items(sensors.size) { idx ->
-            val (title, sub, desc) = sensors[idx]
+        items(sensors, key = { it.first }) { (title, sub, desc) ->
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)

@@ -623,43 +623,41 @@ fun BarcodeScannerDialog(
             }
 
             // Manual barcode fallback
-            AnimatedVisibility(visible = true) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = manualBarcode,
-                        onValueChange = { manualBarcode = it.filter { ch -> ch.isDigit() } },
-                        label = { Text(stringResource(R.string.scanner_manual_hint)) },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Search
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                val clean = manualBarcode.trim()
-                                if (clean.length >= 4) onBarcodeDetected(clean)
-                            }
-                        ),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    Button(
-                        onClick = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = manualBarcode,
+                    onValueChange = { manualBarcode = it.filter { ch -> ch.isDigit() } },
+                    label = { Text(stringResource(R.string.scanner_manual_hint)) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
                             val clean = manualBarcode.trim()
-                            if (clean.isNotEmpty()) onBarcodeDetected(clean)
-                        },
-                        enabled = manualBarcode.trim().length >= 4,
-                        modifier = Modifier.height(54.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Default.Search, contentDescription = stringResource(R.string.scanner_manual_lookup))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.scanner_manual_btn))
-                    }
+                            if (clean.length >= 4) onBarcodeDetected(clean)
+                        }
+                    ),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Button(
+                    onClick = {
+                        val clean = manualBarcode.trim()
+                        if (clean.isNotEmpty()) onBarcodeDetected(clean)
+                    },
+                    enabled = manualBarcode.trim().length >= 4,
+                    modifier = Modifier.height(54.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.scanner_manual_lookup))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.scanner_manual_btn))
                 }
             }
         }
