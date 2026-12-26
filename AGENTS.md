@@ -8,7 +8,7 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
 
 ## Stack Android (`/android`)
 - **Linguagem & UI:** Kotlin 2.0+, Jetpack Compose, Material 3 (tema próprio Grafite `#21232A` + Âmbar `#F5A623` derivado de `MelaIco.jfif`), Navigation Compose com Deep Links (`metabolic://`).
-- **Injeção de Dependência & Background:** Hilt (Dagger) + WorkManager (`GlucoseSyncWorker` com sincronização a cada **6 minutos** quando há sensor CGM conectado + fallback periódico de 15 min + insights breves da IA a cada **4 horas** após janela inicial de 48h + expurgo de 365 dias; `DatabaseMaintenanceWorker` semanal a cada **7 dias** para otimização do SQLite e backup completo com rotação automática).
+- **Injeção de Dependência & Background:** Hilt (Dagger) + WorkManager (`GlucoseSyncWorker` com watchdog periódico permanente de **15 minutos** + cadeia adaptativa de **6 minutos** quando há credenciais CGM válidas, deduplicação de 90s, expurgo diário de 365 dias e fast-exit de 4h para insights da IA; `SyncBootReceiver` para `BOOT_COMPLETED`/`MY_PACKAGE_REPLACED`; `DatabaseMaintenanceWorker` semanal a cada **7 dias** para otimização do SQLite e backup completo com rotação automática).
 - **Persistência Local (`MetabolicDatabase` v8 - Room com `exportSchema = true`, `MIGRATION_2_3`..`MIGRATION_7_8` sem fallback destrutivo):**
   - `GlucoseEntity` (chave primária composta `(timestampEpochMs, isCalibration)` para isolar leituras capilares de leituras CGM no mesmo instante), `MealEntity`, `InsulinEntity`, `ContextEventEntity` (com `alertPrompt` para rever avisos emitidos e histórico de insights 4h da IA), `MetabolicProfileEntity` (idade, peso, `heightCm` e cálculo de IMC).
   - `InsightEntity` (`InsightDao` para persistência dos insights da IA e governança de feedback do usuário: **Aceitar/Ok**, **Negar**, **Vetar** permanente com gerenciamento em Personalizar e **Cancelar** com Desfazer).
@@ -28,7 +28,8 @@ Aplicativo nativo Android **Leni — Inteligência Metabólica (`app.leni.health
   - `VoiceInputBar.kt` (entrada de voz estilo WhatsApp com `SpeechRecognizer` nativo integrado ao `AiChatScreen` e `OnboardingScreen`).
   - `AgpPdfExporter.kt` (`PdfDocument` nativo com barra visual TBR/TIR/TAR, altura e IMC).
   - **Android Auto (`car/`):** `MetabolicCarAppService` (`PaneTemplate`, com controle de ativação via `PackageManager`) + `AlertNotifier` (`CarExtender` + resposta por voz via `CarVoiceReplyReceiver` + histórico em Últimos Eventos).
-  - **Widget:** `GlucoseGlanceWidget` (Glance API).
+  - **Widget:** `GlucoseGlanceWidget` (Glance API com atualização automática após cada leitura/calibração via `updateAllIfPresent`, indicador de leitura antiga, botão de atualizar e rearmamento automático no receiver).
+  - **Atualizações OTA:** `GithubUpdateChecker` (`Caio23364/leni`) com parser de release notes Markdown → seções limpas exibidas via `UpdateBannerCard` (Home) e `UpdateChangelogDialog` (Home e Configurações).
 
 ## CI/CD & Changelog (`.github/workflows/build.yml`)
 - Actions atualizadas para Node.js 24 (`actions/checkout@v5`, `actions/setup-java@v5`, `gradle/actions/setup-gradle@v5`, `actions/upload-artifact@v6`, `softprops/action-gh-release@v3`).

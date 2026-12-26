@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -51,7 +52,8 @@ data class SettingsUiState(
     val isImportingLibreView: Boolean = false,
     val libreViewImportResult: LibreViewImportResult? = null,
     val isRunningMaintenance: Boolean = false,
-    val storedBackups: List<StoredBackupInfo> = emptyList()
+    val storedBackups: List<StoredBackupInfo> = emptyList(),
+    val availableUpdate: com.libre.metabolic.data.remote.AppUpdateInfo? = null
 )
 
 @HiltViewModel
@@ -78,17 +80,30 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun dismissAvailableUpdate() {
+        _uiState.update { it.copy(availableUpdate = null) }
+    }
+
     fun checkUpdateNow() {
         viewModelScope.launch {
             _uiState.update { it.copy(statusMessage = "Verificando atualizações no GitHub...") }
             githubUpdateChecker.checkForUpdate()
                 .onSuccess { info ->
-                    val msg = if (info != null) {
-                        "🚀 Nova versão disponível: ${info.latestVersion} (abra a Home para baixar)"
+                    if (info != null) {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = "Nova versão disponível: ${info.latestVersion}",
+                                availableUpdate = info
+                            )
+                        }
                     } else {
-                        "✓ Você já está na versão mais recente."
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = "✓ Você já está na versão mais recente.",
+                                availableUpdate = null
+                            )
+                        }
                     }
-                    _uiState.update { it.copy(statusMessage = msg) }
                 }
                 .onFailure {
                     _uiState.update { it.copy(statusMessage = "Não foi possível verificar atualizações agora.") }
@@ -292,16 +307,18 @@ class SettingsViewModel @Inject constructor(
     fun setLibreEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesManager.setLibreEnabled(enabled)
-            val nsOn = preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = enabled || nsOn)
+            val hasCgm = preferencesManager.hasCgmCredentials()
+            val hcOn = preferencesManager.healthConnectEnabledFlow.first()
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasCgm, hasHealthConnect = hcOn, forceReplace = true)
         }
     }
 
     fun saveAndSyncLibre(email: String, password: String, region: String) {
         viewModelScope.launch {
             preferencesManager.setLibreCredentials(email, password, region)
-            val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasSensor)
+            val hasCgm = preferencesManager.hasCgmCredentials()
+            val hcOn = preferencesManager.healthConnectEnabledFlow.first()
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasCgm, hasHealthConnect = hcOn, forceReplace = true)
             _uiState.update { it.copy(statusMessage = "Sincronizando com LibreLinkUp...") }
             repository.syncLibre()
                 .onSuccess {
@@ -316,16 +333,18 @@ class SettingsViewModel @Inject constructor(
     fun setNightscoutEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesManager.setNightscoutEnabled(enabled)
-            val libreOn = preferencesManager.isLibreEnabled()
-            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = libreOn || enabled)
+            val hasCgm = preferencesManager.hasCgmCredentials()
+            val hcOn = preferencesManager.healthConnectEnabledFlow.first()
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasCgm, hasHealthConnect = hcOn, forceReplace = true)
         }
     }
 
     fun saveAndSyncNightscout(url: String, secret: String) {
         viewModelScope.launch {
             preferencesManager.setNightscoutCredentials(url, secret)
-            val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasSensor)
+            val hasCgm = preferencesManager.hasCgmCredentials()
+            val hcOn = preferencesManager.healthConnectEnabledFlow.first()
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasCgm, hasHealthConnect = hcOn, forceReplace = true)
             _uiState.update { it.copy(statusMessage = "Sincronizando com Nightscout...") }
             repository.syncLibre()
                 .onSuccess {
@@ -338,7 +357,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setHealthConnectEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.setHealthConnectEnabled(enabled) }
+        viewModelScope.launch {
+            preferencesManager.setHealthConnectEnabled(enabled)
+            val hasCgm = preferencesManager.hasCgmCredentials()
+            GlucoseSyncWorker.syncSchedule(appContext, hasCgmSensor = hasCgm, hasHealthConnect = enabled, forceReplace = true)
+        }
     }
 
     fun syncHealthConnectNow() {

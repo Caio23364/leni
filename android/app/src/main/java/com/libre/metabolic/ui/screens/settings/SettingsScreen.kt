@@ -194,6 +194,20 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             "ai" -> AiAndSystemSettingsTab(viewModel = viewModel)
         }
     }
+
+    val context = LocalContext.current
+    state.availableUpdate?.let { update ->
+        com.libre.metabolic.ui.components.UpdateChangelogDialog(
+            update = update,
+            onDownloadClick = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                }
+                viewModel.dismissAvailableUpdate()
+            },
+            onDismiss = viewModel::dismissAvailableUpdate
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

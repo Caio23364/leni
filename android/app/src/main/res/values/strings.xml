@@ -134,6 +134,15 @@
     <string name="tools_carbs_label">Carboidratos da refeição (g)</string>
     <string name="tools_icr_label">Razão Insulina/Carb (g por 1U)</string>
     <string name="tools_glucose_label">Glicemia Atual (mg/dL) - Opcional</string>
+    <string name="tools_glucose_use_sensor">Usar sensor: %1$d mg/dL %2$s (%3$s)</string>
+    <string name="tools_glucose_fetch_sensor">Buscar glicemia do sensor</string>
+    <string name="tools_glucose_refresh_sensor">Atualizar leitura do sensor</string>
+    <string name="tools_glucose_sensor_loading">Buscando glicemia do sensor...</string>
+    <string name="tools_glucose_sensor_empty">Nenhuma leitura recente encontrada no sensor.</string>
+    <string name="tools_glucose_sensor_now">agora</string>
+    <string name="tools_glucose_sensor_mins_ago">há %1$d min</string>
+    <string name="tools_glucose_sensor_hours_ago">há %1$dh</string>
+    <string name="tools_glucose_clear">Limpar glicemia</string>
     <string name="tools_target_label">Alvo (mg/dL)</string>
     <string name="tools_fsi_label">Fator Sensib.</string>
     <string name="tools_calc_button">Calcular Dose</string>
@@ -274,8 +283,8 @@
     <string name="settings_ai_periodic_hint">Sensores conectados sincronizam a cada 6 min e a IA gera um insight breve a cada 4h (após 48h iniciais de observação).</string>
     <string name="settings_ai_save">Salvar Configurações de IA</string>
     <string name="settings_battery_title">Sincronização em Segundo Plano</string>
-    <string name="settings_battery_ok">Otimização de bateria desativada. Alertas protegidos.</string>
-    <string name="settings_battery_warn">Recomendamos desativar restrições de bateria para não atrasar alertas.</string>
+    <string name="settings_battery_ok">Otimização de bateria desativada. Widget e alertas sincronizam continuamente com baixo consumo.</string>
+    <string name="settings_battery_warn">Recomendamos desativar restrições de bateria para manter o widget e os alertas sempre atualizados sem atrasos.</string>
     <string name="settings_battery_btn">Configurar Bateria do App</string>
     <string name="settings_backup_title">Backup Semanal, Dados &amp; Otimização do Banco</string>
     <string name="settings_backup_auto_toggle">Backup semanal automático e otimização DB</string>

@@ -32,8 +32,7 @@ class MetabolicApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
-            val hasSensor = preferencesManager.isLibreEnabled() || preferencesManager.isNightscoutEnabled()
-            GlucoseSyncWorker.syncSchedule(this@MetabolicApp, hasCgmSensor = hasSensor)
+            GlucoseSyncWorker.ensurePersistentSchedule(this@MetabolicApp)
             val weeklyBackupEnabled = preferencesManager.isWeeklyBackupEnabled()
             DatabaseMaintenanceWorker.scheduleWeekly(this@MetabolicApp, enabled = weeklyBackupEnabled)
         }

@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -72,7 +75,13 @@ data class ToolsUiState(
     val mealSavedMessage: String? = null,
     val bolusSavedMessage: String? = null,
     val consumptionReport: InsulinConsumptionReport? = null,
-    val insulinSavedMessage: String? = null
+    val insulinSavedMessage: String? = null,
+    val isSensorConnected: Boolean = false,
+    val latestSensorGlucose: Double? = null,
+    val latestSensorTrend: String? = null,
+    val latestSensorTimestampMs: Long? = null,
+    val isFetchingSensorGlucose: Boolean = false,
+    val sensorFetchError: String? = null
 )
 
 @HiltViewModel
@@ -99,6 +108,89 @@ class ToolsViewModel @Inject constructor(
     init {
         refreshDefaultsAndIob()
         refreshInsulinConsumption()
+        observeSensorAndLatestGlucose()
+    }
+
+    private fun observeSensorAndLatestGlucose() {
+        viewModelScope.launch {
+            combine(
+                preferencesManager.libreEnabledFlow,
+                preferencesManager.libreEmailFlow,
+                preferencesManager.nightscoutEnabledFlow,
+                preferencesManager.nightscoutUrlFlow,
+                preferencesManager.healthConnectEnabledFlow
+            ) { libreOn, libreEmail, nsOn, nsUrl, hcOn ->
+                (libreOn && libreEmail.isNotBlank()) || (nsOn && nsUrl.isNotBlank()) || hcOn
+            }
+                .distinctUntilChanged()
+                .collect { connected ->
+                    _uiState.update { it.copy(isSensorConnected = connected) }
+                }
+        }
+        viewModelScope.launch {
+            repository.getLatestGlucoseReading().onSuccess { latest ->
+                _uiState.update {
+                    it.copy(
+                        latestSensorGlucose = latest?.value,
+                        latestSensorTrend = latest?.trend?.arrow,
+                        latestSensorTimestampMs = latest?.timestamp?.toEpochMilli()
+                    )
+                }
+            }
+            repository.observeLatestReadings()
+                .map { readings -> readings.lastOrNull { !it.isError } }
+                .distinctUntilChanged()
+                .collect { latest ->
+                    _uiState.update {
+                        it.copy(
+                            latestSensorGlucose = latest?.value,
+                            latestSensorTrend = latest?.trend?.arrow,
+                            latestSensorTimestampMs = latest?.timestamp?.toEpochMilli()
+                        )
+                    }
+                }
+        }
+    }
+
+    fun useLatestSensorGlucose() {
+        val value = _uiState.value.latestSensorGlucose ?: return
+        updateAndRecalculate {
+            copy(
+                glucoseInput = formatCleanDecimal(value),
+                sensorFetchError = null
+            )
+        }
+    }
+
+    fun fetchCurrentGlucoseFromSensor() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingSensorGlucose = true, sensorFetchError = null) }
+            val hasRemote = preferencesManager.hasAnySyncSourceEnabled()
+            val syncError = if (hasRemote) {
+                repository.syncLibre().exceptionOrNull()
+            } else null
+
+            val latest = repository.getLatestGlucoseReading().getOrNull()
+            if (latest != null) {
+                updateAndRecalculate {
+                    copy(
+                        isFetchingSensorGlucose = false,
+                        latestSensorGlucose = latest.value,
+                        latestSensorTrend = latest.trend.arrow,
+                        latestSensorTimestampMs = latest.timestamp.toEpochMilli(),
+                        glucoseInput = formatCleanDecimal(latest.value),
+                        sensorFetchError = syncError?.message?.let { "Usando última leitura salva: $it" }
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isFetchingSensorGlucose = false,
+                        sensorFetchError = syncError?.message ?: "Nenhuma leitura recente encontrada no sensor."
+                    )
+                }
+            }
+        }
     }
 
     fun refreshDefaultsAndIob() {

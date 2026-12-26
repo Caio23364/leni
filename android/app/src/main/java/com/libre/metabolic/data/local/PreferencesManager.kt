@@ -34,6 +34,14 @@ data class CarConfig(
     val showIob: Boolean = true
 )
 
+data class GlucoseWidgetSnapshot(
+    val value: Double = 0.0,
+    val trendArrow: String = "→",
+    val formattedTime: String = "--:--",
+    val timestampEpochMs: Long = 0L,
+    val lastSyncAtMs: Long = 0L
+)
+
 data class AlertAndCalcConfig(
     val alertsEnabled: Boolean = true,
     val hypoAlertThreshold: Double = 70.0,
@@ -220,6 +228,9 @@ class PreferencesManager @Inject constructor(
         private val LAST_GLUCOSE_VALUE_KEY = doublePreferencesKey("last_glucose_value")
         private val LAST_GLUCOSE_TREND_KEY = stringPreferencesKey("last_glucose_trend")
         private val LAST_GLUCOSE_TIME_KEY = stringPreferencesKey("last_glucose_time")
+        private val LAST_GLUCOSE_TIMESTAMP_MS_KEY = longPreferencesKey("last_glucose_timestamp_ms")
+        private val LAST_SENSOR_SYNC_AT_MS_KEY = longPreferencesKey("last_sensor_sync_at_ms")
+        private val LAST_GLUCOSE_PRUNE_MS_KEY = longPreferencesKey("last_glucose_prune_ms")
         private val LAST_SCANNED_FOOD_JSON_KEY = stringPreferencesKey("last_scanned_food_json")
         private val LAST_SCANNED_FOOD_MS_KEY = longPreferencesKey("last_scanned_food_ms")
         private val CHAT_SESSIONS_JSON_KEY = stringPreferencesKey("chat_sessions_json")
@@ -471,6 +482,16 @@ class PreferencesManager @Inject constructor(
         )
     }
 
+    val lastGlucoseWidgetSnapshotFlow: Flow<GlucoseWidgetSnapshot> = context.dataStore.data.map { prefs ->
+        GlucoseWidgetSnapshot(
+            value = prefs[LAST_GLUCOSE_VALUE_KEY] ?: 0.0,
+            trendArrow = prefs[LAST_GLUCOSE_TREND_KEY] ?: "→",
+            formattedTime = prefs[LAST_GLUCOSE_TIME_KEY] ?: "--:--",
+            timestampEpochMs = prefs[LAST_GLUCOSE_TIMESTAMP_MS_KEY] ?: 0L,
+            lastSyncAtMs = prefs[LAST_SENSOR_SYNC_AT_MS_KEY] ?: 0L
+        )
+    }.distinctUntilChanged()
+
     val insulinRegimenFlow: Flow<InsulinRegimenConfig> = context.dataStore.data.map { prefs ->
         InsulinRegimenConfig(
             rapidName = prefs[RAPID_INSULIN_NAME_KEY] ?: "NovoRapid (Asparte)",
@@ -544,6 +565,41 @@ class PreferencesManager @Inject constructor(
     suspend fun isNightscoutEnabled(): Boolean = nightscoutEnabledFlow.first()
     suspend fun getNightscoutUrl(): String = nightscoutUrlFlow.first()
     suspend fun getNightscoutSecret(): String = nightscoutSecretFlow.first()
+
+    suspend fun hasCgmCredentials(): Boolean {
+        val prefs = context.dataStore.data.first()
+        val libreOn = prefs[LIBRE_ENABLED_KEY] ?: true
+        val libreEmail = prefs[LIBRE_EMAIL_KEY].orEmpty()
+        val librePwdEnc = prefs[LIBRE_PASSWORD_KEY].orEmpty()
+        val hasLibre = libreOn && libreEmail.isNotBlank() && librePwdEnc.isNotBlank()
+        if (hasLibre) return true
+
+        val nsOn = prefs[NIGHTSCOUT_ENABLED_KEY] ?: false
+        val nsUrl = prefs[NIGHTSCOUT_URL_KEY].orEmpty()
+        return nsOn && nsUrl.isNotBlank()
+    }
+
+    suspend fun hasAnySyncSourceEnabled(): Boolean {
+        val prefs = context.dataStore.data.first()
+        val libreOn = prefs[LIBRE_ENABLED_KEY] ?: true
+        val hasLibre = libreOn && prefs[LIBRE_EMAIL_KEY].orEmpty().isNotBlank() && prefs[LIBRE_PASSWORD_KEY].orEmpty().isNotBlank()
+        val nsOn = prefs[NIGHTSCOUT_ENABLED_KEY] ?: false
+        val hasNs = nsOn && prefs[NIGHTSCOUT_URL_KEY].orEmpty().isNotBlank()
+        val hcOn = prefs[HEALTH_CONNECT_ENABLED_KEY] ?: true
+        return hasLibre || hasNs || hcOn
+    }
+
+    suspend fun getLastSensorSyncAtMs(): Long = context.dataStore.data.first()[LAST_SENSOR_SYNC_AT_MS_KEY] ?: 0L
+
+    suspend fun markSensorSyncedNow(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[LAST_SENSOR_SYNC_AT_MS_KEY] = nowMs }
+    }
+
+    suspend fun getLastGlucosePruneMs(): Long = context.dataStore.data.first()[LAST_GLUCOSE_PRUNE_MS_KEY] ?: 0L
+
+    suspend fun markGlucosePrunedNow(nowMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[LAST_GLUCOSE_PRUNE_MS_KEY] = nowMs }
+    }
     suspend fun getCarConfig(): CarConfig = carConfigFlow.first()
     suspend fun getAlertAndCalcConfig(): AlertAndCalcConfig = alertAndCalcConfigFlow.first()
     suspend fun getUiCustomization(): UiCustomizationConfig = uiCustomizationFlow.first()
@@ -695,11 +751,17 @@ class PreferencesManager @Inject constructor(
         context.dataStore.edit { it[ONBOARDING_COMPLETED_KEY] = completed }
     }
 
-    suspend fun saveLastGlucoseSnapshot(value: Double, trendArrow: String, formattedTime: String) {
+    suspend fun saveLastGlucoseSnapshot(
+        value: Double,
+        trendArrow: String,
+        formattedTime: String,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ) {
         context.dataStore.edit { prefs ->
             prefs[LAST_GLUCOSE_VALUE_KEY] = value
             prefs[LAST_GLUCOSE_TREND_KEY] = trendArrow
             prefs[LAST_GLUCOSE_TIME_KEY] = formattedTime
+            prefs[LAST_GLUCOSE_TIMESTAMP_MS_KEY] = timestampEpochMs
         }
     }
 

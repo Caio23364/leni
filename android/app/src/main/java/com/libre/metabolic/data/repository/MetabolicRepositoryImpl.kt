@@ -1,9 +1,12 @@
 package com.libre.metabolic.data.repository
 
+import android.content.Context
 import com.libre.metabolic.data.health.HealthConnectManager
 import com.libre.metabolic.data.health.HealthConnectSyncSummary
 import com.libre.metabolic.data.local.PreferencesManager
+import com.libre.metabolic.widget.GlucoseGlanceWidget
 import com.libre.metabolic.worker.AlertNotifier
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.libre.metabolic.data.local.TacoKnowledgeBase
 import com.libre.metabolic.data.local.db.ChatDao
 import com.libre.metabolic.data.local.db.ChatMessageEntity
@@ -89,6 +92,7 @@ internal data class PeriodicInsightPayload(
 
 @Singleton
 class MetabolicRepositoryImpl @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val glucoseDao: GlucoseDao,
     private val mealDao: MealDao,
     private val insulinDao: InsulinDao,
@@ -667,6 +671,12 @@ class MetabolicRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getLatestGlucoseReading(): Result<GlucoseReading?> = withContext(Dispatchers.IO) {
+        runCatching {
+            glucoseDao.getRecentValidReadings(1).firstOrNull()?.toDomain()
+        }
+    }
+
     override suspend fun syncLibre(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
@@ -714,18 +724,24 @@ class MetabolicRepositoryImpl @Inject constructor(
                         ?: IllegalStateException("All enabled sync sources failed")
                 }
 
+                preferencesManager.markSensorSyncedNow()
+
                 val since24h = Instant.now().minus(24, ChronoUnit.HOURS).toEpochMilli()
-                glucoseDao.getAllValidReadingsSince(since24h).maxByOrNull { it.timestampEpochMs }?.let { latest ->
+                val latest = glucoseDao.getAllValidReadingsSince(since24h).maxByOrNull { it.timestampEpochMs }
+                    ?: glucoseDao.getRecentValidReadings(1).firstOrNull()
+                latest?.let {
                     preferencesManager.saveLastGlucoseSnapshot(
-                        value = latest.value,
-                        trendArrow = latest.trendArrow,
-                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                        value = it.value,
+                        trendArrow = it.trendArrow,
+                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(it.timestampEpochMs)),
+                        timestampEpochMs = it.timestampEpochMs
                     )
+                    GlucoseGlanceWidget.updateAllIfPresent(appContext)
                     val minsAgo = java.time.Duration.between(
-                        Instant.ofEpochMilli(latest.timestampEpochMs),
+                        Instant.ofEpochMilli(it.timestampEpochMs),
                         Instant.now()
                     ).toMinutes()
-                    alertNotifier.checkAndNotify(latest.value, minsAgo)
+                    alertNotifier.checkAndNotify(it.value, minsAgo)
                 }
                 Unit
             }
@@ -761,8 +777,10 @@ class MetabolicRepositoryImpl @Inject constructor(
                     preferencesManager.saveLastGlucoseSnapshot(
                         value = latest.value,
                         trendArrow = latest.trendArrow,
-                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs))
+                        formattedTime = timeFormatter.format(Instant.ofEpochMilli(latest.timestampEpochMs)),
+                        timestampEpochMs = latest.timestampEpochMs
                     )
+                    GlucoseGlanceWidget.updateAllIfPresent(appContext)
                 }
             }
             summary
@@ -775,15 +793,22 @@ class MetabolicRepositoryImpl @Inject constructor(
     override suspend fun calibrateGlucose(value: Double): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val now = Instant.now()
+            val nowMs = now.toEpochMilli()
             glucoseDao.insert(
                 GlucoseEntity(
-                    timestampEpochMs = now.toEpochMilli(),
+                    timestampEpochMs = nowMs,
                     value = value,
                     trendArrow = "→",
                     isCalibration = true
                 )
             )
-            preferencesManager.saveLastGlucoseSnapshot(value, "→", timeFormatter.format(now))
+            preferencesManager.saveLastGlucoseSnapshot(
+                value = value,
+                trendArrow = "→",
+                formattedTime = timeFormatter.format(now),
+                timestampEpochMs = nowMs
+            )
+            GlucoseGlanceWidget.updateAllIfPresent(appContext)
             alertNotifier.checkAndNotify(value, minutesSinceLastReading = 0L, bypassCooldown = true)
         }
     }
@@ -1071,6 +1096,9 @@ class MetabolicRepositoryImpl @Inject constructor(
 
             val nowMs = System.currentTimeMillis()
             val lastAiRunMs = preferencesManager.getLastAiInsightRunMs()
+            if (lastAiRunMs > 0L && (nowMs - lastAiRunMs) < 4L * 60L * 60L * 1000L) {
+                return@runCatching false
+            }
             val since72h = Instant.ofEpochMilli(nowMs).minus(72, ChronoUnit.HOURS).toEpochMilli()
             val readings72h = glucoseDao.getAllValidReadingsSince(since72h).map { it.toDomain() }
 

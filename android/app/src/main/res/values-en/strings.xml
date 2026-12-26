@@ -134,6 +134,15 @@
     <string name="tools_carbs_label">Meal carbohydrates (g)</string>
     <string name="tools_icr_label">Insulin-to-Carb Ratio (g per 1U)</string>
     <string name="tools_glucose_label">Current Glucose (mg/dL) - Optional</string>
+    <string name="tools_glucose_use_sensor">Use sensor: %1$d mg/dL %2$s (%3$s)</string>
+    <string name="tools_glucose_fetch_sensor">Fetch glucose from sensor</string>
+    <string name="tools_glucose_refresh_sensor">Refresh sensor reading</string>
+    <string name="tools_glucose_sensor_loading">Fetching glucose from sensor...</string>
+    <string name="tools_glucose_sensor_empty">No recent sensor reading found.</string>
+    <string name="tools_glucose_sensor_now">now</string>
+    <string name="tools_glucose_sensor_mins_ago">%1$d min ago</string>
+    <string name="tools_glucose_sensor_hours_ago">%1$dh ago</string>
+    <string name="tools_glucose_clear">Clear glucose</string>
     <string name="tools_target_label">Target (mg/dL)</string>
     <string name="tools_fsi_label">Sensitivity Factor</string>
     <string name="tools_calc_button">Calculate Dose</string>
@@ -274,8 +283,8 @@
     <string name="settings_ai_periodic_hint">Connected sensors pull every 6 min and AI writes a brief insight every 4h (after the initial 48h observation period).</string>
     <string name="settings_ai_save">Save AI Settings</string>
     <string name="settings_battery_title">Background Sync Reliability</string>
-    <string name="settings_battery_ok">Battery optimization disabled. Alerts are protected.</string>
-    <string name="settings_battery_warn">We recommend disabling battery restrictions so alerts are not delayed.</string>
+    <string name="settings_battery_ok">Battery optimization disabled. Widget and alerts stay synced continuously with low battery usage.</string>
+    <string name="settings_battery_warn">We recommend disabling battery restrictions to keep the widget and alerts always up to date without delays.</string>
     <string name="settings_battery_btn">Configure App Battery</string>
     <string name="settings_backup_title">Weekly Backup, Full Data &amp; DB Optimization</string>
     <string name="settings_backup_auto_toggle">Automatic weekly backup &amp; DB optimization</string>

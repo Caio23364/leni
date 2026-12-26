@@ -47,6 +47,7 @@ interface MetabolicRepository {
     ): Result<InsightItem>
     suspend fun getInsightGuidanceForAiPrompt(): String
     suspend fun getTimeline(): Result<List<TimelineEvent>>
+    suspend fun getLatestGlucoseReading(): Result<GlucoseReading?>
     suspend fun syncLibre(): Result<Unit>
     suspend fun runPeriodicAiInsightIfDue(): Result<Boolean>
     suspend fun syncHealthConnectToBackend(): Result<Int>

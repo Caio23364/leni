@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -798,9 +800,120 @@ private fun MealCalculatorTab(
                         onValueChange = viewModel::updateGlucose,
                         label = { Text(stringResource(R.string.tools_glucose_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (state.glucoseInput.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.updateGlucose("") }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.tools_glucose_clear),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (state.isSensorConnected) {
+                                    if (state.isFetchingSensorGlucose) {
+                                        Box(
+                                            modifier = Modifier.size(48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                    } else {
+                                        IconButton(onClick = viewModel::fetchCurrentGlucoseFromSensor) {
+                                            Icon(
+                                                Icons.Default.Sensors,
+                                                contentDescription = stringResource(R.string.tools_glucose_refresh_sensor),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    if (state.isSensorConnected || state.latestSensorGlucose != null) {
+                        val latestVal = state.latestSensorGlucose
+                        val latestTs = state.latestSensorTimestampMs
+                        val minsAgo = latestTs?.let { ((System.currentTimeMillis() - it) / 60_000L).coerceAtLeast(0L) }
+                        val ageText = when {
+                            minsAgo == null || minsAgo < 1L -> stringResource(R.string.tools_glucose_sensor_now)
+                            minsAgo < 60L -> stringResource(R.string.tools_glucose_sensor_mins_ago, minsAgo.toInt())
+                            else -> stringResource(R.string.tools_glucose_sensor_hours_ago, (minsAgo / 60L).toInt())
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (latestVal != null) {
+                                AssistChip(
+                                    onClick = viewModel::useLatestSensorGlucose,
+                                    enabled = !state.isFetchingSensorGlucose,
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Sensors,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.tools_glucose_use_sensor,
+                                                latestVal.roundToInt(),
+                                                state.latestSensorTrend.orEmpty().ifBlank { "→" },
+                                                ageText
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
+                            if (state.isSensorConnected) {
+                                AssistChip(
+                                    onClick = viewModel::fetchCurrentGlucoseFromSensor,
+                                    enabled = !state.isFetchingSensorGlucose,
+                                    leadingIcon = {
+                                        if (state.isFetchingSensorGlucose) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.Sync,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (state.isFetchingSensorGlucose) {
+                                                stringResource(R.string.tools_glucose_sensor_loading)
+                                            } else {
+                                                stringResource(R.string.tools_glucose_fetch_sensor)
+                                            },
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    state.sensorFetchError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = state.targetInput,

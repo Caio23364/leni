@@ -90,7 +90,7 @@ class HomeViewModel @Inject constructor(
 
     init {
         refreshAll()
-        startSixMinuteSensorLoop()
+        syncIfStale()
         checkGithubUpdateIfEnabled()
         observeAiInsightUpdates()
     }
@@ -136,20 +136,22 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(availableUpdate = null) }
     }
 
-    private fun startSixMinuteSensorLoop() {
+    /**
+     * Syncs only when any source is connected and the last successful sync is stale (>= minAgeMs).
+     * Called on app start and while Home is actively in the STARTED lifecycle state to save battery.
+     */
+    fun syncIfStale(minAgeMs: Long = 5 * 60_000L) {
         viewModelScope.launch {
-            hasCgmSensorConnected.collectLatest { connected ->
-                if (!connected) return@collectLatest
-                // Initial check for 4h AI insight (no-op if < 48h observation or < 4h since last run)
-                repository.runPeriodicAiInsightIfDue().onSuccess { generated ->
-                    if (generated) refreshAll()
-                }
-                while (isActive) {
-                    delay(6 * 60_000L)
-                    repository.syncLibre()
-                    repository.runPeriodicAiInsightIfDue()
-                    refreshAll()
-                }
+            if (!preferencesManager.hasAnySyncSourceEnabled()) return@launch
+            val lastSyncMs = preferencesManager.getLastSensorSyncAtMs()
+            val nowMs = System.currentTimeMillis()
+            if (lastSyncMs <= 0L || (nowMs - lastSyncMs) >= minAgeMs) {
+                repository.syncLibre()
+                repository.runPeriodicAiInsightIfDue()
+                refreshAll()
+            } else {
+                val aiGenerated = repository.runPeriodicAiInsightIfDue().getOrDefault(false)
+                if (aiGenerated) refreshAll()
             }
         }
     }

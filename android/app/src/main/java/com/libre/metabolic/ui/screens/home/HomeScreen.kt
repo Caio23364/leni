@@ -44,7 +44,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.libre.metabolic.R
 import com.libre.metabolic.domain.model.InsightDecision
 import com.libre.metabolic.domain.model.TimeRangeFilter
@@ -60,8 +63,11 @@ import com.libre.metabolic.ui.components.LoadingStateView
 import com.libre.metabolic.ui.components.MealDialog
 import com.libre.metabolic.ui.components.SingleValueDialog
 import com.libre.metabolic.ui.components.TimelineEventCard
+import com.libre.metabolic.ui.components.UpdateBannerCard
+import com.libre.metabolic.ui.components.UpdateChangelogDialog
 import com.libre.metabolic.ui.theme.GlucoseHyper
 import com.libre.metabolic.ui.theme.GlucoseHypo
+import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -79,8 +85,19 @@ fun HomeScreen(viewModel: HomeViewModel) {
     var showCalibrateDialog by remember { mutableStateOf(false) }
     var showMealDialog by remember { mutableStateOf(false) }
     var showInsulinDialog by remember { mutableStateOf(false) }
+    var showFullChangelogDialog by remember { mutableStateOf(false) }
     var pendingDeleteEvent by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var selectedTimelineEvent by remember { mutableStateOf<TimelineEvent?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.syncIfStale()
+                delay(6 * 60_000L)
+            }
+        }
+    }
 
     val latestReading = state.chartData.history.lastOrNull()
     val timeFormatter = remember {
@@ -139,42 +156,19 @@ fun HomeScreen(viewModel: HomeViewModel) {
             ) {
             state.availableUpdate?.let { update ->
                 item(key = "github_update_banner") {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "🚀 Nova versão disponível: ${update.latestVersion}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            if (update.releaseNotes.isNotBlank()) {
-                                Text(
-                                    text = update.releaseNotes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                    UpdateBannerCard(
+                        update = update,
+                        onDownloadClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                                    }
-                                }) {
-                                    Text("Baixar no GitHub")
-                                }
-                                TextButton(onClick = viewModel::dismissUpdateBanner) {
-                                    Text("Depois")
-                                }
-                            }
+                        },
+                        onViewFullNotes = { showFullChangelogDialog = true },
+                        onDismiss = {
+                            showFullChangelogDialog = false
+                            viewModel.dismissUpdateBanner()
                         }
-                    }
+                    )
                 }
             }
 
@@ -456,6 +450,21 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 showMealDialog = false
             }
         )
+    }
+
+    if (showFullChangelogDialog) {
+        state.availableUpdate?.let { update ->
+            UpdateChangelogDialog(
+                update = update,
+                onDownloadClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                    }
+                    showFullChangelogDialog = false
+                },
+                onDismiss = { showFullChangelogDialog = false }
+            )
+        }
     }
 
     if (showInsulinDialog) {
